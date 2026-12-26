@@ -146,7 +146,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     Ok(true)
 }
 
-pub fn validate_target(slug: &str, destination: &str) -> Result<()> {
+pub(crate) fn validate_target(slug: &str, destination: &str) -> Result<()> {
     if !super::repositories::generated::slug(super::provider::generated::provider_kind(slug), slug)
         || slug.len() > 32
         || !destination.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -167,12 +167,17 @@ fn valid_name(name: &str) -> bool {
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-pub fn secret_value(slug: &str, destination: &str, name: &str) -> Result<String> {
+pub(crate) fn secret_value(slug: &str, destination: &str, name: &str) -> Result<String> {
     let home = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("Missing HOME")?);
     secret_value_at(&home, slug, destination, name)
 }
 
-pub fn secret_value_at(home: &Path, slug: &str, destination: &str, name: &str) -> Result<String> {
+pub(crate) fn secret_value_at(
+    home: &Path,
+    slug: &str,
+    destination: &str,
+    name: &str,
+) -> Result<String> {
     validate_target(slug, destination)?;
     if !valid_name(name) {
         return Err("Invalid .env name".into());
@@ -189,7 +194,7 @@ pub fn secret_value_at(home: &Path, slug: &str, destination: &str, name: &str) -
 }
 
 #[cfg(test)]
-pub fn import_for_test(
+pub(crate) fn import_for_test(
     home: &Path,
     slug: &str,
     destination: &str,

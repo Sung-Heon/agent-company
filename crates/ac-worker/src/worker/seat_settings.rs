@@ -24,7 +24,7 @@ fn scoped(entry: &str) -> (&str, Option<String>) {
 
 impl Settings {
     #[cfg(test)]
-    pub fn skipping(skip: &[&str]) -> Self {
+    pub(crate) fn skipping(skip: &[&str]) -> Self {
         Self {
             enabled: true,
             skip: skip.iter().map(|s| (*s).to_owned()).collect(),
@@ -33,16 +33,16 @@ impl Settings {
     }
 
     /// The entries as stored, for the switch itself and its display only.
-    pub fn entries(&self) -> &[String] {
+    pub(crate) fn entries(&self) -> &[String] {
         &self.skip
     }
 
-    pub fn models_for(&self, cli: &str) -> &[String] {
+    pub(crate) fn models_for(&self, cli: &str) -> &[String] {
         self.models.get(cli).map_or(&[], Vec::as_slice)
     }
 
     /// The CLIs skipped on HOST, as plain CLI names.
-    pub fn skipped_for(&self, host: &str) -> Vec<String> {
+    pub(crate) fn skipped_for(&self, host: &str) -> Vec<String> {
         let mut names: Vec<String> = self
             .skip
             .iter()
@@ -57,7 +57,10 @@ impl Settings {
 
     /// The CLIs skipped on this machine. Its own name is read only when an entry names a
     /// machine, and a failed read is an error: guessing would turn a skipped CLI back on.
-    pub fn skipped_here(&self, name: impl FnOnce() -> Result<String>) -> Result<Vec<String>> {
+    pub(crate) fn skipped_here(
+        &self,
+        name: impl FnOnce() -> Result<String>,
+    ) -> Result<Vec<String>> {
         if self.skip.iter().all(|entry| scoped(entry).1.is_none()) {
             return Ok(self.skipped_for(""));
         }
@@ -69,7 +72,7 @@ impl Settings {
 
     /// Every CLI some entry skips, for a machine whose name is unread: shown as skipped rather
     /// than guessed to be on.
-    pub fn skipped_anywhere(&self) -> Vec<String> {
+    pub(crate) fn skipped_anywhere(&self) -> Vec<String> {
         let mut names: Vec<String> = self.skip.iter().map(|e| scoped(e).0.to_owned()).collect();
         names.sort();
         names.dedup();
@@ -77,7 +80,7 @@ impl Settings {
     }
 
     /// Entries naming a machine that is none of KNOWN, which therefore skip nothing.
-    pub fn unknown(&self, known: &[&str]) -> Vec<String> {
+    pub(crate) fn unknown(&self, known: &[&str]) -> Vec<String> {
         self.skip
             .iter()
             .filter(|entry| {
@@ -153,7 +156,7 @@ pub fn settings(db: &Connection) -> Result<Settings> {
     })
 }
 
-pub fn known_cli(name: &str) -> bool {
+pub(crate) fn known_cli(name: &str) -> bool {
     ac_agents::worker::worker(name).is_some()
 }
 

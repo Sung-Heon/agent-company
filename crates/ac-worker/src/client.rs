@@ -71,7 +71,7 @@ pub fn json_call(
     acting_call(endpoint, credential, None, route, request)
 }
 
-pub fn json_call_timed(
+pub(crate) fn json_call_timed(
     endpoint: &str,
     credential: &Path,
     route: &str,
@@ -85,7 +85,7 @@ mod patrol;
 pub use patrol::patrol;
 mod rows;
 pub use rows::{READINGS, RESUME, worker_rows};
-pub const WORKERS: &str = "state?workers=true";
+pub(crate) const WORKERS: &str = "state?workers=true";
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
     let route = format!("state?task={task}");
@@ -99,7 +99,7 @@ pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value>
     Ok(view)
 }
 
-pub fn bounded_state_call(
+pub(crate) fn bounded_state_call(
     endpoint: &str,
     credential: &Path,
     route: &str,
@@ -150,7 +150,7 @@ fn permanent(error: &str) -> bool {
     error.starts_with("Workspace response exceeds the ")
 }
 
-pub fn acting_call(
+pub(crate) fn acting_call(
     endpoint: &str,
     credential: &Path,
     acting: Option<&Path>,
@@ -191,12 +191,12 @@ pub fn session_call(
     send(agent, url, authorization, None, request, route, view)
 }
 
-pub fn wake_call(endpoint: &str, credential: &Path) -> Result<Value> {
+pub(crate) fn wake_call(endpoint: &str, credential: &Path) -> Result<Value> {
     let route = "state?wake=true";
     bounded_state_call(endpoint, credential, route, None, "Wake read", 30)
 }
 
-pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
+pub(crate) fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
     bounded_state_call(
         endpoint,
         credential,

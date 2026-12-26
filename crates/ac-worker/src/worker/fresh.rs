@@ -8,7 +8,7 @@ pub(super) fn row<'a>(view: &'a Value, acting: Option<&str>, subject: &str) -> O
         .iter()
         .find(|c| c["session"] == json!(acting) && c["subject"].as_str() == Some(subject))
 }
-pub fn fresh_row(view: &Value, acting: Option<&str>, subject: &str, summary: &str) -> bool {
+pub(crate) fn fresh_row(view: &Value, acting: Option<&str>, subject: &str, summary: &str) -> bool {
     let Some(c) = row(view, acting, subject) else {
         return false;
     };

@@ -8,12 +8,12 @@ use std::{
 
 use ac_agents::Result;
 
-pub const SLUG: &str = "ac";
-pub const DESTINATION: &str = "decisions";
-pub const KEY_NAME: &str = "OPENAI_API_KEY";
-pub const MODEL: &str = "gpt-6-luna";
-pub const DEFAULT_ENDPOINT: &str = "https://api.openai.com/v1/decisions";
-pub const INPUT_LIMIT: usize = 32 * 1024;
+pub(crate) const SLUG: &str = "ac";
+pub(crate) const DESTINATION: &str = "decisions";
+pub(crate) const KEY_NAME: &str = "OPENAI_API_KEY";
+pub(crate) const MODEL: &str = "gpt-6-luna";
+pub(crate) const DEFAULT_ENDPOINT: &str = "https://api.openai.com/v1/decisions";
+pub(crate) const INPUT_LIMIT: usize = 32 * 1024;
 const TIMEOUT_MS: u64 = 1200;
 
 fn request_error(error: &ureq::Error) -> String {

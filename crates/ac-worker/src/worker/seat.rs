@@ -8,7 +8,7 @@ use std::{
 };
 
 pub(super) const STATE: &str = "state?seat=true";
-pub fn agents_path() -> Result<PathBuf> {
+pub(crate) fn agents_path() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("AC_WORKER_AGENTS").filter(|v| !v.is_empty()) {
         return Ok(path.into());
     }

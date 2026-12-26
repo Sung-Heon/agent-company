@@ -20,7 +20,7 @@ pub fn select_call(endpoint: &str, credential: &Path) -> Result<Value> {
     Ok(view)
 }
 
-pub fn cron_call(endpoint: &str, credential: &Path) -> Result<Value> {
+pub(crate) fn cron_call(endpoint: &str, credential: &Path) -> Result<Value> {
     let mut view = client::wake_call(endpoint, credential)?;
     let mut own = view["own"].take();
     let chosen = json!({
@@ -128,7 +128,7 @@ fn valid_selection(view: &Value) -> Option<()> {
     targets.is_empty().then_some(())
 }
 
-pub fn unstarted(row: &Value) -> bool {
+pub(crate) fn unstarted(row: &Value) -> bool {
     let mut codes = row["blocked"].as_array().into_iter().flatten();
     row["phase"] == "ready" || (row["phase"] == "waiting" && codes.all(|b| b["code"] != "phase"))
 }
@@ -139,7 +139,7 @@ fn text(row: &Value, key: &str) -> String {
     row[key].as_str().unwrap_or("").to_owned()
 }
 
-pub fn selection_lines(view: &Value, availability: &str) -> Vec<String> {
+pub(crate) fn selection_lines(view: &Value, availability: &str) -> Vec<String> {
     let rows = view["selection"].as_array().map_or(&[][..], Vec::as_slice);
     let mut lines = Vec::new();
     for row in rows.iter().filter(|row| row["candidate"] == true) {

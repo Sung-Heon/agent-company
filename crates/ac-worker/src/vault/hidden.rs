@@ -18,8 +18,8 @@ use tokio::{
     signal::unix::{Signal, SignalKind, signal},
 };
 
-pub const CANCELLED: &str = "Input cancelled; nothing changed";
-pub const STEP: Duration = Duration::from_millis(50);
+pub(crate) const CANCELLED: &str = "Input cancelled; nothing changed";
+pub(crate) const STEP: Duration = Duration::from_millis(50);
 
 struct Terminal {
     tty: File,
@@ -32,7 +32,7 @@ struct Watch {
     seen: bool,
 }
 
-pub struct Prompt {
+pub(crate) struct Prompt {
     terminal: Option<Terminal>,
     watch: Option<Watch>,
 }
@@ -81,11 +81,11 @@ impl Prompt {
         })
     }
 
-    pub fn interactive(&self) -> bool {
+    pub(crate) fn interactive(&self) -> bool {
         self.watch.is_some()
     }
 
-    pub fn cancelled(&mut self, wait: Duration) -> bool {
+    pub(crate) fn cancelled(&mut self, wait: Duration) -> bool {
         let Some(watch) = &mut self.watch else {
             return false;
         };
@@ -106,7 +106,7 @@ impl Prompt {
         watch.seen
     }
 
-    pub fn read(&mut self, name: &str) -> Result<String> {
+    pub(crate) fn read(&mut self, name: &str) -> Result<String> {
         let mut line = String::new();
         if self.terminal.is_some() {
             write!(io::stderr(), "{name}: ")?;
@@ -171,7 +171,7 @@ impl Prompt {
         }
     }
 
-    pub fn restore(&mut self) -> Result<()> {
+    pub(crate) fn restore(&mut self) -> Result<()> {
         if let Some(terminal) = &self.terminal {
             tcsetattr(&terminal.tty, OptionalActions::Flush, &terminal.saved)?;
             self.terminal = None;
@@ -186,7 +186,7 @@ impl Drop for Prompt {
     }
 }
 
-pub fn encode(value: &str) -> String {
+pub(crate) fn encode(value: &str) -> String {
     let plain = |c: char| !c.is_whitespace() && !"'\"`\\$#".contains(c);
     if value.chars().all(plain) {
         return value.to_owned();

@@ -87,7 +87,7 @@ pub struct Reading {
 }
 
 impl Reading {
-    pub fn fresh(&self, now: u64) -> bool {
+    pub(crate) fn fresh(&self, now: u64) -> bool {
         rules::reading_fresh(self.observed_at, now, None)
     }
 

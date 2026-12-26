@@ -45,9 +45,9 @@ mod pass;
 use pass::pass;
 pub mod resume;
 mod rotation;
-pub mod rotation_generated;
+pub(crate) mod rotation_generated;
 pub mod seat;
-pub mod seat_policy;
+pub(crate) mod seat_policy;
 pub mod seat_settings;
 pub mod selection;
 mod trust_alert;
@@ -59,7 +59,7 @@ use window::{prompt_tail, window};
 mod help;
 use help::HELP;
 
-pub type LandingLoad = fn(&rusqlite::Connection) -> Result<u64>;
+pub(crate) type LandingLoad = fn(&rusqlite::Connection) -> Result<u64>;
 
 fn start(store: &Path, endpoint: &str, names: [&str; 5], landing: LandingLoad) -> Result<Value> {
     let [by, name, task, requested, target] = names;

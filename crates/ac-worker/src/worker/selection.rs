@@ -53,7 +53,7 @@ pub fn company_work(grants: &[GrantView], session: &str) -> bool {
     })
 }
 
-pub const GROUNDS: [&str; 4] = ["commander", "recovery", "goal", "other"];
+pub(crate) const GROUNDS: [&str; 4] = ["commander", "recovery", "goal", "other"];
 
 fn millis(at: &str) -> Option<i128> {
     task_time::timestamp(at).map(|t| t.unix_timestamp_nanos() / 1_000_000)
@@ -304,18 +304,18 @@ pub fn candidates(rows: &[Value]) -> Vec<String> {
         .collect()
 }
 
-pub fn first(rows: &[Value]) -> Option<&str> {
+pub(crate) fn first(rows: &[Value]) -> Option<&str> {
     rows.first()
         .filter(|row| row["candidate"] == true)
         .and_then(|row| row["task"].as_str())
 }
 
-pub fn offers(rows: &[Value], task: &str) -> bool {
+pub(crate) fn offers(rows: &[Value], task: &str) -> bool {
     rows.iter()
         .any(|row| row["candidate"] == true && row["task"] == task)
 }
 
-pub fn withheld(rows: &[Value], task: &str) -> String {
+pub(crate) fn withheld(rows: &[Value], task: &str) -> String {
     let codes: Vec<&str> = rows
         .iter()
         .filter(|row| row["task"] == task)
@@ -342,7 +342,7 @@ pub fn rest(rows: &[Value]) -> Value {
 }
 
 #[cfg(test)]
-pub fn member_rows(
+pub(crate) fn member_rows(
     journal: &Journal,
     goals: &[Goal],
     threads: &[Thread<()>],

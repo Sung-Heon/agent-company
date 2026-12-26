@@ -34,7 +34,7 @@ pub struct CliRefusal {
 }
 
 impl CliRefusal {
-    pub fn with_detail(mut self, detail: Option<String>) -> Self {
+    pub(crate) fn with_detail(mut self, detail: Option<String>) -> Self {
         if let Some(detail) = detail {
             self.reason = match self.verdict {
                 CliVerdict::SettingsUnreadable => detail,
@@ -71,7 +71,7 @@ impl Facts<'_> {
         self.admit_unpaused(cli, binding, |_| false)
     }
 
-    pub fn admit_unpaused(
+    pub(crate) fn admit_unpaused(
         &self,
         cli: &str,
         binding: Option<&ac_agents::account::Binding>,
@@ -170,7 +170,7 @@ pub(super) fn decide(
     Ok((allowances, reading))
 }
 
-pub fn verdict_reason(verdict: CliVerdict, cli: Option<&str>) -> String {
+pub(crate) fn verdict_reason(verdict: CliVerdict, cli: Option<&str>) -> String {
     match verdict {
         CliVerdict::Allow => String::new(),
         CliVerdict::SettingsUnreadable => "Start settings are unreadable".to_owned(),
@@ -188,7 +188,7 @@ pub fn verdict_reason(verdict: CliVerdict, cli: Option<&str>) -> String {
     }
 }
 
-pub fn admit(
+pub(crate) fn admit(
     cli: &str,
     switch: Switch,
     models: &[String],
@@ -213,7 +213,7 @@ pub fn admit(
     }
 }
 
-pub fn peer_switch(skip: &[String], cli: &str) -> Switch {
+pub(crate) fn peer_switch(skip: &[String], cli: &str) -> Switch {
     if skip.iter().any(|name| name == cli) {
         Switch::Skipped
     } else {
@@ -240,7 +240,7 @@ fn switch_state(
     }
 }
 
-pub fn uses_credits(cli: &str) -> bool {
+pub(crate) fn uses_credits(cli: &str) -> bool {
     ac_agents::worker::turn(cli).is_some_and(|spec| spec.credits)
 }
 
@@ -302,7 +302,7 @@ pub fn read_credits(store: Option<&Path>, cli: &str) -> Option<machines::credit:
         .flatten()
 }
 
-pub fn spawn_cli(_admitted: &Admitted, command: &mut Command) -> std::io::Result<Child> {
+pub(crate) fn spawn_cli(_admitted: &Admitted, command: &mut Command) -> std::io::Result<Child> {
     command.spawn()
 }
 

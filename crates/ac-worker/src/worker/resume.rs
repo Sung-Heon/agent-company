@@ -9,7 +9,7 @@ mod asked;
 pub use asked::valid_trigger;
 pub(super) use asked::{asked, sortie_owner, waiting_owner};
 
-pub fn held() -> Result<Vec<(String, Option<String>)>> {
+pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::slot_holders(&slots::list()?)?
         .into_iter()
         .map(|slot| (slot.owner, slot.task))
@@ -17,7 +17,7 @@ pub fn held() -> Result<Vec<(String, Option<String>)>> {
 }
 
 /// Local slots and open peer reservations: every starter on the controller must see both.
-pub fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
+pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::locked(store)?.into_held())
 }
 
@@ -46,7 +46,7 @@ pub(super) fn already_held(held: &[(String, Option<String>)], task: &str, automa
 
 /// The first holder `already_held` finds: a session named for the task, or one whose record
 /// names it.
-pub fn holder<'a>(
+pub(crate) fn holder<'a>(
     held: &'a [(String, Option<String>)],
     task: &str,
     automatic: bool,
@@ -109,7 +109,7 @@ pub(super) fn next_attempt(
     Ok(Some((last, if same { count + 1 } else { 1 })))
 }
 
-pub fn until_text(deadline: i64) -> String {
+pub(crate) fn until_text(deadline: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp(deadline)
         .map(|t| {
             let (h, m, s) = t.to_hms();
@@ -120,7 +120,7 @@ pub fn until_text(deadline: i64) -> String {
 
 /// Reserve a monotonically numbered name before making any external request. The store keeps one
 /// row per task: an interrupted launch consumes an attempt, and a changed basis resets the cap.
-pub fn reserve(
+pub(crate) fn reserve(
     store: &Path,
     task: &str,
     report: &str,

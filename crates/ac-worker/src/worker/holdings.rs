@@ -120,7 +120,7 @@ pub fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
 
 /// Every start holding one reading sees, as `resume::held_all` reads it: the local slots and
 /// the open peer reservations, with where each one holds.
-pub struct Holdings {
+pub(crate) struct Holdings {
     held: Vec<(String, Option<String>)>,
     slots: Vec<SlotHolder>,
     peers: Vec<Reservation>,
@@ -166,7 +166,7 @@ impl Holdings {
             .collect()
     }
 
-    pub fn of(&self, task: &str) -> Option<StartHold> {
+    pub(crate) fn of(&self, task: &str) -> Option<StartHold> {
         let owner = resume::holder(&self.held, task, true)?;
         let since = |at: Option<i64>| {
             at.map_or(String::new(), |at| {

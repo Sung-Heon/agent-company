@@ -194,8 +194,7 @@ fn hidden_paste_reaches_the_receiver_in_full() {
     assert_eq!(terminal.modes(), original);
     terminal.read(Duration::from_millis(500), |_| false);
     assert!(!String::from_utf8_lossy(&terminal.output).contains("xxxx"));
-    let actual =
-        ac_worker::vault::optional_setting(home.path(), "fixture", "live", "A").unwrap();
+    let actual = ac_worker::vault::optional_setting(home.path(), "fixture", "live", "A").unwrap();
     assert!(actual.as_ref() == Some(&value));
     matches(home.path(), format!("A={value}\n").as_bytes());
 }

@@ -23,12 +23,12 @@ pub(super) struct Vault {
 }
 
 impl Vault {
-    pub fn open(slug: &str, destination: &str, create: bool) -> Result<Self> {
+    pub(crate) fn open(slug: &str, destination: &str, create: bool) -> Result<Self> {
         let home = PathBuf::from(env::var_os("HOME").ok_or("Missing HOME")?);
         Self::under(&home, slug, destination, create, false, None)
     }
 
-    pub fn open_unless(
+    pub(crate) fn open_unless(
         slug: &str,
         destination: &str,
         cancelled: &mut dyn FnMut() -> bool,
@@ -37,7 +37,7 @@ impl Vault {
         Self::under(&home, slug, destination, true, false, Some(cancelled))
     }
 
-    pub fn open_for_reading(home: &Path, slug: &str, destination: &str) -> Result<Self> {
+    pub(crate) fn open_for_reading(home: &Path, slug: &str, destination: &str) -> Result<Self> {
         Self::under(home, slug, destination, false, true, None)
     }
 
@@ -119,18 +119,18 @@ impl Vault {
         Ok((*slot, plain))
     }
 
-    pub fn exists(&self) -> bool {
+    pub(crate) fn exists(&self) -> bool {
         self.data.join(&self.id).symlink_metadata().is_ok()
     }
 
-    pub fn read(&self) -> Result<Vec<u8>> {
+    pub(crate) fn read(&self) -> Result<Vec<u8>> {
         Ok(self.current()?.1)
     }
 
     // Stage and sync the inactive key before switching the envelope by rename.
     // The previous key remains usable until that switch is durable. A crash
     // leaves at most one unused key per scope and one staging file per root.
-    pub fn replace(&self, input: Option<&[u8]>) -> Result<Vec<u8>> {
+    pub(crate) fn replace(&self, input: Option<&[u8]>) -> Result<Vec<u8>> {
         let path = self.data.join(&self.id);
         let (slot, old) = match path.symlink_metadata() {
             Ok(_) => {
@@ -174,7 +174,7 @@ impl Vault {
         Ok(checked)
     }
 
-    pub fn delete(&self) -> Result<()> {
+    pub(crate) fn delete(&self) -> Result<()> {
         remove(&self.data.join(&self.id))?;
         File::open(&self.data)?.sync_all()?;
         for slot in 0..=1 {

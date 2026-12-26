@@ -58,12 +58,13 @@ pub(super) fn clear(
 }
 
 /// The three board subjects that name one worker, by suffix; builders and the sweep share them.
-pub const SUFFIXES: [&str; 3] = [" ownerless change", " exit blocked", " live agent in slot"];
+pub(crate) const SUFFIXES: [&str; 3] =
+    [" ownerless change", " exit blocked", " live agent in slot"];
 
 /// The claim stamp on a worker board row's summary. A row is only ours when
 /// its summary ends with ` claim:{inventory}:{slot}.{generation}` for the
 /// exact slot claim that emitted it; the sweep compares that stamp.
-pub fn stamp(inventory: &str, token: &str) -> String {
+pub(crate) fn stamp(inventory: &str, token: &str) -> String {
     format!(" claim:{inventory}:{token}")
 }
 
@@ -78,7 +79,7 @@ fn fit(summary: &str, stamp: &str) -> String {
 /// The trailing stamp of a summary, if any: `(inventory, slot, generation)`.
 /// Only the exact trailing suffix counts, so marker-like text inside a
 /// changed file's path never proves the row's claim.
-pub fn stamped(summary: &str) -> Option<(String, usize, u64)> {
+pub(crate) fn stamped(summary: &str) -> Option<(String, usize, u64)> {
     let rest = summary.rsplit_once(" claim:").map(|(_, tail)| tail)?;
     let (inventory, token) = rest.split_once(':')?;
     let (slot, generation) = slots::parse_token(token)?;
@@ -88,20 +89,20 @@ pub fn stamped(summary: &str) -> Option<(String, usize, u64)> {
     Some((inventory.to_owned(), slot, generation))
 }
 
-pub fn subject(name: &str) -> String {
+pub(crate) fn subject(name: &str) -> String {
     format!("Worker {name}{}", SUFFIXES[0])
 }
 
-pub fn exit_subject(name: &str) -> String {
+pub(crate) fn exit_subject(name: &str) -> String {
     format!("Worker {name}{}", SUFFIXES[1])
 }
 
-pub fn live_subject(name: &str) -> String {
+pub(crate) fn live_subject(name: &str) -> String {
     format!("Worker {name}{}", SUFFIXES[2])
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn show_ownerless(
+pub(crate) fn show_ownerless(
     endpoint: &str,
     starter: &Path,
     name: &str,
@@ -164,14 +165,14 @@ fn show(
     Ok(())
 }
 
-pub const LIMIT_SUFFIX: &str = " free limit";
+pub(crate) const LIMIT_SUFFIX: &str = " free limit";
 
-pub fn limit_subject(name: &str) -> String {
+pub(crate) fn limit_subject(name: &str) -> String {
     format!("Worker {name}{LIMIT_SUFFIX}")
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn show_limit_stop(
+pub(crate) fn show_limit_stop(
     endpoint: &str,
     key: &Path,
     name: &str,
@@ -192,7 +193,7 @@ pub fn show_limit_stop(
     )
 }
 
-pub fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Value) -> Result<()> {
+pub(crate) fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Value) -> Result<()> {
     let subject = limit_subject(name);
     let Some(row) = fresh::row(view, Some(name), &subject) else {
         return Ok(());
@@ -203,7 +204,7 @@ pub fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Value) ->
     retract_limit(endpoint, key, name, sequence)
 }
 
-pub fn limit_sequence(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<u64>> {
+pub(crate) fn limit_sequence(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<u64>> {
     if !tx
         .prepare("SELECT 1 FROM workspace_readings WHERE source=?1 AND subject=?2")?
         .exists([name, &limit_subject(name)])?
@@ -215,7 +216,7 @@ pub fn limit_sequence(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Opti
     Ok(Some(sequence))
 }
 
-pub fn retract_limit(endpoint: &str, key: &Path, name: &str, sequence: u64) -> Result<()> {
+pub(crate) fn retract_limit(endpoint: &str, key: &Path, name: &str, sequence: u64) -> Result<()> {
     let subject = limit_subject(name);
     let request = json!({"key":tag("limit-clear"), "command":{
         "operation":"retract","subjects":[subject],"report_sequence":sequence
@@ -225,7 +226,7 @@ pub fn retract_limit(endpoint: &str, key: &Path, name: &str, sequence: u64) -> R
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn show_exit_blocked(
+pub(crate) fn show_exit_blocked(
     endpoint: &str,
     starter: &Path,
     name: &str,
@@ -250,7 +251,7 @@ pub fn show_exit_blocked(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn show_live_agent(
+pub(crate) fn show_live_agent(
     endpoint: &str,
     starter: &Path,
     name: &str,

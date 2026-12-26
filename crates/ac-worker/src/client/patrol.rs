@@ -4,6 +4,6 @@ pub fn patrol() {
     PATROL.set(true);
 }
 
-pub fn origin() -> &'static str {
+pub(crate) fn origin() -> &'static str {
     if PATROL.get() { "patrol" } else { "" }
 }

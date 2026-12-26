@@ -157,7 +157,7 @@ fn limit(cli: &str, reading: &super::Reading, current: bool, since: u64, now: u6
     }
 }
 
-pub fn hosts(root: &Path, since: u64, now: u64) -> Vec<Value> {
+pub(crate) fn hosts(root: &Path, since: u64, now: u64) -> Vec<Value> {
     let (local, peers) = readings(root);
     let here = local.as_ref().map(|s| s.host.clone());
     std::iter::once((here, true, local))
