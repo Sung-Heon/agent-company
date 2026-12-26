@@ -42,9 +42,10 @@ CI still verifies the merge result after a local pass.
 
 On Linux, runs of one OS account share [CPU lanes](verify.rs#reserved) across every checkout. Elsewhere one run at a time holds the machine.
 A lane has at least ten CPUs where they fit, and up to four stay free for interactive work.
+A run takes every lane that is free when it starts, so a run alone uses them all and a later one waits for the first to end.
 
-The run holds a file lock that its child processes inherit and binds them all to the lane.
-The lane therefore stays taken until the last child exits.
+The run holds a file lock for each lane that its child processes inherit and binds them all to those lanes.
+The lanes therefore stay taken until the last child exits.
 A child that explicitly closes inherited descriptors is outside this guarantee.
 The non-Linux path serializes full verification with its single machine lock and its children do not inherit the lease descriptor.
 A run whose tree changes while it waits stops instead of certifying another tree.
@@ -138,7 +139,7 @@ They build a pinned strace, because releases before 7.4 can [end a run early whe
 Local runs and the hosted browser tests leave that out, because the tracer took half the CPU of the process tests and a third of the browser tests'.
 A Rust test that tries and then passes on a fallback is therefore found by the hosted run, before a merge.
 
-The lane lock alone cannot prove cleanup because the launcher closes the lease descriptor before executing Bubblewrap.
+The lane lock alone cannot prove cleanup because the launcher closes the lease descriptors before executing Bubblewrap.
 A cancellation probe starts a step that keeps spawning children while holding an inherited lock, and verifies that the cancelled step releases it.
 Tests that deliberately connect to a closed port still depend on nobody reusing it before the refusal. Check the observed endpoint if a refusal assertion fails.
 

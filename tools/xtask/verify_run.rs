@@ -77,15 +77,7 @@ pub(super) fn documents_pass(tree: &Option<String>, slot: bool, files: &[String]
     Ok(())
 }
 
-static VERIFY_LEASE_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-
-pub(super) fn set_lease_fd(fd: i32) {
-    VERIFY_LEASE_FD.store(fd, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub(super) fn lease_fd() -> i32 {
-    VERIFY_LEASE_FD.load(std::sync::atomic::Ordering::Relaxed)
-}
+pub(super) static LEASE_FDS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 pub(super) fn suite_budget() -> (bool, usize) {
     let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
