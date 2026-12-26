@@ -9,8 +9,43 @@ use rusqlite::{Connection, OptionalExtension, functions::FunctionFlags, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub const SCHEMA_VERSION: u32 = 29;
+pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 pub(super) const GOAL_OUTCOMES_VERSION: usize = 29;
+
+pub const MIGRATIONS: [&str; 29] = [
+    include_str!("schema/journal.sql"),
+    include_str!("schema/workspace.sql"),
+    include_str!("schema/wiki.sql"),
+    include_str!("schema/delegation.sql"),
+    include_str!("schema/delivery.sql"),
+    include_str!("schema/conversation.sql"),
+    include_str!("schema/provider.sql"),
+    "PRAGMA user_version = 8;",
+    include_str!("schema/hold.sql"),
+    include_str!("schema/readings.sql"),
+    include_str!("schema/duty.sql"),
+    include_str!("schema/overlord.sql"),
+    include_str!("schema/amend.sql"),
+    include_str!("schema/drafts.sql"),
+    include_str!("schema/repositories.sql"),
+    include_str!("schema/returns.sql"),
+    include_str!("schema/promises.sql"),
+    include_str!("schema/wip.sql"),
+    include_str!("schema/nudge.sql"),
+    "PRAGMA user_version = 20;",
+    "PRAGMA user_version = 21;",
+    include_str!("schema/retro.sql"),
+    include_str!("schema/schedule.sql"),
+    include_str!("schema/report_anchor.sql"),
+    "PRAGMA user_version = 25;",
+    include_str!("schema/promise_outcome.sql"),
+    concat!(
+        include_str!("schema/report_gate.sql"),
+        "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;"
+    ),
+    "PRAGMA user_version = 28;",
+    super::outcomes::SCHEMA,
+];
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -29,6 +64,11 @@ pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     Ok(receipt)
 }
 
+pub fn now(db: &Connection) -> Result<String> {
+    let now = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+    Ok(db.query_row(now, [], |row| row.get(0))?)
+}
+
 pub fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
     connection.create_scalar_function(
         "recover_worker_route",
@@ -43,44 +83,7 @@ pub fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
             ))
         },
     )?;
-    let (transaction, previous) = storage::upgrade(
-        connection,
-        "journal",
-        &[
-            include_str!("schema/journal.sql"),
-            include_str!("schema/workspace.sql"),
-            include_str!("schema/wiki.sql"),
-            include_str!("schema/delegation.sql"),
-            include_str!("schema/delivery.sql"),
-            include_str!("schema/conversation.sql"),
-            include_str!("schema/provider.sql"),
-            "PRAGMA user_version = 8;",
-            include_str!("schema/hold.sql"),
-            include_str!("schema/readings.sql"),
-            include_str!("schema/duty.sql"),
-            include_str!("schema/overlord.sql"),
-            include_str!("schema/amend.sql"),
-            include_str!("schema/drafts.sql"),
-            include_str!("schema/repositories.sql"),
-            include_str!("schema/returns.sql"),
-            include_str!("schema/promises.sql"),
-            include_str!("schema/wip.sql"),
-            include_str!("schema/nudge.sql"),
-            "PRAGMA user_version = 20;",
-            "PRAGMA user_version = 21;",
-            include_str!("schema/retro.sql"),
-            include_str!("schema/schedule.sql"),
-            include_str!("schema/report_anchor.sql"),
-            "PRAGMA user_version = 25;",
-            include_str!("schema/promise_outcome.sql"),
-            concat!(
-                include_str!("schema/report_gate.sql"),
-                "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;"
-            ),
-            "PRAGMA user_version = 28;",
-            super::outcomes::SCHEMA,
-        ],
-    )?;
+    let (transaction, previous) = storage::upgrade(connection, "journal", &MIGRATIONS)?;
     if previous < GOAL_OUTCOMES_VERSION {
         super::outcomes::migrate_legacy(&transaction)?;
     }
@@ -110,9 +113,7 @@ pub fn apply_seated(
     )? {
         return Ok(receipt);
     }
-    let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
-        row.get(0)
-    })?;
+    let at = now(db)?;
     let receipt = execute(db, root, request, judges, &at)?;
     db.execute(
         "INSERT INTO journal (key, object, request, receipt) VALUES (?1, ?2, ?3, ?4)",
@@ -461,9 +462,7 @@ pub fn current_with(
     for task in &mut tasks {
         task.continues = task.saved_commit().map(str::to_owned);
     }
-    let observed_at = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
-        row.get(0)
-    })?;
+    let observed_at = now(db)?;
     Ok(Journal {
         schema: "ac.journal.v1",
         store: root.canonicalize()?.display().to_string(),

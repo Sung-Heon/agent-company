@@ -234,10 +234,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         if let Some((id, deadline)) = next_promise(&tx)?
             && super::promise_generated::promise_overdue(true, deadline, now)
         {
-            let at: String =
-                tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
-                    r.get(0)
-                })?;
+            let at: String = crate::journal::store::now(&tx)?;
             // Use the permanent comment sequence for revalidation. A random suffix
             // prevents an unrelated request key from blocking the schedule transaction.
             let notice: Option<(String, String)> = tx
@@ -320,10 +317,8 @@ pub fn project(db: &Connection, show_premortem: bool) -> Result<Vec<ScheduleView
 #[test]
 fn a_due_device_whose_run_dangles_ends_no_rest() {
     let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!(
-        "../../../../ac-journal/src/journal/schema/schedule.sql"
-    ))
-    .unwrap();
+    db.execute_batch(crate::journal::store::MIGRATIONS[22])
+        .unwrap();
     db.execute_batch("INSERT INTO workspace_schedules VALUES ('held',60,900,NULL,NULL,NULL); INSERT INTO workspace_schedule_runs VALUES ('held',900,900,NULL,NULL)").unwrap();
     let devices = [("held", 900), ("soon", 1060), (DEVICE, 4600)]
         .map(|(name, next)| (name.to_owned(), 60, next));
@@ -333,10 +328,8 @@ fn a_due_device_whose_run_dangles_ends_no_rest() {
     );
     // Before any due neither rows nor rest reads run history: this store has no run table.
     let bare = Connection::open_in_memory().unwrap();
-    bare.execute_batch(include_str!(
-        "../../../../ac-journal/src/journal/schema/schedule.sql"
-    ))
-    .unwrap();
+    bare.execute_batch(crate::journal::store::MIGRATIONS[22])
+        .unwrap();
     bare.execute_batch("DROP TABLE workspace_schedule_runs; INSERT INTO workspace_schedules VALUES ('soon',60,1060,NULL,NULL,NULL)").unwrap();
     assert_eq!(
         rest(&bare, 1000, &rows(&bare).unwrap()).unwrap(),

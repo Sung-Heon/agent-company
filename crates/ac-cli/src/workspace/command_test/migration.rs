@@ -20,11 +20,7 @@ pub(super) fn upgrade_from_15(w: &mut Workspace) {
 fn fixture(root: &Path, input: &Value) {
     fs::create_dir_all(root).unwrap();
     let db = Connection::open(root.join("journal.sqlite3")).unwrap();
-    for sql in [
-        include_str!("../../../../ac-journal/src/journal/schema/journal.sql"),
-        include_str!("../../../../ac-journal/src/journal/schema/workspace.sql"),
-        include_str!("../../../../ac-journal/src/journal/schema/wiki.sql"),
-    ] {
+    for sql in &ac_journal::journal::store::MIGRATIONS[..3] {
         db.execute_batch(sql).unwrap();
     }
     for (table, content) in input["tables"].as_object().unwrap() {

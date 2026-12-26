@@ -303,19 +303,7 @@ pub fn run(args: &[String]) -> Result<()> {
         | ["resolve", thread, _, _, body] => {
             crate::journal::store::validate_key(thread)?;
             let (endpoint, credential) = reply_config::read(thread)?;
-            let key = match std::env::var("AC_REPLY_KEY") {
-                Ok(key) => key,
-                Err(std::env::VarError::NotPresent) => {
-                    let mut bytes = [0u8; 16];
-                    getrandom::fill(&mut bytes).map_err(|_| "Cannot generate reply identity")?;
-                    format!(
-                        "reply-{}",
-                        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-                    )
-                }
-                Err(error) => return Err(error.into()),
-            };
-            crate::journal::store::validate_key(&key)?;
+            let key = credentials::request_key("AC_REPLY_KEY", "reply", "reply")?;
             let command = match args.as_slice() {
                 ["reply", "--promise", _, source, deadline, _] => {
                     serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})

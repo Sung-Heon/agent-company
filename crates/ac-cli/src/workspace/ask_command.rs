@@ -146,19 +146,7 @@ fn send(
     if image_ids.len() > 8 {
         return Err("Keep a question to at most eight images".into());
     }
-    let key = match std::env::var("AC_REPLY_KEY") {
-        Ok(key) => key,
-        Err(std::env::VarError::NotPresent) => {
-            let mut bytes = [0u8; 16];
-            getrandom::fill(&mut bytes).map_err(|_| "Cannot generate reply identity")?;
-            format!(
-                "ask-{}",
-                bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-            )
-        }
-        Err(error) => return Err(error.into()),
-    };
-    crate::journal::store::validate_key(&key)?;
+    let key = credentials::request_key("AC_REPLY_KEY", "ask", "reply")?;
     let (sent_basis, stale) = ask_view(&endpoint, Path::new(&credential), thread)?;
     let sent_supersede = named.clone().or(stale);
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {

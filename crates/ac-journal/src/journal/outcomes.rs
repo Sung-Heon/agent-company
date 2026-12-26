@@ -174,44 +174,20 @@ pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcom
         ),
     };
     let mut statement = db.prepare(sql)?;
-    let rows = statement.query_map(rusqlite::params_from_iter(args), |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, String>(4)?,
-            row.get::<_, String>(5)?,
-            row.get::<_, String>(6)?,
-            row.get::<_, String>(7)?,
-            row.get::<_, String>(8)?,
-            row.get::<_, Option<String>>(9)?,
-        ))
-    })?;
-    for row in rows {
-        let (
-            seq,
-            key,
-            mission,
-            outcome,
-            reason,
-            evidence,
-            actor,
-            recorded_at,
-            work_key,
-            superseded_at,
-        ) = row?;
+    let mut rows = statement.query(rusqlite::params_from_iter(args))?;
+    while let Some(row) = rows.next()? {
         items.push(MissionOutcome {
-            seq,
-            key,
-            mission,
-            outcome: GoalOutcome::parse(&outcome).ok_or("Unknown stored goal outcome")?,
-            reason,
-            evidence: serde_json::from_str(&evidence)?,
-            actor,
-            recorded_at,
-            work_key,
-            superseded_at,
+            seq: row.get(0)?,
+            key: row.get(1)?,
+            mission: row.get(2)?,
+            outcome: GoalOutcome::parse(row.get_ref(3)?.as_str()?)
+                .ok_or("Unknown stored goal outcome")?,
+            reason: row.get(4)?,
+            evidence: serde_json::from_str(row.get_ref(5)?.as_str()?)?,
+            actor: row.get(6)?,
+            recorded_at: row.get(7)?,
+            work_key: row.get(8)?,
+            superseded_at: row.get(9)?,
         });
     }
     Ok(items)
@@ -247,10 +223,7 @@ pub fn migrate_legacy(db: &Connection) -> Result<()> {
             continue;
         }
         let key = format!("legacy-{}", mission.id);
-        let recorded_at: String =
-            db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-                row.get(0)
-            })?;
+        let recorded_at = super::store::now(db)?;
         insert(
             db,
             &key,

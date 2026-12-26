@@ -124,14 +124,14 @@ pub fn change(
             Some(s.id.as_str()) == task.current_sortie.as_deref()
                 && Some(s.id.as_str()) == sortie
                 && s.owner == request.actor
-                && same_basis(s.basis, *expected)
+                && s.basis == *expected
         }),
         consumer: judges.unwrap_or(task.requirements().consumer == request.actor),
         report: report.is_some_and(|r| {
             Some(&r.id) == task.latest_report.as_ref()
                 && Some(&r.sortie) == task.current_sortie.as_ref()
                 && r.outcome == Outcome::Delivered
-                && same_basis(r.basis, *expected)
+                && r.basis == *expected
         }),
         evidence: has_evidence,
         released: related.released,
@@ -328,10 +328,4 @@ pub fn adopt_mission_revision(task: &mut Task, revision: u64, actor: &str, at: &
     task.current_sortie = None;
     task.latest_report = None;
     Ok(())
-}
-
-fn same_basis(left: Expected, right: Expected) -> bool {
-    left.mission_revision == right.mission_revision
-        && left.revision == right.revision
-        && left.generation == right.generation
 }

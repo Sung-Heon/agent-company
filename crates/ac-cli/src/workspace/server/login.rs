@@ -22,9 +22,7 @@ pub(crate) fn tick(
     let roster = overlord_base.and_then(|base| overlord::roster(base).ok());
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
-    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-        row.get(0)
-    })?;
+    let at = journal::store::now(&tx)?;
     for watch in &watches {
         if watch.fresh {
             apply(&tx, root, watch, roster.as_ref(), page, &at)?;

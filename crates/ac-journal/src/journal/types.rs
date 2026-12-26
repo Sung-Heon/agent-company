@@ -258,24 +258,11 @@ impl<'de> Deserialize<'de> for Gate {
         let value = serde_json::Value::deserialize(deserializer).map_err(|error| {
             serde::de::Error::custom(format!("gate needs {GATE_SHAPE} Got {error}."))
         })?;
-        let (status, observation) = match &value {
-            serde_json::Value::Object(map) => {
-                let status = map.get("status").and_then(|v| v.as_str());
-                let observation = map.get("observation").and_then(|v| v.as_str());
-                match (status, observation) {
-                    (Some(status), Some(observation)) => (status, observation),
-                    _ => {
-                        return Err(serde::de::Error::custom(format!(
-                            "gate needs {GATE_SHAPE} Got {value}."
-                        )));
-                    }
-                }
-            }
-            _ => {
-                return Err(serde::de::Error::custom(format!(
-                    "gate needs {GATE_SHAPE} Got {value}."
-                )));
-            }
+        let text = |key| value.get(key).and_then(serde_json::Value::as_str);
+        let (Some(status), Some(observation)) = (text("status"), text("observation")) else {
+            return Err(serde::de::Error::custom(format!(
+                "gate needs {GATE_SHAPE} Got {value}."
+            )));
         };
         let parsed: GateStatus =
             serde_json::from_value(serde_json::Value::String(status.to_owned())).map_err(

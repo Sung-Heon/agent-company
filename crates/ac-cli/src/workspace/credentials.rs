@@ -49,6 +49,20 @@ pub(super) fn secret() -> Result<String> {
     getrandom::fill(&mut bytes).map_err(|_| "Cannot generate access credential")?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
+pub(super) fn request_key(variable: &str, prefix: &str, named: &str) -> Result<String> {
+    let key = match std::env::var(variable) {
+        Ok(key) => key,
+        Err(std::env::VarError::NotPresent) => {
+            let mut bytes = [0u8; 16];
+            getrandom::fill(&mut bytes).map_err(|_| format!("Cannot generate {named} identity"))?;
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            format!("{prefix}-{hex}")
+        }
+        Err(error) => return Err(error.into()),
+    };
+    journal::store::validate_key(&key)?;
+    Ok(key)
+}
 /// Write a new owner-only secret file; one that appeared meanwhile is kept.
 pub(super) fn create(path: &Path, value: &str) -> Result<()> {
     let parent = path.parent().ok_or("Credential directory is missing")?;

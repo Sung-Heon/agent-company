@@ -148,6 +148,7 @@ Prior requirements, sorties, reports and assessments remain readable.
 ## Persistence and authority
 
 The [store adapter](store.rs) serializes mutations with SQLite `BEGIN IMMEDIATE` and commits the changed records and request receipt together, using full synchronization and a five-second contention timeout.
+Its one ordered migration list creates the tables of every workspace area too, so their [SQL](schema/workspace.sql) lies beside it.
 [SQLite's transaction semantics](https://www.sqlite.org/lang_transaction.html) supply the single-writer boundary.
 A retry with the same key and typed payload returns the original receipt, even after later work has changed current state.
 Use `show` to observe current state; a replayed accepted receipt does not imply the task is still accepted.
