@@ -176,7 +176,7 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
                 &work.task,
                 report,
                 &check["screens"],
-                queue::mode_of(report).as_deref() == Some("decision"),
+                queue::asks_main(report),
                 check["head"].as_str().unwrap_or_default(),
             )?
             .needs_main

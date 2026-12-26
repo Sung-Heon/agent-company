@@ -47,6 +47,16 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn fenced(db: &Connection, work: &Work) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",
+            params![work.task, work.report],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub(super) fn release_fence(db: &Connection, work: &Work) -> Result<()> {
     db.execute(
         "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",

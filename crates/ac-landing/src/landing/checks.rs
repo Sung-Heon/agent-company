@@ -52,11 +52,7 @@ fn position(db: &Connection, work: &Work) -> Result<(u64, u64)> {
 }
 
 pub(super) fn reserve(tx: &Connection, work: &Work, check: &Value) -> Result<bool> {
-    let owner: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM landing_install_fence WHERE task=?1 AND report=?2)",
-        params![work.task, work.report],
-        |r| r.get(0),
-    )?;
+    let owner = super::block::fenced(tx, work)?.is_some();
     if check["ready"] == true && !owner {
         if tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM landing_install_fence)",
@@ -131,6 +127,10 @@ impl Pass {
                 base: Base::Current,
             }));
         }
+        let choose = |head| {
+            let asked = queue::asks_main(report);
+            manual::installation(view, &work.task, report, &check["screens"], asked, head)
+        };
         if check["review_wait"] == true {
             let receipt = super::external::Receipt {
                 evidence: check["review"].clone(),
@@ -149,14 +149,7 @@ impl Pass {
             let (verdict, _) = receipt.verdict(view, &work.task, &work.report);
             let undecided =
                 !receipt.internal() && receipt.undecided(view, &work.task, &work.report);
-            let choice = manual::installation(
-                view,
-                &work.task,
-                report,
-                &check["screens"],
-                queue::mode_of(report).as_deref() == Some("decision"),
-                check["head"].as_str().ok_or("Missing review head")?,
-            )?;
+            let choice = choose(head)?;
             let safe_choice = (choice.clear || choice.needs_main) && !choice.open_offer;
             let reread = undecided
                 && super::external::decided(view, &work.task, &work.report)
@@ -179,14 +172,7 @@ impl Pass {
                 base,
             }));
         }
-        let choice = manual::installation(
-            view,
-            &work.task,
-            report,
-            &check["screens"],
-            queue::mode_of(report).as_deref() == Some("decision"),
-            check["head"].as_str().ok_or("Missing decision head")?,
-        )?;
+        let choice = choose(check["head"].as_str().ok_or("Missing decision head")?)?;
         // Only a missing main choice needs an ancestry check.
         let base = if !choice.clear && choice.needs_main {
             self.base(check)?

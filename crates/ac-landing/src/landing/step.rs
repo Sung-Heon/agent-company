@@ -51,24 +51,20 @@ pub(super) fn step(
             |r| r.get(0),
         )
         .optional()?;
-    let valid = current
-        .as_deref()
-        .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
-        .is_some_and(|t| {
-            t["state"]["phase"] == "reported"
-                && t["latest_report"] == work.report
-                && t["reports"].as_array().is_some_and(|rs| {
-                    rs.iter().any(|r| {
-                        r["id"] == work.report
-                            && r["commit"] == work.commit
-                            && r["outcome"] == "delivered"
-                    })
+    let current = current.and_then(|doc| serde_json::from_str::<Value>(&doc).ok());
+    let valid = current.as_ref().is_some_and(|t| {
+        t["state"]["phase"] == "reported"
+            && t["latest_report"] == work.report
+            && t["reports"].as_array().is_some_and(|rs| {
+                rs.iter().any(|r| {
+                    r["id"] == work.report
+                        && r["commit"] == work.commit
+                        && r["outcome"] == "delivered"
                 })
-        });
+            })
+    });
     let scope = queue::scope(&tx)?;
     if current
-        .as_deref()
-        .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
         .and_then(|task| repositories::task_repository(&tx, &task).ok())
         .as_ref()
         != Some(&scope.slug)
@@ -153,13 +149,7 @@ pub(super) fn step(
     let check_changed = observed["check"].is_object() && observed["check"] != check;
     checks::record(&tx, work, &observed)?;
     review_comment(&tx, app, actor, work, &observed)?;
-    let fenced: Option<String> = tx
-        .query_row(
-            "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",
-            params![work.task, work.report],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let fenced = super::block::fenced(&tx, work)?;
     install_notices(&tx, work, &observed)?;
     tx.execute(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",

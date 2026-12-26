@@ -6,10 +6,9 @@ use super::{
     github_publish::{self, REPO, identity, ours},
     installer::{self, reserved},
     manual::{self, Integration},
-    queue::mode_of,
+    queue::asks_main,
 };
 use crate::{slots::line, storage};
-use rusqlite::params;
 use serde_json::{Value, json};
 use std::{env, fs, path::Path};
 
@@ -105,7 +104,7 @@ fn publish(
         return super::stale::yielded(gh, work, number, &view, observed);
     }
     let current = manual::report(&view, &work.task)?;
-    let requested = mode_of(current).as_deref() == Some("decision");
+    let requested = asks_main(current);
     let candidate = Integration {
         work,
         head: &head,
@@ -172,11 +171,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     let checked = manual::check_merged(gh, &pending)?;
     let sha = checked["merged"].as_str().ok_or("No confirmed merge")?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let fenced: String = db.query_row(
-        "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",
-        params![work.task, work.report],
-        |r| r.get(0),
-    )?;
+    let fenced = super::block::fenced(&db, work)?.ok_or("Queue lost its installation fence")?;
     if fenced == work.commit {
         return Ok(json!({"merged_commit":sha}));
     }
@@ -231,7 +226,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
         &work.task,
         report,
         &hold["screens"],
-        mode_of(report).as_deref() == Some("decision"),
+        asks_main(report),
         head,
     )?
     .clear
@@ -260,8 +255,7 @@ fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) ->
         &env::current_exe()?,
         Path::new(&runner),
         receipt,
-    )?;
-    Ok(())
+    )
 }
 
 fn note_ci(facts: &mut Value, error: &(dyn std::error::Error + 'static)) {

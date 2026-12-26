@@ -33,6 +33,10 @@ pub(super) fn mode_of(report: &Value) -> Option<String> {
     mode(&Vec::deserialize(&report["evidence"]).ok()?)
 }
 
+pub(super) fn asks_main(report: &Value) -> bool {
+    mode_of(report).as_deref() == Some("decision")
+}
+
 pub(super) fn eligible(db: &Connection, report: &Value) -> Result<bool> {
     let mode = mode_of(report);
     if mode.is_none() {

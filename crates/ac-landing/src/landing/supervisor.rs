@@ -184,39 +184,37 @@ fn tick(
         .iter()
         .map(|(_, w)| (w.task.clone(), w.report.clone()))
         .collect();
-    let olds: Vec<(String, String)> = {
-        let mut out = Vec::new();
-        let mut rows =
-            tx.prepare("SELECT task,report FROM landing_progress WHERE status='active'")?;
-        for row in rows.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
-            out.push(row?);
-        }
-        out
-    };
+    let olds = tx
+        .prepare("SELECT task,report FROM landing_progress WHERE status='active'")?
+        .query_map([], |r| {
+            Ok(Work {
+                task: r.get(0)?,
+                report: r.get(1)?,
+                commit: String::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut withdrawn = Vec::new();
-    for (task, report) in olds {
-        if seen.contains(&(task.clone(), report.clone())) {
+    for old in olds {
+        if seen
+            .iter()
+            .any(|(task, report)| *task == old.task && *report == old.report)
+        {
             continue;
         }
-        let fenced: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM landing_install_fence WHERE task=?1 AND report=?2)",
-            params![task, report],
-            |r| r.get(0),
-        )?;
-        if !fenced && checks::orphaned(&tx, &task, &report, &mut candidates, &mut withdrawn)? {
-            continue;
-        }
-        if fenced {
+        if super::block::fenced(&tx, &old)?.is_some() {
             tx.commit()?;
             return Err(
                 "Stale report has an uncertain installation; reconcile its unit before continuing"
                     .into(),
             );
         }
-        tx.execute(
-            "DELETE FROM landing_progress WHERE task=?1 AND report=?2 AND status='active'",
-            params![task, report],
-        )?;
+        if !checks::orphaned(&tx, &old, &mut candidates, &mut withdrawn)? {
+            tx.execute(
+                "DELETE FROM landing_progress WHERE task=?1 AND report=?2 AND status='active'",
+                params![old.task, old.report],
+            )?;
+        }
     }
     let mut pass = checks::Pass::default();
     pass.reasons.extend(untold);

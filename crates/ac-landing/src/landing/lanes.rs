@@ -15,26 +15,20 @@ pub(in crate::landing) fn single_lane() -> Result<bool> {
 
 pub(in crate::landing) fn orphaned(
     db: &Connection,
-    task: &str,
-    report: &str,
+    prior: &Work,
     candidates: &mut Vec<(String, Work)>,
     withdrawn: &mut Vec<(Work, Value)>,
 ) -> Result<bool> {
     if !db.table_exists(None, "landing_checks")? {
         return Ok(false);
     }
-    let prior = Work {
-        task: task.into(),
-        report: report.into(),
-        commit: String::new(),
-    };
-    let check = snapshot(db, &prior)?;
+    let check = snapshot(db, prior)?;
     if !unresolved(&check) {
         return Ok(false);
     }
-    candidates.retain(|(_, work)| work.task != task);
+    candidates.retain(|(_, work)| work.task != prior.task);
     if check["claim_version"] == 1 {
-        withdrawn.push((prior, check["binding"].clone()));
+        withdrawn.push((prior.clone(), check["binding"].clone()));
     }
     Ok(true)
 }
