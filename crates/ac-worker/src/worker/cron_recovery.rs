@@ -1,10 +1,8 @@
 use super::cron_observe::{Host, Observe};
 use super::cron_work::Stopped;
-use super::{Result, slots};
+use super::{Result, slots, wake_files};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, path::Path};
-
-pub(super) const TASKS_ENV: &str = "AC_CRON_TASKS";
 
 pub(super) fn lock() -> Result<fs::File> {
     let root = slots::root()?;
@@ -19,28 +17,13 @@ pub(super) fn lock() -> Result<fs::File> {
     Ok(file)
 }
 
-fn marker(tree: &Path) -> Result<std::path::PathBuf> {
-    Ok(tree
-        .parent()
-        .ok_or("Slot tree has no parent")?
-        .join("cron-wake.json"))
-}
-
-pub(super) fn group_file(tree: &Path) -> Result<std::path::PathBuf> {
-    Ok(marker(tree)?.with_extension("group"))
-}
-
-pub(super) fn tasks_file(tree: &Path) -> Result<std::path::PathBuf> {
-    Ok(marker(tree)?.with_extension("tasks"))
-}
-
 fn branch(tree: &Path) -> Result<String> {
     let head = slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"])?;
     if head != "HEAD" {
         return Ok(head);
     }
     let git = slots::line(tree, &["rev-parse", "--absolute-git-dir"])?;
-    let launched = fs::metadata(marker(tree)?)?.modified()?;
+    let launched = fs::metadata(wake_files::marker(tree)?)?.modified()?;
     for state in ["rebase-merge", "rebase-apply"] {
         let path = Path::new(&git).join(state).join("head-name");
         match fs::read_to_string(&path) {
@@ -52,35 +35,6 @@ fn branch(tree: &Path) -> Result<String> {
         }
     }
     slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"])
-}
-
-pub(super) fn note(request: &Value) -> Result<()> {
-    mark('-', request)
-}
-
-pub(super) fn retract(request: &Value) -> Result<()> {
-    mark('+', request)
-}
-
-fn mark(sign: char, request: &Value) -> Result<()> {
-    use std::io::Write;
-    let Some(path) = std::env::var_os(TASKS_ENV) else {
-        return Ok(());
-    };
-    let task = request["command"]["task"].as_str().unwrap_or_default();
-    fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(path)?
-        .write_all(format!("{sign}{task}\n").as_bytes())?;
-    Ok(())
-}
-
-pub(super) fn record(slot: &Value) -> Option<Value> {
-    let path = marker(Path::new(slot["tree"].as_str()?)).ok()?;
-    let record: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    let same = record["token"] == slot["token"] && record["owner"] == slot["owner"];
-    same.then_some(record)
 }
 
 pub(super) fn holding(slot: &Value) -> BTreeSet<String> {
@@ -95,11 +49,12 @@ pub(super) fn holding(slot: &Value) -> BTreeSet<String> {
 }
 
 fn named(slot: &Value) -> BTreeSet<String> {
-    let (Some(record), Some(tree)) = (record(slot), slot["tree"].as_str()) else {
+    let (Some(record), Some(tree)) = (wake_files::record(slot), slot["tree"].as_str()) else {
         return BTreeSet::new();
     };
     let handed = record["handed"].as_str().map(str::to_owned);
-    let noted = tasks_file(Path::new(tree)).and_then(|path| Ok(fs::read_to_string(path)?));
+    let noted =
+        wake_files::tasks_file(Path::new(tree)).and_then(|path| Ok(fs::read_to_string(path)?));
     let mut written = Vec::new();
     for line in noted.unwrap_or_default().lines() {
         if let Some(task) = line.strip_prefix('-') {
@@ -139,7 +94,7 @@ impl Cover {
     fn read(slot: &Value) -> Self {
         let mut cover = Cover::default();
         let tree = Path::new(slot["tree"].as_str().unwrap_or_default());
-        let record = record(slot).unwrap_or_default();
+        let record = wake_files::record(slot).unwrap_or_default();
         let Some(before) = record["before"].as_array() else {
             return cover;
         };
@@ -152,7 +107,7 @@ impl Cover {
             .iter()
             .filter_map(|sortie| sortie.as_str().map(str::to_owned))
             .collect();
-        let noted = tasks_file(tree).and_then(|path| Ok(fs::metadata(path)?.len()));
+        let noted = wake_files::tasks_file(tree).and_then(|path| Ok(fs::metadata(path)?.len()));
         cover.recording = noted.is_ok_and(|bytes| bytes > 0);
         cover.named = named(slot);
         cover
@@ -214,13 +169,15 @@ fn starting_with(
 ) -> Result<()> {
     let boot = observe.boot()?;
     let start = observe.start()?;
-    let path = marker(tree)?;
-    let group = group_file(tree)?;
-    if group.exists() && record(&json!({"tree":tree,"token":token,"owner":owner})).is_some() {
+    let path = wake_files::marker(tree)?;
+    let group = wake_files::group_file(tree)?;
+    if group.exists()
+        && wake_files::record(&json!({"tree":tree,"token":token,"owner":owner})).is_some()
+    {
         return Err("Slot retains an earlier cron process marker".into());
     }
-    remove(&group)?;
-    remove(&tasks_file(tree)?)?;
+    wake_files::remove(&group)?;
+    wake_files::remove(&wake_files::tasks_file(tree)?)?;
     let staged = path.with_extension("new");
     let mut file = fs::File::create(&staged)?;
     use std::io::Write;
@@ -236,7 +193,7 @@ fn starting_with(
 
 #[cfg(test)]
 pub(super) fn spawned(tree: &Path, pid: u32) -> Result<()> {
-    fs::write(group_file(tree)?, pid.to_string())?;
+    fs::write(wake_files::group_file(tree)?, pid.to_string())?;
     Ok(())
 }
 
@@ -393,7 +350,7 @@ fn turn(slot: &Value) -> Result<(String, u64, Option<i32>)> {
     let owner = slot["owner"].as_str().ok_or("Cron slot has no owner")?;
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
-    let path = marker(tree)?;
+    let path = wake_files::marker(tree)?;
     let mut parts = owner.trim_start_matches("cron2-").split(':');
     let boot = parts.next().ok_or("Cron owner has no boot identity")?;
     let start: u64 = parts
@@ -409,7 +366,7 @@ fn turn(slot: &Value) -> Result<(String, u64, Option<i32>)> {
     let stale = record.as_ref().is_some_and(|r| r["token"] != token);
     let record = match record.filter(|_| !stale) {
         Some(record) => record,
-        None if !named_cli || (!stale && group_file(tree)?.exists()) => {
+        None if !named_cli || (!stale && wake_files::group_file(tree)?.exists()) => {
             return Err(format!("Cron slot {token} has uncertain ownership").into());
         }
         None => json!({"owner":owner,"token":token,"phase":"starting","boot":boot,"start":start}),
@@ -422,7 +379,7 @@ fn turn(slot: &Value) -> Result<(String, u64, Option<i32>)> {
     {
         return Err(format!("Cron slot {token} has uncertain ownership or launch state").into());
     }
-    let group = group_file(tree)?;
+    let group = wake_files::group_file(tree)?;
     let process_group = match fs::read_to_string(&group) {
         Ok(_) if stale => None,
         Ok(pid) => Some(
@@ -440,7 +397,7 @@ fn recover_slot(slot: &Value, observe: &dyn Observe) -> Result<Disposition> {
     let (boot, start, process_group) = turn(slot)?;
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
-    let path = marker(tree)?;
+    let path = wake_files::marker(tree)?;
     let (held, gone) = busy(observe, tree, &boot, start, process_group)?;
     if held {
         let pending = fs::metadata(&path)
@@ -450,29 +407,15 @@ fn recover_slot(slot: &Value, observe: &dyn Observe) -> Result<Disposition> {
             .is_some_and(|age| age < PENDING);
         return Ok(Disposition::Live { pending, gone });
     }
-    Ok(match release(token, tree, &path, &group_file(tree)?) {
+    Ok(match release(token, tree) {
         Ok(()) => Disposition::Released,
         Err(reason) => Disposition::Kept(reason.to_string()),
     })
 }
 
-fn release(token: &str, tree: &Path, path: &Path, group: &Path) -> Result<()> {
+fn release(token: &str, tree: &Path) -> Result<()> {
     slots::release(token, false)?;
-    let turn = [super::progress::CRON_MEMBER, super::progress::CRON_RECORD]
-        .map(|name| super::progress::cron_file(tree, name));
-    for file in turn.into_iter().flatten() {
-        remove(&file)?;
-    }
-    remove(&path.with_extension("tasks"))?;
-    remove(path)?;
-    remove(group)
-}
-
-fn remove(path: &Path) -> Result<()> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
+    wake_files::remove_all(tree)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use super::*;
 use crate::worker::generated::Progress;
+use crate::worker::members::pane_claim;
 use crate::worker::progress::processes::Process;
 use std::collections::BTreeMap;
 
@@ -204,9 +205,8 @@ fn pass_and_survey_date_a_pane_baseline_from_the_same_turn_and_claim_start() {
         &record,
         Some(&pane),
         Some("sortie".into()),
-        now,
     );
-    let survey = pane_claim("1.1", &tree, &files, &record, Some(&pane), None, now);
+    let survey = pane_claim("1.1", &tree, &files, &record, Some(&pane), None);
     assert_eq!((pass.turn, pass.started), (Some(turn), Some(started)));
     assert_eq!((survey.turn, survey.started), (pass.turn, pass.started));
     let processes = Processes {
@@ -268,27 +268,9 @@ fn only_the_members_own_processes_count_and_never_the_agent_itself() {
 fn a_record_of_another_claim_is_never_read_as_this_one() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(RECORD);
-    save(&path, &started(MIN)).unwrap();
+    wake_files::replace(&path, &started(MIN)).unwrap();
     assert!(load(&path, "1.1").is_some());
     assert!(load(&path, "1.2").is_none(), "a new claim starts fresh");
-}
-
-#[test]
-fn a_turn_binding_is_written_only_beside_a_cron_marker_for_its_claim() {
-    let dir = tempfile::tempdir().unwrap();
-    let binding = dir.path().join(CRON_MEMBER);
-    assert!(
-        write_binding(&binding, "task", "sortie").is_err(),
-        "no marker"
-    );
-    fs::write(dir.path().join("cron-wake.json"), r#"{"token":"3.7"}"#).unwrap();
-    assert!(write_binding(&dir.path().join("elsewhere.json"), "task", "sortie").is_err());
-    write_binding(&binding, "task", "sortie").unwrap();
-    let written: serde_json::Value = serde_json::from_slice(&fs::read(&binding).unwrap()).unwrap();
-    assert_eq!(
-        written,
-        serde_json::json!({"claim":"3.7","task":"task","sortie":"sortie"})
-    );
 }
 
 #[test]

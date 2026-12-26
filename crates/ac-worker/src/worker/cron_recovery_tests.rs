@@ -78,18 +78,18 @@ fn subprocess_helper() {
             .spawn()
             .unwrap();
         spawned(tree, child.id()).unwrap();
-        let written = fs::read(marker(tree).unwrap()).unwrap();
-        let recorded = fs::read(group_file(tree).unwrap()).unwrap();
+        let written = fs::read(wake_files::marker(tree).unwrap()).unwrap();
+        let recorded = fs::read(wake_files::group_file(tree).unwrap()).unwrap();
         if mode == "corrupt" {
-            fs::write(marker(tree).unwrap(), "{").unwrap();
+            fs::write(wake_files::marker(tree).unwrap(), "{").unwrap();
         }
         if mode == "impossible-group" {
-            fs::write(group_file(tree).unwrap(), "-1").unwrap();
+            fs::write(wake_files::group_file(tree).unwrap(), "-1").unwrap();
         }
         if mode == "inconsistent" {
             let mut record: Value = serde_json::from_slice(&written).unwrap();
             record["boot"] = json!("other-boot");
-            fs::write(marker(tree).unwrap(), record.to_string()).unwrap();
+            fs::write(wake_files::marker(tree).unwrap(), record.to_string()).unwrap();
         }
         let recovery = recover_with(observer);
         let settled = settle_with(token, observer);
@@ -101,8 +101,8 @@ fn subprocess_helper() {
         let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
         let listed = slots::list().unwrap();
         let kept = (
-            marker(tree).unwrap().exists(),
-            group_file(tree).unwrap().exists(),
+            wake_files::marker(tree).unwrap().exists(),
+            wake_files::group_file(tree).unwrap().exists(),
         );
         child.kill().unwrap();
         child.wait().unwrap();
@@ -137,8 +137,8 @@ fn subprocess_helper() {
             "{reason}"
         );
         assert!(matches!(settled.unwrap(), Disposition::Unknown(_)));
-        fs::write(marker(tree).unwrap(), written).unwrap();
-        fs::write(group_file(tree).unwrap(), recorded).unwrap();
+        fs::write(wake_files::marker(tree).unwrap(), written).unwrap();
+        fs::write(wake_files::group_file(tree).unwrap(), recorded).unwrap();
         let observed = recover_with(&Fixed).unwrap();
         assert_eq!(observed.released, [token], "{:?}", observed.held);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());

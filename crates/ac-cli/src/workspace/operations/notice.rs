@@ -2,7 +2,7 @@ use crate::workspace::{
     board::episode::{Episode, idle_key},
     messages::append_notice,
     types::{Command, Idle, Request},
-    worker::outcome::{admits, millis, notice_key, qualifies},
+    worker::notices::{admits, millis, notice_key, qualifies},
 };
 use rusqlite::Connection;
 use serde_json::Value;

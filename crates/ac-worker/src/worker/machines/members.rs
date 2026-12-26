@@ -18,7 +18,7 @@ pub(super) struct MemberView {
     sampled_at: u64,
 }
 
-fn current_sortie(journal: &Journal, member: &crate::worker::progress::Member) -> Option<String> {
+fn current_sortie(journal: &Journal, member: &crate::worker::members::Member) -> Option<String> {
     let task = journal
         .tasks
         .iter()
@@ -35,7 +35,7 @@ fn current_sortie(journal: &Journal, member: &crate::worker::progress::Member) -
 
 fn member_view(
     journal: &Journal,
-    member: &crate::worker::progress::Member,
+    member: &crate::worker::members::Member,
     fresh: bool,
     time: u64,
 ) -> MemberView {
@@ -65,7 +65,7 @@ fn member_view(
 
 pub(in crate::worker) fn reported(base: &str) -> Result<Survey> {
     let (mut survey, _) = survey_with(base)?;
-    survey.members = crate::worker::progress::members(base, now_ms())
+    survey.members = crate::worker::members::members(base, now_ms())
         .ok_or("Cannot read this machine's slots")?;
     Ok(survey)
 }

@@ -12,13 +12,6 @@ mod cron_observe;
 mod cron_recovery;
 mod cron_work;
 mod exit_summary;
-pub fn noted(request: Value) -> Result<Value> {
-    cron_recovery::note(&request)?;
-    Ok(request)
-}
-pub fn retracted(request: &Value) -> Result<()> {
-    cron_recovery::retract(request)
-}
 mod fresh;
 pub mod generated;
 pub mod holdings;
@@ -27,10 +20,14 @@ mod ledger;
 mod limit_peer;
 mod limit_recovery;
 pub mod machines;
+mod members;
 pub mod next;
+
 mod next_create;
+pub mod notices;
 mod opencode;
 pub mod outcome;
+mod pane;
 pub mod pi_setup;
 pub mod progress;
 mod prompt;
@@ -42,6 +39,7 @@ mod slot_reuse_tests;
 mod sweep;
 pub mod this_machine;
 mod view;
+pub mod wake_files;
 use launch::{KEPT, begin};
 use opencode::{entry_config, record_fallback};
 use slot_files::held;

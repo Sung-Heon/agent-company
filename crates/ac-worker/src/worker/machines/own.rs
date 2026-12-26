@@ -25,7 +25,7 @@ pub fn start(root: &Path, base: Option<&str>) {
             if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now_ms())) {
                 after = next;
                 if let Some(((survey, _), _)) = &mut last
-                    && let Some(members) = crate::worker::progress::members(&base, now_ms())
+                    && let Some(members) = crate::worker::members::members(&base, now_ms())
                 {
                     survey.members = members;
                 }

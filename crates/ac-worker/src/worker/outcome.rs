@@ -1,55 +1,11 @@
-use super::{Result, client, generated, overlord, view::named};
+use super::{Result, client, generated, notices, overlord, view::named};
 use crate::{
     board::episode::{Episode, idle_key},
-    task_time::timestamp,
     types::{Idle, WorkerIdle, WorkerLimit},
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::Path;
-
-pub fn notice_key(limit: &WorkerLimit, sortie: &str) -> String {
-    let episode = generated::limit_episode(sortie, &limit.kind, limit.after_seq);
-    format!(
-        "worker-limit-{}",
-        crate::storage::digest(episode.as_bytes())
-    )
-}
-
-pub fn qualifies(
-    limit: &WorkerLimit,
-    taken: &str,
-    standing: generated::Standing,
-    assigned: bool,
-    same: bool,
-) -> bool {
-    millis(taken).is_some_and(|start| {
-        generated::limit_alert(
-            standing,
-            assigned,
-            same,
-            &limit.kind,
-            start,
-            limit.failed_at,
-            limit.finished_at,
-        )
-    })
-}
-
-pub fn millis(text: &str) -> Option<u64> {
-    (timestamp(text)?.unix_timestamp_nanos() / 1_000_000)
-        .try_into()
-        .ok()
-}
-
-pub fn admits(last: &Episode, idle: &WorkerIdle, taken: &str, now: u64) -> bool {
-    generated::advance(
-        last.finished,
-        idle.finished_at,
-        last.stage.unwrap_or(Idle::Closed),
-        idle.stage,
-    ) && millis(taken).is_some_and(|t| generated::idle_time(t, idle.finished_at, now, idle.stage))
-}
 
 pub(super) fn limit_notices(db: &Connection, task: &str) -> Result<Value> {
     let mut ids = db.prepare(
@@ -122,10 +78,10 @@ impl Check<'_> {
             })
         };
         let limit = limit(pane).filter(|l| {
-            pane.agent == "opencode" && qualifies(l, taken, standing, self.assigned, same)
+            pane.agent == "opencode" && notices::qualifies(l, taken, standing, self.assigned, same)
         });
         if let Some(ref notice) = limit {
-            let id = notice_key(notice, sortie);
+            let id = notices::notice_key(notice, sortie);
             if named(self.comments, "id", &json!(id)).is_none() {
                 command["worker_limit"] = json!(notice);
                 return sample(id, command, None);
@@ -145,7 +101,7 @@ impl Check<'_> {
             standing,
             working,
             limit.is_some(),
-            generated::idle_time(millis(taken)?, finished_at, now, Idle::Alert),
+            generated::idle_time(notices::millis(taken)?, finished_at, now, Idle::Alert),
             slot.as_ref().is_some_and(|s| s.quiet(now)),
             slot.as_ref().is_some_and(|s| s.moved_recently(now)),
             last.finished == finished_at && last.stage == Some(Idle::Alert),
@@ -155,7 +111,7 @@ impl Check<'_> {
             finished_at,
             stage: generated::first_stage(last.finished, finished_at, desired, first && working),
         };
-        if !admits(last, &idle, taken, now) {
+        if !notices::admits(last, &idle, taken, now) {
             return None;
         }
         command["worker_idle"] = json!(idle);
@@ -168,14 +124,13 @@ impl Check<'_> {
     }
 
     fn slot(&self, pane: &overlord::Pane, now: u64) -> Option<super::progress::State> {
-        let claim = super::progress::pane_claim(
+        let claim = super::members::pane_claim(
             self.token,
             self.tree,
             self.files,
             self.record,
             Some(pane),
             self.sortie["id"].as_str().map(str::to_owned),
-            now,
         );
         super::progress::observe(&claim, None, now).ok()
     }
@@ -196,8 +151,9 @@ impl Check<'_> {
                 .then_some(limit);
         }
         let taken = self.sortie["recorded_at"].as_str()?;
-        (pane.agent == "opencode" && qualifies(&limit, taken, standing, self.assigned, same))
-            .then_some(limit)
+        (pane.agent == "opencode"
+            && notices::qualifies(&limit, taken, standing, self.assigned, same))
+        .then_some(limit)
     }
 
     pub fn sync(mut self, base: &str, endpoint: &str, key: &Path) -> Result<Option<String>> {

@@ -1,4 +1,4 @@
-use super::{Result, overlord};
+use super::Result;
 use crate::slots;
 use serde_json::Value;
 use std::{
@@ -59,18 +59,4 @@ pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
     let record = serde_json::from_slice(&fs::read(files.join("worker.json"))?)?;
     let token = slot["token"].as_str().unwrap_or_default();
     Ok((token.into(), tree, files, record))
-}
-
-pub(super) fn live_in_slot(
-    base: &str,
-    record_cwd: &str,
-    tree: &Path,
-) -> Result<Option<(String, String)>> {
-    let sessions = overlord::sessions(base)?;
-    let live = sessions.into_iter().find(|pane| {
-        (pane.cwd == record_cwd || launch_dir(tree, &pane.cwd))
-            && pane.agent != "shell"
-            && !pane.state_approx
-    });
-    Ok(live.map(|pane| (pane.pane, pane.agent)))
 }

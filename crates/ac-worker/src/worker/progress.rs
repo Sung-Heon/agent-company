@@ -1,4 +1,4 @@
-use super::{Result, generated};
+use super::{Result, generated, wake_files};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -11,12 +11,7 @@ const WINDOW_TICKS: u64 = 100;
 pub(super) const SAMPLE_MS: u64 = 60_000;
 pub(super) const RECORD: &str = "progress.json";
 
-mod members;
 mod processes;
-pub use members::apply;
-pub(in crate::worker) use members::{
-    CRON_MEMBER, CRON_RECORD, Member, cron_file, members, pane_claim, write_binding,
-};
 pub(super) use processes::Processes;
 use processes::Usage;
 
@@ -41,7 +36,7 @@ pub(super) struct Evidence {
     pub newest: Option<u64>,
 }
 
-fn millis(time: std::time::SystemTime) -> Option<u64> {
+pub(super) fn millis(time: std::time::SystemTime) -> Option<u64> {
     let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
     u64::try_from(since.as_millis()).ok()
 }
@@ -150,7 +145,7 @@ impl State {
         let first = self.sampled_at == 0;
         let before = self.cpu.iter().map(|&(p, s, u)| ((p, s), u)).collect();
         let since = self.newest.filter(|_| self.baseline);
-        let (more, kept) = processes::gained(before, now, since);
+        let (more, kept) = processes::gained(before, (&now.cpu, now.readable), since);
         let gained = self.gained.saturating_add(more);
         let kinds = if first {
             self.advanced_at = now.since.unwrap_or(0).min(time);
@@ -289,27 +284,20 @@ fn sample(claim: &Claim, processes: Option<&Processes>, now: u64, fresh: bool) -
             state.sortie.clone_from(&claim.sortie);
         }
         if (fresh || due(&state, now)) && state.fold(&taken, now) {
-            save(&claim.record, &state)?;
+            if let Some(parent) = claim.record.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            wake_files::replace(&claim.record, &state)?;
         }
         Ok(state)
     })?
 }
 
-fn load(path: &Path, claim: &str) -> Option<State> {
+pub(super) fn load(path: &Path, claim: &str) -> Option<State> {
     let bytes = fs::read(path).ok()?;
     serde_json::from_slice::<State>(&bytes)
         .ok()
         .filter(|s| s.claim == claim)
-}
-
-fn save(path: &Path, state: &State) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let staged = path.with_extension("json.new");
-    fs::write(&staged, serde_json::to_vec(state)?)?;
-    fs::rename(staged, path)?;
-    Ok(())
 }
 
 #[cfg(test)]

@@ -346,26 +346,24 @@ pub(super) fn tick(
         &super::cron_work::sorties(&board),
         &log,
     )?;
-    let binding = super::progress::cron_file(Path::new(&tree), super::progress::CRON_MEMBER)
-        .ok_or("Slot tree has no parent")?;
+    let binding = wake_files::member_file(Path::new(&tree))?;
     if let Some(Stopped { task, sortie, .. }) = handed {
-        super::progress::write_binding(&binding, task, sortie)?;
+        wake_files::bind(&binding, task, sortie)?;
         let _ = fs::write(handed_path(state), task);
     }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
-    let group = super::cron_recovery::group_file(Path::new(&tree))?;
+    let group = wake_files::group_file(Path::new(&tree))?;
     command
         .args(["worker", "cron-supervise"])
         .arg(&group)
         .args(&os_argv)
-        .env("AC_CRON_MEMBER", &binding)
+        .env(wake_files::MEMBER_ENV, &binding)
         .env(
-            super::cron_recovery::TASKS_ENV,
-            super::cron_recovery::tasks_file(Path::new(&tree))?,
+            wake_files::TASKS_ENV,
+            wake_files::tasks_file(Path::new(&tree))?,
         )
         .current_dir(&tree);
-    let record = super::progress::cron_file(Path::new(&tree), super::progress::CRON_RECORD)
-        .ok_or("Slot tree has no parent")?;
+    let record = wake_files::progress_file(Path::new(&tree))?;
     let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
     let counted = super::cron_work::offer(state, handed, |count| count + 1);
     let ended = run_bounded(
@@ -390,6 +388,10 @@ pub(super) fn tick(
     );
     drop(credential);
     guard.take();
+    let finished = matches!(
+        &ended,
+        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled)
+    );
     let limit = match &ended {
         Ok(Ended::Exit(Some(0))) => None,
         _ => super::cron_limit::record(state, cli, admitted.model(), &log),
@@ -400,7 +402,7 @@ pub(super) fn tick(
         Err(error) => Err(error.to_string().into()),
     };
     let after = crate::next_work::cron_call(endpoint, &key);
-    let offered = super::cron_work::offered(state, handed, &ended, after.as_ref().ok());
+    let offered = super::cron_work::offered(state, handed, finished, after.as_ref().ok());
     let returned = after.and_then(|board| {
         let routes = super::cron_work::returnable(&board);
         super::cron_work::give_back(endpoint, &key, &board, &routes)

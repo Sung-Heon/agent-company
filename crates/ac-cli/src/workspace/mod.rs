@@ -205,17 +205,13 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
-            let request = worker::noted(serde_json::to_value(request)?)?;
-            let receipt = worker::progress::apply(
+            let receipt = worker::wake_files::apply(
                 endpoint,
                 credential,
                 acting.first().map(Path::new),
-                &request,
-            );
-            if receipt.as_ref().is_err_and(|e| e.is::<client::Refused>()) {
-                let _ = worker::retracted(&request);
-            }
-            print(&receipt?)?;
+                &serde_json::to_value(request)?,
+            )?;
+            print(&receipt)?;
         }
         ["mcp-check", target, token, thread, tail @ ..] => {
             match mcp::http::check::run_args(target, token, thread, tail) {

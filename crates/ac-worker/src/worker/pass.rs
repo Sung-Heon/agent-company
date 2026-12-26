@@ -1,4 +1,4 @@
-use super::{Result, client, credentials, slot_files, trust_alert, view};
+use super::{Result, client, credentials, pane, slot_files, trust_alert, view};
 use crate::{delivery::overlord, slots};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -317,7 +317,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         }
         (Act::Release, ..) => {
             let live =
-                slot_files::live_in_slot(&base, record["cwd"].as_str().unwrap_or_default(), &tree)?;
+                pane::live_in_slot(&base, record["cwd"].as_str().unwrap_or_default(), &tree)?;
             if let Some((pane_id, agent_name)) = live {
                 let _ = super::reclaim::show_live_agent(
                     endpoint,

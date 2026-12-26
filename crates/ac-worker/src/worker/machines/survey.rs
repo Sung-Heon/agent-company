@@ -1,10 +1,11 @@
 use super::{credit, facts, lane::Lane};
+use crate::worker::members;
 use crate::{
     storage,
     worker::{
         Result, accounts,
         admission::uses_credits,
-        overlord, progress, rotation_generated as rules,
+        overlord, rotation_generated as rules,
         this_machine::{self, now_ms},
     },
 };
@@ -55,7 +56,7 @@ pub(in crate::worker) struct Survey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<facts::Facts>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub members: Vec<progress::Member>,
+    pub members: Vec<members::Member>,
 }
 
 #[derive(Serialize, Deserialize)]

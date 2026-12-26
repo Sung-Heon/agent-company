@@ -5,7 +5,7 @@ use super::network;
 use crate::worker::holdings;
 use crate::worker::rotation_generated as rules;
 use crate::worker::slot_files;
-use crate::worker::{Result, machines::survey::Survey};
+use crate::worker::{Result, machines::survey::Survey, pane};
 use crate::worker::{overlord, rotation, seat};
 use crate::{
     repositories, slots,
@@ -224,7 +224,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         }
         (generated::Act::Release, ..) => {
             let cwd = record["cwd"].as_str().unwrap_or_default();
-            if let Some((live, program)) = slot_files::live_in_slot(base, cwd, &tree)? {
+            if let Some((live, program)) = pane::live_in_slot(base, cwd, &tree)? {
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {

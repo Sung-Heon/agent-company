@@ -281,7 +281,7 @@ fn free_limit(
     state: &mut Saved,
 ) -> String {
     let episode = match sortie["id"].as_str() {
-        Some(id) => super::outcome::notice_key(limit, id),
+        Some(id) => super::notices::notice_key(limit, id),
         None => {
             let seed = format!(
                 "pretake:{}:{}:{}:{}",

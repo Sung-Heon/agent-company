@@ -1,4 +1,3 @@
-use super::Evidence;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -204,21 +203,19 @@ pub(in crate::worker) fn used(cpu: &BTreeMap<Id, Usage>) -> u64 {
 }
 pub(in crate::worker) fn gained(
     before: BTreeMap<Id, Usage>,
-    now: &Evidence,
+    (now, readable): (&BTreeMap<Id, Usage>, bool),
     newest_before: Option<u64>,
 ) -> (u64, BTreeMap<Id, Usage>) {
     let mut waited: BTreeMap<Id, u64> = now
-        .cpu
         .iter()
         .filter_map(|(id, u)| Some((*id, u.waited.saturating_sub(before.get(id)?.waited))))
         .collect();
     let by_pid: BTreeMap<i32, Id> = before.keys().map(|id| (id.0, *id)).collect();
     let mut kept: BTreeMap<Id, Usage> = now
-        .cpu
         .iter()
         .map(|(&id, &u)| (id, Usage { ended: false, ..u }))
         .collect();
-    for (id, was) in before.iter().filter(|(id, _)| !now.cpu.contains_key(id)) {
+    for (id, was) in before.iter().filter(|(id, _)| !now.contains_key(id)) {
         let mut up = was.parent;
         let mut heir = None;
         for _ in 0..64 {
@@ -236,7 +233,7 @@ pub(in crate::worker) fn gained(
             found
         });
         let left = counted - found;
-        if left > 0 && (!now.readable || !was.ended) {
+        if left > 0 && (!readable || !was.ended) {
             let waited = was.waited.min(left);
             let rest = Usage {
                 own: left - waited,
@@ -248,7 +245,6 @@ pub(in crate::worker) fn gained(
         }
     }
     let total = now
-        .cpu
         .iter()
         .map(|(id, u)| match before.get(id) {
             Some(_) if u.agent => waited[id],

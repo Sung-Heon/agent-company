@@ -1,6 +1,7 @@
 use super::{
-    cron_recovery::{group_file, lock, owner, recover, spawned, starting, tasks_file},
-    holdings, progress, slots,
+    cron_recovery::{lock, owner, recover, spawned, starting},
+    holdings, members, slots,
+    wake_files::{group_file, tasks_file},
 };
 use crate::test_child::{in_a_child, repository};
 use serde_json::json;
@@ -38,7 +39,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
             std::fs::write(tasks_file(tree).unwrap(), "-noted\n").unwrap();
         };
         let agent = || {
-            progress::members("http://127.0.0.1:1", 1).unwrap()[0]
+            members::members("http://127.0.0.1:1", 1).unwrap()[0]
                 .agent
                 .clone()
         };

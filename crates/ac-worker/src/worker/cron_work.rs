@@ -1,4 +1,4 @@
-use super::{Result, client, cron::Ended, generated};
+use super::{Result, client, generated};
 use crate::journal::generated::Phase;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -220,7 +220,7 @@ pub(super) fn offer(
 pub(super) fn offered(
     state: &Path,
     handed: Option<&Stopped>,
-    ended: &Result<Ended>,
+    finished: bool,
     after: Option<&Value>,
 ) -> Result<()> {
     let answered = handed.is_some_and(|handed| {
@@ -228,12 +228,10 @@ pub(super) fn offered(
         let now = tasks.and_then(|tasks| tasks.iter().find(|t| t["id"] == handed.task.as_str()));
         now.is_some_and(|now| now["latest_report"].as_str() != handed.report.as_deref())
     });
-    match ended {
-        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) if answered => {
-            offer(state, handed, |_| OFFERS)
-        }
-        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) => Ok(()),
-        _ => offer(state, handed, |count| count.saturating_sub(1)),
+    match (finished, answered) {
+        (true, true) => offer(state, handed, |_| OFFERS),
+        (true, false) => Ok(()),
+        (false, _) => offer(state, handed, |count| count.saturating_sub(1)),
     }
 }
 
@@ -384,11 +382,11 @@ mod tests {
             continues: None,
         };
         let left = |unread: &[&str]| unoffered(state.path(), vec![waiting(unread)]).0.len();
-        for ended in [Ended::Exit(Some(0)), Ended::Wall, Ended::Stalled] {
+        for _ in 0..3 {
             assert_eq!(left(&["m1"]), 1, "offered again while unacknowledged");
             let m1 = waiting(&["m1"]);
             offer(state.path(), Some(&m1), |count| count + 1).unwrap();
-            offered(state.path(), Some(&m1), &Ok(ended), None).unwrap();
+            offered(state.path(), Some(&m1), true, None).unwrap();
         }
         assert_eq!(
             left(&["m1"]),
@@ -397,14 +395,7 @@ mod tests {
         );
         assert_eq!(left(&["m1", "m2"]), 1);
         let rewaited = json!({"journal": {"tasks": [{"id": "w", "latest_report": "after"}]}});
-        let ended = Ok(Ended::Exit(Some(0)));
-        offered(
-            state.path(),
-            Some(&waiting(&["m2"])),
-            &ended,
-            Some(&rewaited),
-        )
-        .unwrap();
+        offered(state.path(), Some(&waiting(&["m2"])), true, Some(&rewaited)).unwrap();
         assert_eq!(left(&["m2"]), 0, "a turn that posted a new wait handled it");
     }
 

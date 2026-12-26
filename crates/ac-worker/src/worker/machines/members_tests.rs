@@ -1,5 +1,5 @@
 use super::*;
-use crate::worker::{generated::Progress, progress::Member};
+use crate::worker::{generated::Progress, members::Member};
 use serde_json::json;
 
 const MIN: u64 = 60_000;
