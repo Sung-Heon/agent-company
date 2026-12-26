@@ -114,11 +114,15 @@ fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
 
 #[test]
 fn a_turn_is_one_process_with_the_line_at_its_configured_place() {
-    use super::rotation_generated::{Allowance, Switch};
+    use crate::worker::rotation_generated::{Allowance, Switch};
     for turn in ac_agents::worker::TURNS {
-        let admitted =
-            super::admission::admit(turn.name, Switch::On, &["m".into()], &[Allowance::Left])
-                .unwrap();
+        let admitted = crate::worker::admission::admit(
+            turn.name,
+            Switch::On,
+            &["m".into()],
+            &[Allowance::Left],
+        )
+        .unwrap();
         let argv = argv(&admitted, "LINE").unwrap();
         assert_eq!(argv[0], turn.name);
         match turn.prompt_flag {
@@ -127,9 +131,13 @@ fn a_turn_is_one_process_with_the_line_at_its_configured_place() {
         }
         assert!(argv.windows(2).any(|pair| pair == ["--model", "m"]));
     }
-    let unsupported =
-        super::admission::admit("unsupported", Switch::On, &["m".into()], &[Allowance::Left])
-            .unwrap();
+    let unsupported = crate::worker::admission::admit(
+        "unsupported",
+        Switch::On,
+        &["m".into()],
+        &[Allowance::Left],
+    )
+    .unwrap();
     assert!(super::argv(&unsupported, "LINE").is_none());
 }
 
@@ -292,17 +300,17 @@ fn agy_cron_limit_pauses_only_the_refused_allowance_group() {
     let paused =
         |model: Option<&str>| super::super::cron_limit::limited(dir.path(), "agy", model, now);
     let mut allowances = vec![
-        super::rotation_generated::Allowance::Left,
-        super::rotation_generated::Allowance::Left,
+        crate::worker::rotation_generated::Allowance::Left,
+        crate::worker::rotation_generated::Allowance::Left,
     ];
     let models = vec![
         "claude-sonnet-5-5-high".to_owned(),
         "gemini-helium-high".to_owned(),
     ];
-    super::super::admission::apply_pauses(&models, &mut allowances, paused);
-    let admitted = super::super::admission::admit(
+    crate::worker::admission::apply_pauses(&models, &mut allowances, paused);
+    let admitted = crate::worker::admission::admit(
         "agy",
-        super::rotation_generated::Switch::On,
+        crate::worker::rotation_generated::Switch::On,
         &models,
         &allowances,
     )

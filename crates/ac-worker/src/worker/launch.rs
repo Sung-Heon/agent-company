@@ -187,30 +187,23 @@ pub(super) fn begin(
     Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
-pub(super) fn prepare_turn(
-    admitted: &super::admission::Admitted,
+pub(super) fn sign_in(
     binding: &ac_agents::account::Binding,
     secret: Option<(String, String)>,
+    (model, limit): (Option<&str>, Option<String>),
     argv: &mut Vec<std::ffi::OsString>,
     command: &mut std::process::Command,
 ) -> Result<Option<PiCredential>> {
-    let spec = ac_agents::worker::turn(admitted.cli()).ok_or("unsupported CLI")?;
-    for &(name, value) in spec.env {
-        command.env(name, value);
-    }
     binding.apply(command);
-    if !spec.credits {
-        if let Some((variable, value)) = secret {
-            command.env(variable, value);
-        }
+    if binding.agent() != "pi" {
+        command.envs(secret);
         return Ok(None);
     }
     let root = binding.pi_root()?;
     super::pi_setup::add_session_dir(argv, &root);
     super::pi_setup::add_extensions(argv, &root);
-    let limit = pi_concurrency()?;
     let overlord_socket = std::env::var_os("OVERLORD_SOCK");
-    let model = admitted.model().ok_or("Pi needs a model in Settings")?;
+    let model = model.ok_or("Pi needs a model in Settings")?;
     configure_pi_environment(
         command,
         limit.as_deref(),

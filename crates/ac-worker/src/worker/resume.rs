@@ -1,5 +1,5 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{Result, client, generated, holdings, ledger, pass, sweep};
+use super::{Result, client, generated, holdings, ledger, pass::pass, sweep};
 use crate::{authority, journal::prerequisites, storage, threads};
 use serde_json::json;
 use std::{fs, path::Path, time::Duration};

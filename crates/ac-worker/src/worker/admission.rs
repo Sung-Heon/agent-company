@@ -286,6 +286,13 @@ impl Evidence<'_> {
     }
 }
 
+pub(super) fn account_quotas(cli: &str, base: Option<&str>) -> Value {
+    if uses_credits(cli) {
+        return Value::Null;
+    }
+    quotas(base)
+}
+
 pub fn quotas(base: Option<&str>) -> Value {
     base.and_then(|url| overlord::quotas(url).ok())
         .unwrap_or_default()

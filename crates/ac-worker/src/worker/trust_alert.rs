@@ -1,4 +1,4 @@
-use super::{Result, client, named, slot_files};
+use super::{Result, client, slot_files, view::named};
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 

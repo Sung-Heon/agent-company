@@ -2,10 +2,12 @@ use super::admission::Stop;
 use super::cron_recovery::Disposition;
 use super::cron_work::{Stopped, Turn, prompt};
 use super::this_machine::now_ms;
-use super::*;
+use super::{Result, accounts, generated, slots, this_machine, wake_files};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use std::{fs, path::Path};
 
 pub(super) struct Limits {
     pub wall: Duration,
@@ -336,8 +338,13 @@ pub(super) fn tick(
         .map(Into::into)
         .collect();
     let mut command = Command::new(&ac);
-    let credential =
-        super::launch::prepare_turn(&admitted, &account, secret, &mut os_argv, &mut command)?;
+    let credential = super::launch::sign_in(
+        &account,
+        secret,
+        (admitted.model(), super::launch::pi_concurrency()?),
+        &mut os_argv,
+        &mut command,
+    )?;
     super::cron_recovery::starting(
         Path::new(&tree),
         &token,

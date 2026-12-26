@@ -9,7 +9,7 @@ use crate::worker::{Result, machines::survey::Survey, pane};
 use crate::worker::{overlord, rotation, seat};
 use crate::{
     repositories, slots,
-    worker::{base, generated, held, outcome, window},
+    worker::{base, generated, outcome, slot_files::held, window::window},
 };
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -89,10 +89,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
     let (status, marked, child) = slot_files::markers(&token, &files)?;
-    let ours = |p: &&overlord::Pane| {
-        let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
-        json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
-    };
+    let ours = |p: &&overlord::Pane| pane::recorded(&record, child.as_deref(), p);
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
     let key = key_path(store, name)?;
@@ -100,7 +97,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let seen = read(false)?;
     let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
-    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
+    let agent = pane.filter(|p| pane::agent(p));
     let certain = agent.and_then(|p| p.session_id.as_deref());
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
@@ -118,16 +115,36 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
-    let (pre_take, pre_limit) =
-        super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
+    let pre_take = seen["sortie"]["id"].is_null()
+        && seen["phase"] == "ready"
+        && seen["routed"] == true
+        && seen["taken"] == false
+        && seen["reported"] == false
+        && seen["retiring"] != true
+        && key.exists()
+        && seen["provider_session"].is_string();
+    let pre_limit = pre_take && facts.rested && outcome::free_limit(agent);
     let mut act = generated::standing_act(standing);
     let limit_note = if act == generated::Act::Release {
         None
     } else {
-        super::super::limit_peer::peer_check(
-            &record, agent, &facts, &seen, pre_take, name, &token, &files, &tree, base, endpoint,
-            &key,
-        )?
+        outcome::Check {
+            record: &record,
+            agent,
+            facts: &facts,
+            assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
+            registered: seen["provider_session"]
+                .as_str()
+                .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
+            last: serde_json::from_value(seen["idle"].clone())?,
+            sortie: (pre_take || !seen["sortie"]["id"].is_null()).then_some(&seen["sortie"]),
+            comments: &seen["comments"],
+            name,
+            token: &token,
+            files: &files,
+            tree: &tree,
+        }
+        .sync(base, endpoint, &key)?
     };
     if pre_limit {
         act = generated::Act::Look;
@@ -195,12 +212,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             let session = seen["provider_session"].as_str();
             let refused = match (&status, session) {
                 (None, Some(session)) => {
-                    let id = format!("{request}-exit");
-                    if worker.exit_key {
-                        overlord::exit_key(base, pane_id, session, &id, worker.exit)?
-                    } else {
-                        overlord::keys(base, pane_id, Some(session), &id, worker.exit)?
-                    }
+                    pane::request_exit(base, worker, (pane_id, session), request)?
                 }
                 (None, None) => Some("no registered session to type into".to_owned()),
                 _ => None,

@@ -1,7 +1,5 @@
 use super::{Result, client, credentials, delivery::overlord};
 use crate::slots;
-use serde_json::{Value, json};
-use std::{fs, io::Write, path::Path};
 
 mod accounts;
 pub mod admission;
@@ -11,451 +9,51 @@ mod cron_limit;
 mod cron_observe;
 mod cron_recovery;
 mod cron_work;
+mod enter;
 mod exit_summary;
 mod fresh;
 pub mod generated;
+mod help;
 pub mod holdings;
 mod launch;
 mod ledger;
-mod limit_peer;
 mod limit_recovery;
 pub mod machines;
 mod members;
 pub mod next;
-
 mod next_create;
 pub mod notices;
 mod opencode;
 pub mod outcome;
 mod pane;
+mod pass;
 pub mod pi_setup;
 pub mod progress;
 mod prompt;
 pub mod reclaim;
-mod shortcut;
-mod slot_files;
-#[cfg(all(test, target_os = "linux"))]
-mod slot_reuse_tests;
-mod sweep;
-pub mod this_machine;
-mod view;
-pub mod wake_files;
-use launch::{KEPT, begin};
-use opencode::{entry_config, record_fallback};
-use slot_files::held;
-pub use this_machine::base;
-pub use view::repository;
-use view::{conversation, named, source};
-mod pass;
-use pass::pass;
 pub mod resume;
 mod rotation;
 pub(crate) mod rotation_generated;
 pub mod seat;
 pub mod seat_settings;
 pub mod selection;
+mod shortcut;
+mod slot_files;
+mod start;
+mod sweep;
+pub mod this_machine;
 mod trust_alert;
 pub mod usage;
+mod view;
+pub mod wake_files;
 mod window;
-use prompt::prompt_tail;
+
+#[cfg(all(test, target_os = "linux"))]
+mod slot_reuse_tests;
+
 pub use prompt::{continue_from, handoff_branch};
-use window::window;
-
-mod help;
-use help::HELP;
-
-fn start(
-    store: &Path,
-    endpoint: &str,
-    names: [&str; 5],
-    landing: seat::LandingLoad,
-) -> Result<Value> {
-    let [by, name, task, requested, target] = names;
-    crate::journal::store::validate_key(name)?;
-    let _launch_lock = holdings::launch_lock(store, task)?;
-    if held(name).is_ok() {
-        return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
-    }
-    let (base, store) = (base()?, fs::canonicalize(store)?);
-    let starter = fs::read_to_string(by)?;
-    let starter = starter.split_once(':').map(|(session, _)| session);
-    if starter.is_none_or(super::generated::reserved) {
-        return Err("Refused: KEY is the credential file of the registered session that starts the worker, not the commander's or the administration's".into());
-    }
-    let by_path = Path::new(by);
-    let view = client::json_call(endpoint, by_path, client::WORKERS, None)?;
-    if named(&view["sessions"], "id", &json!(name)).is_some() {
-        return Err(format!("Worker name {name} is already registered; choose a new name").into());
-    }
-    source(&view, &json!(task))?;
-    conversation(&view, &json!(task), name)?;
-    let selected = if requested.is_empty() {
-        Some(rotation::select(&store, &base)?)
-    } else {
-        let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
-        if ac_agents::agent(requested).is_none()
-            && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
-        {
-            return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
-        }
-        None
-    };
-    let named = match &selected {
-        None if ac_agents::account::start_binds_its_login(requested)? => {
-            Some(accounts::discovered_binding(requested)?)
-        }
-        _ => None,
-    };
-    let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
-    let admitted = match &selected {
-        Some(selected) => selected.admitted.clone(),
-        None => {
-            let settings = crate::storage::read_database(&store.join("journal.sqlite3"))
-                .map_err(|e| e.to_string())
-                .and_then(|db| seat_settings::settings(&db).map_err(|e| e.to_string()));
-            let snap = if agent != "pi" {
-                admission::quotas(Some(&base))
-            } else {
-                Value::Null
-            };
-            let credits = machines::credits(Some(&store), agent);
-            let facts = admission::Facts {
-                settings: settings.as_ref().map_err(String::as_str),
-                base: Some(&base),
-                quotas: &snap,
-                credits: credits.as_ref(),
-                automatic: false,
-            };
-            facts.admit(agent, named.as_ref())?
-        }
-    };
-    let delivery = overlord::capabilities(&base)
-        .ok()
-        .and_then(|caps| overlord::delivers(&caps, agent));
-    let supported = ac_agents::worker::worker(agent).is_none_or(|worker| {
-        worker.delivery_supported(
-            selected.as_ref().map(|s| s.binding.opencode_db()),
-            admitted.model(),
-        )
-    });
-    if delivery == Some(false) || (delivery == Some(true) && !supported) {
-        eprintln!(
-            "Warning: {agent} cannot receive ac messages in this start mode; main sees delivery:false and its answered work waits until this window ends"
-        );
-    }
-    let slug = repository(&view, &json!(task))?;
-    if slug == "ac"
-        && generated::landing_full(landing(
-            &crate::storage::read_database(&store.join("journal.sqlite3"))
-                .map_err(|e| e.to_string())?,
-        )?)
-    {
-        return Err("Landing backlog has priority for this repository".into());
-    }
-    let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
-        format!(
-            "This machine has no checkout for repository {slug}; map it in {}",
-            super::repositories::host_file()
-                .map_or("AC_REPOSITORIES".into(), |f| f.display().to_string())
-        )
-    })?;
-    let mut record = json!({"task":task,"agent":agent,"seat_start":false});
-    if let Some(selected) = &selected {
-        record["account_binding"] = serde_json::to_value(&selected.binding)?;
-        selected.record(&mut record);
-    }
-    if let Some(binding) = &named {
-        record["account_binding"] = serde_json::to_value(binding)?;
-    }
-    let tail = prompt_tail(&view, task, &slug);
-    let key = store.join(format!("credentials/{name}.key"));
-    let window::Window::Started(mut record, files) = window(
-        window::WindowStart {
-            name,
-            task,
-            endpoint,
-            target,
-            base: &base,
-            checkout: &checkout,
-            key: &key,
-            tail: &tail,
-            store: Some(&store),
-        },
-        record,
-        &admitted,
-    )?
-    else {
-        return Err("Unexpected network hold for local worker".into());
-    };
-    let pane = record["pane"].as_str().unwrap_or_default().to_owned();
-    let cwd = record["cwd"].as_str().unwrap_or_default().to_owned();
-    trust_alert::watch(
-        trust_alert::Watch {
-            endpoint,
-            by_path,
-            base: &base,
-            name,
-            agent,
-            pane: &pane,
-            cwd: &cwd,
-            files: &files,
-        },
-        &mut record,
-    );
-    Ok(record)
-}
-
-fn enter(name: &str) -> Result<()> {
-    let (token, tree, files, mut record) = held(name)?;
-    let write = |file: &str, value: String| slot_files::write(&token, files.join(file), value);
-    if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
-        return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
-    }
-    let opened = slots::with_claim(&token, |_| {
-        let mark = fs::File::create_new(files.join("entered"))?;
-        for file in ["status", "exit"] {
-            match fs::remove_file(files.join(file)) {
-                Ok(()) => (),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                Err(error) => {
-                    let _ = fs::remove_file(files.join("entered"));
-                    return Err(error);
-                }
-            }
-        }
-        Ok::<_, std::io::Error>(mark)
-    })?;
-    let mut mark =
-        opened.map_err(|error| format!("Refused: worker {name} could not enter ({error})"))?;
-    let record_not_started = |error: String| -> Result<()> {
-        write("status", format!("not started: {error}"))?;
-        write("exit", String::new())?;
-        slots::with_claim(&token, |_| fs::remove_file(files.join("entered")))??;
-        Ok(())
-    };
-    if let Err(error) = write!(mark, "{}", std::process::id()) {
-        record_not_started(error.to_string())?;
-        return Err(error.into());
-    }
-    let (mut start, pair) = match begin(&record, &tree, &files) {
-        Ok(begun) => begun,
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error);
-        }
-    };
-    let snapshot = opencode::entry_quotas(&record);
-    let mut provider_key = None;
-    let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
-        None
-    } else {
-        let binding: ac_agents::account::Binding =
-            match serde_json::from_value(record["account_binding"].clone()) {
-                Ok(binding) => binding,
-                Err(error) => {
-                    record_not_started(error.to_string())?;
-                    return Err(error.into());
-                }
-            };
-        match binding.verified_provider_key(accounts::PROVIDER_KEYS) {
-            Ok(read) => provider_key = read,
-            Err(error) => {
-                record_not_started(error.to_string())?;
-                return Err(error);
-            }
-        }
-        Some(binding)
-    };
-    let entry_config = entry_config(binding.as_ref(), pair.as_ref(), &record, snapshot.as_ref());
-    let mut pi_limit = None;
-    let mut pi_root = None;
-    if record["agent"] == "pi" {
-        let checked: Result<std::path::PathBuf> = binding
-            .as_ref()
-            .ok_or_else(|| "Pi starts require a verified account binding".into())
-            .and_then(|binding| {
-                let root = binding.pi_root()?;
-                pi_setup::verify(&root, &binding.executable("pi")?)?;
-                Ok(root)
-            });
-        match checked {
-            Ok(root) => {
-                pi_root = Some(root.clone());
-                pi_setup::add_session_dir(&mut start.argv, &root);
-                pi_setup::add_extensions(&mut start.argv, &root)
-            }
-            Err(error) => {
-                record_not_started(error.to_string())?;
-                return Err(error);
-            }
-        }
-        match launch::recorded_pi_concurrency(&record) {
-            Ok(limit) => pi_limit = limit,
-            Err(error) => {
-                record_not_started(error.to_string())?;
-                return Err(error);
-            }
-        }
-    }
-    let kept =
-        |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
-    let configured = (|| -> Result<_> {
-        let mut command = match &binding {
-            Some(b) => b.command(record["agent"].as_str().unwrap_or_default())?,
-            None => std::process::Command::new(&start.argv[0]),
-        };
-        command.current_dir(&start.cwd);
-        command.args(&start.argv[1..]).env_clear();
-        command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
-        if record["agent"] == "pi" {
-            let overlord_socket = std::env::var_os("OVERLORD_SOCK");
-            let root = pi_root.as_deref().ok_or("Pi start has no verified root")?;
-            launch::ensure_pi_hardware_cursor(root, &start.cwd)?;
-            let model = record["model"]
-                .as_str()
-                .ok_or("Pi needs a model in Settings")?;
-            launch::configure_pi_environment(
-                &mut command,
-                pi_limit.as_deref(),
-                root,
-                overlord_socket.as_deref(),
-                model,
-            );
-        }
-        let pi_credential = match (record["agent"] == "pi", &provider_key) {
-            (true, Some((variable, value))) if variable == "OPENGATEWAY_API_KEY" => {
-                Some(launch::configure_pi_credential(&mut command, value)?)
-            }
-            (true, Some((variable, _))) => {
-                return Err(
-                    format!("Pi start requires OPENGATEWAY_API_KEY, not {variable}").into(),
-                );
-            }
-            (true, None) => return Err("Pi start requires its verified provider key".into()),
-            (false, Some((variable, value))) => {
-                command.env(variable, value);
-                None
-            }
-            (false, None) => None,
-        };
-        if let Some(binding) = &binding {
-            binding.apply(&mut command);
-            if let Some(config) = &entry_config {
-                command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
-            }
-        }
-        Ok((command, pi_credential))
-    })();
-    let (mut command, pi_credential) = match configured {
-        Ok(configured) => configured,
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error);
-        }
-    };
-    if let Err(error) = record_fallback(&mut record, entry_config.as_ref(), write) {
-        return record_not_started(error.to_string()).and(Err(error));
-    }
-    let hold = match machines::network::before_start(&record) {
-        Ok(hold) => hold,
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error);
-        }
-    };
-    if let Some(hold) = hold {
-        record_not_started(format!("network hold {hold}"))?;
-        return Err(format!("Worker not started: {hold}").into());
-    }
-    let agent_name = record["agent"].as_str().unwrap_or_default();
-    let is_peer = record["peer"] == true;
-    let store_path = record[if is_peer { "peer_store" } else { "store" }]
-        .as_str()
-        .map(Path::new);
-    let base_url = base()
-        .ok()
-        .or_else(|| record["quota_base"].as_str().map(str::to_owned));
-    let snap = if agent_name != "pi" {
-        admission::quotas(base_url.as_deref())
-    } else {
-        Value::Null
-    };
-    let credits = if is_peer && admission::uses_credits(agent_name) {
-        Some(machines::credit::collect(provider_key.as_ref()))
-    } else {
-        machines::credits(store_path, agent_name)
-    };
-    let admitted = if is_peer {
-        let path = this_machine::agents_path().ok();
-        let models: Vec<_> = record["model"]
-            .as_str()
-            .map(str::to_owned)
-            .into_iter()
-            .collect();
-        admission::decide(
-            agent_name,
-            binding.as_ref(),
-            path.as_deref(),
-            accounts::accounts(&snap),
-            credits.as_ref(),
-            this_machine::now_ms(),
-            &models,
-        )
-        .and_then(|(allowances, _)| {
-            let on = rotation_generated::Switch::On;
-            admission::admit(agent_name, on, &models, &allowances)
-        })
-    } else {
-        let settings = store_path
-            .ok_or_else(|| "Start store is missing from worker record".to_owned())
-            .and_then(|s| {
-                crate::storage::read_database(&s.join("journal.sqlite3")).map_err(|e| e.to_string())
-            })
-            .and_then(|db| seat_settings::settings(&db).map_err(|e| e.to_string()));
-        let facts = admission::Facts {
-            settings: settings.as_ref().map_err(String::as_str),
-            base: base_url.as_deref(),
-            quotas: &snap,
-            credits: credits.as_ref(),
-            automatic: record["seat_start"] == true,
-        };
-        facts.admit(agent_name, binding.as_ref())
-    };
-    let admitted: Result<_> = admitted.map_err(Into::into).and_then(|admitted| {
-        if admitted.model() == record["model"].as_str() {
-            Ok(admitted)
-        } else {
-            Err("The model to start changed in Settings or allowance during setup".into())
-        }
-    });
-    let admitted = match admitted {
-        Ok(admitted) => admitted,
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error);
-        }
-    };
-    let spawned = admission::spawn_cli(&admitted, &mut command);
-    let status = match spawned {
-        Ok(mut child) => {
-            if let Err(error) = write("agent", child.id().to_string()) {
-                // A child without its PID record cannot be followed by the starter.
-                let _ = child.kill();
-                let _ = child.wait();
-                record_not_started(error.to_string())?;
-                return Err(error);
-            }
-            let code = child.wait()?.code();
-            code.map_or("signal".into(), |code| code.to_string())
-        }
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error.into());
-        }
-    };
-    drop(pi_credential);
-    write("status", status)
-}
+pub use this_machine::base;
+pub use view::repository;
 
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {

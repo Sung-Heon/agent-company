@@ -159,6 +159,12 @@ pub fn settings(db: &Connection) -> Result<Settings> {
     })
 }
 
+pub(super) fn saved(store: &std::path::Path) -> Result<Settings> {
+    settings(&crate::storage::read_database(
+        &store.join("journal.sqlite3"),
+    )?)
+}
+
 pub(crate) fn known_cli(name: &str) -> bool {
     ac_agents::worker::worker(name).is_some()
 }

@@ -53,45 +53,30 @@ pub(super) fn from_view(
     let Ok((Some(inventory), slots_data)) = slots::owners() else {
         return;
     };
+    let ended = |row: &Value| {
+        let stamped = row["summary"].as_str().and_then(reclaim::stamped);
+        stamped.is_some_and(|(root, slot, stamp)| {
+            root == inventory
+                && slots_data.iter().any(|local| {
+                    local.number == slot
+                        && generated::claim_ended(stamp, local.generation, local.holder.is_some())
+                })
+        })
+    };
     let mut rows = Vec::new();
     let mut limits = Vec::new();
-    for row in conditions {
+    for row in conditions.iter().filter(|row| ended(row)) {
         let Some(rest) = row["subject"].as_str().and_then(|s| s.strip_prefix(PREFIX)) else {
             continue;
         };
         if let Some(name) = rest.strip_suffix(reclaim::LIMIT_SUFFIX) {
-            if row["session"] != name {
-                continue;
-            }
-            let Some((root, slot, stamp)) = row["summary"].as_str().and_then(reclaim::stamped)
-            else {
-                continue;
-            };
-            let Some(local) = slots_data.iter().find(|s| s.number == slot) else {
-                continue;
-            };
-            if root == inventory
-                && generated::claim_ended(stamp, local.generation, local.holder.is_some())
-            {
+            if row["session"] == name {
                 limits.push((name, row));
             }
-            continue;
-        }
-        if row["session"] != actor.trim()
-            || !reclaim::SUFFIXES
+        } else if row["session"] == actor.trim()
+            && reclaim::SUFFIXES
                 .iter()
                 .any(|suffix| rest.ends_with(suffix))
-        {
-            continue;
-        }
-        let Some((root, slot, stamp)) = row["summary"].as_str().and_then(reclaim::stamped) else {
-            continue;
-        };
-        let Some(local) = slots_data.iter().find(|s| s.number == slot) else {
-            continue;
-        };
-        if root == inventory
-            && generated::claim_ended(stamp, local.generation, local.holder.is_some())
         {
             rows.push(row);
         }
@@ -186,7 +171,7 @@ fn discard(store: &Path, name: &str) {
 
 fn clear_retained(store: &Path, conditions: &[Value]) {
     for name in retained_names(store) {
-        let subject = reclaim::limit_subject(&name);
+        let subject = reclaim::subject(&name, reclaim::LIMIT_SUFFIX);
         if conditions.iter().any(|row| row["subject"] == subject) {
             continue;
         }

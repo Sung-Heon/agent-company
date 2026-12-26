@@ -1,4 +1,3 @@
-use super::super::rotation_generated;
 use super::*;
 use serde_json::json;
 
@@ -162,7 +161,7 @@ fn pi_refuses_an_explicit_hidden_cursor_setting() {
 }
 
 #[test]
-fn prepare_turn_wires_turn_env_and_keeps_pi_key_on_the_socket() {
+fn signing_in_sets_the_account_and_keeps_the_pi_key_on_the_socket() {
     use std::io::Read;
     let dir = tempfile::tempdir().unwrap();
     let binding = |agent: &str| {
@@ -174,37 +173,29 @@ fn prepare_turn_wires_turn_env_and_keeps_pi_key_on_the_socket() {
         }))
         .unwrap()
     };
-    let agy = super::super::admission::admit(
-        "agy",
-        rotation_generated::Switch::On,
-        &["gemini-helium-high".into()],
-        &[rotation_generated::Allowance::Left],
-    )
-    .unwrap();
     let mut agy_argv = vec!["agy".into(), "-p".into(), "LINE".into()];
     let mut agy_cmd = std::process::Command::new("/usr/bin/env");
     assert!(
-        prepare_turn(&agy, &binding("agy"), None, &mut agy_argv, &mut agy_cmd)
-            .unwrap()
-            .is_none()
+        sign_in(
+            &binding("agy"),
+            None,
+            (None, None),
+            &mut agy_argv,
+            &mut agy_cmd
+        )
+        .unwrap()
+        .is_none()
     );
     assert!(agy_cmd.get_envs().any(|(name, value)| {
         name == "AGY_CLI_FORCE_FILE_TOKEN_STORAGE" && value == Some(std::ffi::OsStr::new("1"))
     }));
 
-    let pi = super::super::admission::admit(
-        "pi",
-        rotation_generated::Switch::On,
-        &["deepseek/test".into()],
-        &[rotation_generated::Allowance::Left],
-    )
-    .unwrap();
     let mut pi_argv = vec!["pi".into(), "-p".into(), "LINE".into()];
     let mut pi_cmd = std::process::Command::new("/usr/bin/env");
-    let credential = prepare_turn(
-        &pi,
+    let credential = sign_in(
         &binding("pi"),
         Some(("OPENGATEWAY_API_KEY".into(), "socket-secret".into())),
+        (Some("deepseek/test"), None),
         &mut pi_argv,
         &mut pi_cmd,
     )

@@ -12,7 +12,8 @@ use crate::{
     worker::{
         generated, holdings,
         ledger::{self, Reservation},
-        prompt_tail, repository,
+        prompt::prompt_tail,
+        repository,
     },
 };
 use rusqlite::{Connection, params};

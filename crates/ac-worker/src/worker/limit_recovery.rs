@@ -81,14 +81,15 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
         return true;
     };
     let summary = format!("Worker {}: OpenCode free limit (429); {reason}", ctx.name);
-    let _ = reclaim::show_limit_stop(
-        ctx.endpoint,
-        ctx.key,
-        ctx.name,
-        &view,
-        &clean(&summary),
-        ctx.token,
-    );
+    let _ = reclaim::Reporter {
+        endpoint: ctx.endpoint,
+        key: ctx.key,
+        name: ctx.name,
+        acting: Some(ctx.name),
+        view: &view,
+        token: ctx.token,
+    }
+    .limit_stop(&clean(&summary));
     true
 }
 

@@ -1,5 +1,8 @@
 pub use super::exit_summary::exit_summary;
-use super::{Result, client, fresh, slots, view::named};
+use super::{
+    Result, client, fresh, slots,
+    view::{named, route_left},
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -34,32 +37,125 @@ pub(super) fn retract(endpoint: &str, starter: &Path, rows: &[&Value], seconds: 
     let _ = client::json_call_timed(endpoint, starter, "commands", Some(&request), seconds);
 }
 
-/// A still-held claim can clear only its own exact warnings.
-pub(super) fn clear(
-    endpoint: &str,
-    starter: &Path,
-    view: &Value,
-    acting: Option<&str>,
-    token: &str,
-    subjects: &[String],
-) {
-    let mut rows: Vec<_> = subjects
-        .iter()
-        .filter_map(|s| fresh::row(view, acting, s))
-        .collect();
-    if rows.is_empty() || token.is_empty() || acting.is_none() {
-        return;
-    }
-    let Ok(stamp) = slots::with_claim(token, |id| stamp(id, token)) else {
-        return;
-    };
-    rows.retain(|row| row["summary"].as_str().is_some_and(|s| s.ends_with(&stamp)));
-    retract(endpoint, starter, &rows, 8);
+/// The three board subjects that name one worker, by suffix; builders and the sweep share them.
+pub(super) const SUFFIXES: [&str; 3] = [OWNERLESS, EXIT, LIVE];
+const OWNERLESS: &str = " ownerless change";
+const EXIT: &str = " exit blocked";
+const LIVE: &str = " live agent in slot";
+pub(super) const LIMIT_SUFFIX: &str = " free limit";
+
+pub(super) struct Reporter<'a> {
+    pub endpoint: &'a str,
+    pub key: &'a Path,
+    pub name: &'a str,
+    pub acting: Option<&'a str>,
+    pub view: &'a Value,
+    pub token: &'a str,
 }
 
-/// The three board subjects that name one worker, by suffix; builders and the sweep share them.
-pub(crate) const SUFFIXES: [&str; 3] =
-    [" ownerless change", " exit blocked", " live agent in slot"];
+impl Reporter<'_> {
+    /// A still-held claim can clear only its own exact warnings.
+    pub(super) fn clear(&self, suffixes: &[&str]) {
+        let mut rows: Vec<_> = suffixes
+            .iter()
+            .filter_map(|suffix| fresh::row(self.view, self.acting, &subject(self.name, suffix)))
+            .collect();
+        if rows.is_empty() || self.token.is_empty() || self.acting.is_none() {
+            return;
+        }
+        let Ok(stamp) = slots::with_claim(self.token, |id| stamp(id, self.token)) else {
+            return;
+        };
+        rows.retain(|row| row["summary"].as_str().is_some_and(|s| s.ends_with(&stamp)));
+        retract(self.endpoint, self.key, &rows, 8);
+    }
+
+    fn show(&self, suffix: &str, summary: &str) -> Result<()> {
+        let subject = subject(self.name, suffix);
+        let stamp = slots::with_claim(self.token, |id| stamp(id, self.token))?;
+        let summary = fit(summary, &stamp);
+        if fresh::fresh_row(self.view, self.acting, &subject, &summary) {
+            return Ok(());
+        }
+        let version = self
+            .view
+            .get("own_report_sequence")
+            .ok_or("Update the controller before editing a reading")?;
+        let reporter = self.view["actor"]
+            .as_str()
+            .ok_or("Missing reporting session")?;
+        if self.acting != Some(reporter) {
+            return Err("The reporting session changed".into());
+        }
+        let present = fresh::row(self.view, self.acting, &subject).is_some();
+        let key = tag(&suffix.trim().replace(' ', "-"));
+        let request = json!({"key":format!("{}-{key}",self.name), "command":{
+            "operation":"observe","valid_seconds":3600,
+            "edit_reading":{"reporter":reporter,"report_sequence":version,"present":present},
+            "readings":[{"subject":subject,"level":"attention","summary":summary}]
+        }});
+        client::json_call(self.endpoint, self.key, "commands", Some(&request))?;
+        Ok(())
+    }
+
+    pub(super) fn ownerless(&self, tree: &Path) -> Result<()> {
+        self.show(OWNERLESS, &dirty_summary(self.name, tree)?)
+    }
+
+    pub(super) fn live_agent(&self, pane: &str, agent: &str) -> String {
+        let summary = format!(
+            "Worker {} live agent in slot: pane {pane} still runs {agent}. Ask the pane owner to finish or exit, then run ac worker pass.",
+            self.name
+        );
+        let _ = self.show(LIVE, &summary);
+        summary
+    }
+
+    pub(super) fn limit_stop(&self, summary: &str) -> Result<()> {
+        self.show(LIMIT_SUFFIX, summary)
+    }
+
+    pub(super) fn exit_refused(&self, files: &Path, pane: &str, reason: &str) -> Option<String> {
+        let step = slots::with_claim(self.token, |_| {
+            let counter_file = files.join("exit-refusals");
+            let previous: Value = fs::read(&counter_file)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            let step = super::generated::exit_refusal(
+                &previous["reason"].as_str().map(str::to_owned),
+                previous["count"].as_u64(),
+                reason,
+            );
+            let _ = fs::write(
+                counter_file,
+                json!({"reason": reason, "count": step.count}).to_string(),
+            );
+            step
+        })
+        .ok()?;
+        if !step.blocked {
+            self.clear(&[EXIT]);
+            return None;
+        }
+        let summary = exit_summary(self.name, pane, reason);
+        let _ = self.show(EXIT, &summary);
+        Some(summary)
+    }
+
+    pub(super) fn exit_accepted(&self, files: &Path) {
+        let counter = files.join("exit-refusals");
+        if counter.exists() {
+            let _ = slots::with_claim(self.token, |_| fs::remove_file(counter));
+        }
+        // A previous clear may have raced a newer report, even with no counter left.
+        self.clear(&[EXIT]);
+    }
+}
+
+pub(super) fn subject(name: &str, suffix: &str) -> String {
+    format!("Worker {name}{suffix}")
+}
 
 /// The claim stamp on a worker board row's summary. A row is only ours when
 /// its summary ends with ` claim:{inventory}:{slot}.{generation}` for the
@@ -89,42 +185,6 @@ pub(crate) fn stamped(summary: &str) -> Option<(String, usize, u64)> {
     Some((inventory.to_owned(), slot, generation))
 }
 
-pub(crate) fn subject(name: &str) -> String {
-    format!("Worker {name}{}", SUFFIXES[0])
-}
-
-pub(crate) fn exit_subject(name: &str) -> String {
-    format!("Worker {name}{}", SUFFIXES[1])
-}
-
-pub(crate) fn live_subject(name: &str) -> String {
-    format!("Worker {name}{}", SUFFIXES[2])
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn show_ownerless(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    tree: &Path,
-    token: &str,
-) -> Result<()> {
-    let summary = dirty_summary(name, tree)?;
-    show(
-        endpoint,
-        starter,
-        name,
-        acting,
-        view,
-        subject(name),
-        "ownerless",
-        summary,
-        token,
-    )
-}
-
 pub fn dirty_summary(name: &str, tree: &Path) -> Result<String> {
     let count = slots::uncommitted_count(tree)?;
     Ok(format!(
@@ -132,69 +192,8 @@ pub fn dirty_summary(name: &str, tree: &Path) -> Result<String> {
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn show(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    subject: String,
-    prefix: &str,
-    summary: String,
-    token: &str,
-) -> Result<()> {
-    let summary = fit(&summary, &slots::with_claim(token, |id| stamp(id, token))?);
-    if fresh::fresh_row(view, acting, &subject, &summary) {
-        return Ok(());
-    }
-    let version = view
-        .get("own_report_sequence")
-        .ok_or("Update the controller before editing a reading")?;
-    let reporter = view["actor"].as_str().ok_or("Missing reporting session")?;
-    if acting != Some(reporter) {
-        return Err("The reporting session changed".into());
-    }
-    let present = fresh::row(view, acting, &subject).is_some();
-    let request = json!({"key":format!("{name}-{}",tag(prefix)), "command":{
-        "operation":"observe","valid_seconds":3600,
-        "edit_reading":{"reporter":reporter,"report_sequence":version,"present":present},
-        "readings":[{"subject":subject,"level":"attention","summary":summary}]
-    }});
-    client::json_call(endpoint, starter, "commands", Some(&request))?;
-    Ok(())
-}
-
-pub(crate) const LIMIT_SUFFIX: &str = " free limit";
-
-pub(crate) fn limit_subject(name: &str) -> String {
-    format!("Worker {name}{LIMIT_SUFFIX}")
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn show_limit_stop(
-    endpoint: &str,
-    key: &Path,
-    name: &str,
-    view: &Value,
-    summary: &str,
-    token: &str,
-) -> Result<()> {
-    show(
-        endpoint,
-        key,
-        name,
-        Some(name),
-        view,
-        limit_subject(name),
-        "free-limit",
-        summary.to_owned(),
-        token,
-    )
-}
-
 pub(crate) fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Value) -> Result<()> {
-    let subject = limit_subject(name);
+    let subject = subject(name, LIMIT_SUFFIX);
     let Some(row) = fresh::row(view, Some(name), &subject) else {
         return Ok(());
     };
@@ -207,7 +206,7 @@ pub(crate) fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Va
 pub(crate) fn limit_sequence(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<u64>> {
     if !tx
         .prepare("SELECT 1 FROM workspace_readings WHERE source=?1 AND subject=?2")?
-        .exists([name, &limit_subject(name)])?
+        .exists([name, &subject(name, LIMIT_SUFFIX)])?
     {
         return Ok(None);
     }
@@ -217,64 +216,12 @@ pub(crate) fn limit_sequence(tx: &rusqlite::Transaction<'_>, name: &str) -> Resu
 }
 
 pub(crate) fn retract_limit(endpoint: &str, key: &Path, name: &str, sequence: u64) -> Result<()> {
-    let subject = limit_subject(name);
+    let subject = subject(name, LIMIT_SUFFIX);
     let request = json!({"key":tag("limit-clear"), "command":{
         "operation":"retract","subjects":[subject],"report_sequence":sequence
     }});
     client::json_call(endpoint, key, "commands", Some(&request))?;
     Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn show_exit_blocked(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    pane: &str,
-    reason: &str,
-    token: &str,
-) -> Result<()> {
-    let summary = exit_summary(name, pane, reason);
-    show(
-        endpoint,
-        starter,
-        name,
-        acting,
-        view,
-        exit_subject(name),
-        "exit-blocked",
-        summary,
-        token,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn show_live_agent(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    pane: &str,
-    agent: &str,
-    token: &str,
-) -> Result<()> {
-    let summary = format!(
-        "Worker {name} live agent in slot: pane {pane} still runs {agent}. Ask the pane owner to finish or exit, then run ac worker pass."
-    );
-    show(
-        endpoint,
-        starter,
-        name,
-        acting,
-        view,
-        live_subject(name),
-        "live-agent",
-        summary,
-        token,
-    )
 }
 
 /// After revocation, read again to include any last report. A handover
@@ -313,10 +260,8 @@ pub(super) fn return_to_ready(
     Ok(())
 }
 
-/// Returns every conversation routed to NAME, read fresh, to the current main as KEY.
 /// A route that moved before this read is someone else's and is left alone.
-pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str) -> Result<()> {
-    let view = client::json_call(endpoint, key, &client::worker_rows(name, ""), None)?;
+pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str, view: &Value) -> Result<()> {
     for thread in view["threads"]
         .as_array()
         .into_iter()
@@ -332,79 +277,16 @@ pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str) -> Result<(
         let command = json!({"operation":"return_thread","thread":thread_id,"generation":generation,"session":name});
         let digest = crate::storage::digest(thread_id.as_bytes());
         let request = json!({"key":format!("{name}-return-{}-{generation}", &digest[..16]),"acting":null,"command":command});
-        client::acting_call(endpoint, key, None, "commands", Some(&request))?;
+        // A moved route releases the slot; a route still ours, or one that cannot be read, keeps it.
+        if let Err(error) = client::acting_call(endpoint, key, None, "commands", Some(&request)) {
+            let route = client::worker_rows(name, thread_id);
+            let current = client::json_call(endpoint, key, &route, None);
+            if !current.is_ok_and(|now| route_left(&now, thread_id, name)) {
+                return Err(error);
+            }
+        }
     }
     Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn record_exit_refusal(
-    files: &Path,
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    pane: &str,
-    reason: &str,
-    token: &str,
-) -> bool {
-    let Ok(step) = slots::with_claim(token, |_| {
-        let counter_file = files.join("exit-refusals");
-        let previous: Value = fs::read(&counter_file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        let step = super::generated::exit_refusal(
-            &previous["reason"].as_str().map(str::to_owned),
-            previous["count"].as_u64(),
-            reason,
-        );
-        let _ = fs::write(
-            counter_file,
-            json!({"reason": reason, "count": step.count}).to_string(),
-        );
-        step
-    }) else {
-        return false;
-    };
-    if step.blocked {
-        let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason, token);
-    } else {
-        clear(
-            endpoint,
-            starter,
-            view,
-            acting,
-            token,
-            &[exit_subject(name)],
-        );
-    }
-    step.blocked
-}
-
-pub(super) fn clear_exit_refusals(
-    files: &Path,
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    token: &str,
-) {
-    let counter = files.join("exit-refusals");
-    if counter.exists() {
-        let _ = slots::with_claim(token, |_| fs::remove_file(counter));
-    }
-    // A previous clear may have raced a newer report, even with no counter left.
-    clear(
-        endpoint,
-        starter,
-        view,
-        acting,
-        token,
-        &[exit_subject(name)],
-    );
 }
 
 #[cfg(test)]

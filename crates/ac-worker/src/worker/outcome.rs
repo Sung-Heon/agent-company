@@ -27,7 +27,7 @@ pub(super) struct Check<'a> {
     pub(super) facts: &'a generated::Facts,
     pub(super) assigned: bool,
     pub(super) registered: Option<&'a str>,
-    pub(super) sortie: &'a Value,
+    pub(super) sortie: Option<&'a Value>,
     pub(super) comments: &'a Value,
     pub(super) last: Option<Episode>,
     pub(super) name: &'a str,
@@ -41,7 +41,7 @@ struct Sample {
     confirm: Option<WorkerIdle>,
 }
 
-pub(super) fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
+fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
     let terminal = &pane.task["terminal"];
     Some(WorkerLimit {
         kind: terminal["kind"].as_str()?.to_owned(),
@@ -53,22 +53,25 @@ pub(super) fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
     })
 }
 
+pub(super) fn free_limit(pane: Option<&overlord::Pane>) -> bool {
+    pane.and_then(limit)
+        .is_some_and(|limit| limit.kind == "free_limit")
+}
+
 impl Check<'_> {
-    fn sample(&self, pane: &overlord::Pane, first: bool) -> Option<Sample> {
-        let standing = generated::stand(&generated::Facts {
-            rested: rested(pane),
-            ..*self.facts
-        });
-        let provider = pane.session_id.as_deref()?;
-        let same = self.record["agent"] == pane.agent && self.registered == Some(provider);
+    fn sample(&self, pane: &overlord::Pane, sortie: &Value, first: bool) -> Option<Sample> {
+        let (standing, same) = self.standing(pane);
         if !generated::observable(standing, self.assigned, same) {
             return None;
         }
-        let sortie = self.sortie["id"].as_str()?;
-        let taken = self.sortie["recorded_at"].as_str()?;
+        let provider = pane.session_id.as_deref()?;
+        let limit = self.current_limit(pane, sortie);
+        let basis = &sortie["basis"];
+        let taken = sortie["recorded_at"].as_str()?;
+        let sortie = sortie["id"].as_str()?;
         let mut command = json!({
             "operation":"wait","task":self.record["task"],
-            "expected":self.sortie["basis"],"sortie":sortie,
+            "expected":basis,"sortie":sortie,
             "uncertain":true,"reason":"","resume_when":""
         });
         let sample = |key: String, command: Value, confirm| {
@@ -77,9 +80,6 @@ impl Check<'_> {
                 confirm,
             })
         };
-        let limit = limit(pane).filter(|l| {
-            pane.agent == "opencode" && notices::qualifies(l, taken, standing, self.assigned, same)
-        });
         if let Some(ref notice) = limit {
             let id = notices::notice_key(notice, sortie);
             if named(self.comments, "id", &json!(id)).is_none() {
@@ -96,7 +96,7 @@ impl Check<'_> {
             Value::Null if working => last.finished,
             at => at.as_u64()?,
         };
-        let slot = self.slot(pane, now);
+        let slot = self.slot(pane, sortie, now);
         let desired = generated::observation(
             standing,
             working,
@@ -123,37 +123,44 @@ impl Check<'_> {
         )
     }
 
-    fn slot(&self, pane: &overlord::Pane, now: u64) -> Option<super::progress::State> {
+    fn slot(
+        &self,
+        pane: &overlord::Pane,
+        sortie: &str,
+        now: u64,
+    ) -> Option<super::progress::State> {
         let claim = super::members::pane_claim(
             self.token,
             self.tree,
             self.files,
             self.record,
             Some(pane),
-            self.sortie["id"].as_str().map(str::to_owned),
+            Some(sortie.to_owned()),
         );
         super::progress::observe(&claim, None, now).ok()
     }
 
-    fn current_limit(&self, pane: &overlord::Pane) -> Option<WorkerLimit> {
+    fn standing(&self, pane: &overlord::Pane) -> (generated::Standing, bool) {
         let standing = generated::stand(&generated::Facts {
             rested: rested(pane),
             ..*self.facts
         });
-        let provider = pane.session_id.as_deref()?;
-        let same = self.record["agent"] == pane.agent && self.registered == Some(provider);
-        let limit = limit(pane)?;
-        if self.sortie["id"].is_null() {
-            return (pane.agent == "opencode"
-                && standing == generated::Standing::Finished
-                && self.assigned
-                && same)
-                .then_some(limit);
-        }
-        let taken = self.sortie["recorded_at"].as_str()?;
-        (pane.agent == "opencode"
-            && notices::qualifies(&limit, taken, standing, self.assigned, same))
-        .then_some(limit)
+        let same = self.record["agent"] == pane.agent
+            && pane.session_id.is_some()
+            && self.registered == pane.session_id.as_deref();
+        (standing, same)
+    }
+
+    fn current_limit(&self, pane: &overlord::Pane, sortie: &Value) -> Option<WorkerLimit> {
+        let (standing, same) = self.standing(pane);
+        let limit = limit(pane).filter(|_| pane.agent == "opencode")?;
+        let holds = if sortie["id"].is_null() {
+            standing == generated::Standing::Finished && self.assigned && same
+        } else {
+            let taken = sortie["recorded_at"].as_str()?;
+            notices::qualifies(&limit, taken, standing, self.assigned, same)
+        };
+        holds.then_some(limit)
     }
 
     pub fn sync(mut self, base: &str, endpoint: &str, key: &Path) -> Result<Option<String>> {
@@ -165,16 +172,16 @@ impl Check<'_> {
             base,
             key,
         };
-        let Some(p) = self.agent else {
+        let (Some(p), Some(sortie)) = (self.agent, self.sortie) else {
             super::limit_recovery::cleanup(&context);
             return Ok(None);
         };
-        let limit = self.current_limit(p);
-        let note = super::limit_recovery::observe(&context, self.record, self.sortie, p, limit);
-        if self.sortie["id"].is_null() {
+        let limit = self.current_limit(p, sortie);
+        let note = super::limit_recovery::observe(&context, self.record, sortie, p, limit);
+        if sortie["id"].is_null() {
             return Ok(note);
         }
-        let Some(sample) = self.sample(p, true) else {
+        let Some(sample) = self.sample(p, sortie, true) else {
             return Ok(note);
         };
         let send = |request: &Value| {
@@ -201,7 +208,7 @@ impl Check<'_> {
                 && q.cwd == p.cwd
                 && q.session_id == p.session_id
         });
-        if let Some(current) = confirmed.and_then(|q| self.sample(q, false)) {
+        if let Some(current) = confirmed.and_then(|q| self.sample(q, sortie, false)) {
             send(&current.request)?;
         }
         Ok(note)

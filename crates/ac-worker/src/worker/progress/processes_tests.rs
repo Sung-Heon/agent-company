@@ -1,8 +1,8 @@
 use super::super::tests::{MIN, sample};
 use super::super::{Kind, State};
 use super::*;
-use crate::worker::progress::Evidence;
 use crate::worker::generated::Progress;
+use crate::worker::progress::Evidence;
 
 fn ran(parent: i32, own: u64, waited: u64) -> Usage {
     Usage {

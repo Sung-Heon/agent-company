@@ -10,7 +10,7 @@ use crate::worker::rotation_generated as rules;
 use crate::worker::seat;
 use crate::{
     client, credentials, storage,
-    worker::{named, reclaim, seat::LandingLoad, seat_settings, source, trust_alert},
+    worker::{reclaim, seat::LandingLoad, seat_settings, trust_alert, view::named, view::source},
 };
 use rusqlite::{Connection, params};
 use serde::Deserialize;
@@ -226,7 +226,9 @@ impl Controller<'_> {
         if !rules::peer_finish(owned, gone) {
             return Err("Only the reserving host finishes, and only after its pane is gone".into());
         }
-        reclaim::return_threads(self.endpoint, &self.key, name)?;
+        let mine = client::worker_rows(name, "");
+        let view = client::json_call(self.endpoint, &self.key, &mine, None)?;
+        reclaim::return_threads(self.endpoint, &self.key, name, &view)?;
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
         if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
             self.administer(

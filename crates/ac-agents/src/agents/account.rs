@@ -368,6 +368,10 @@ impl Binding {
         })
     }
 
+    pub fn agent(&self) -> &str {
+        &self.agent
+    }
+
     pub fn account(&self) -> &str {
         &self.account
     }
