@@ -12,7 +12,7 @@ A slot is a worktree of that checkout detached at `HEAD`, so the checkout's own 
 A running worker from an earlier release keeps its original directory until release.
 The worker writes requests and evidence in the ignored `.worker` folder inside the checkout. A file such as `.worker/status` cannot mark a new worker as exited.
 The worker's credential is `credentials/NAME.key` in the workspace store, because the controller authenticates a session by reading that file; the prompt names that path and no other path in the store, and a worker running as the same user can still read the store.
-The prompt gives the worker its name, task, credential path, endpoint and `ac`, sends it to the checkout's own `AGENTS.md` and keeps it in that checkout, and names the requests that lead from `take` to `report` or `wait`; [`window.rs`](window.rs) writes it for local and peer starts alike.
+The prompt gives the worker its name, task, credential path, endpoint and `ac`, sends it to the checkout's own `AGENTS.md` and keeps it in that checkout, and names the requests that lead from `take` to `report` or `wait`; [`window.rs`](window.rs#window) writes it for local and peer starts alike.
 For a starter in `runtime/releases/<revision>`, the prompt names `runtime/current/ac` when that link resolves to the starter itself.
 This lets a worker follow upgrades after the installer removes the old release.
 Other starters keep their executable path, as does the immediate pane entry command.
@@ -161,7 +161,7 @@ A start that names `opencode` binds no account, runs the first model and bypasse
 The shared OpenCode database does not associate historical free-limit events with the current login. Selection treats that history as unknown and keeps the free route first, including after an account change. A `free_exhausted` flag in an older saved record is ignored. An actual session free-limit response is handled by the existing recovery path below.
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`, with the Go provider enabled only when its checks pass.
-The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.
+The [quota reader](accounts.rs#observed) checks that the Go reading is fresh and every window has credit, and gives the one reason a reading cannot be used that a blocked switch shows.
 Given those observations, `entry_fallback_iff` in [Rotation.lean](spec/Rotation.lean) requires credit at both selection and entry to enable the Go provider.
 The saved `go_fallback` flag means the paid model passed selection and listing.
 Before entry on either host, ac reads the quota cache again from the selecting daemon recorded in `quota_base`, then verifies the bound login.
@@ -751,6 +751,8 @@ A tick follows every worker the peer started, then reserves:
 - `finish` requires `peerFinish`, the same host and a gone pane. In the order of a local release it returns the conversation, revokes the grant, returns taken unreported work to ready, deletes the key and closes the reservation; the peer then deletes its copy and releases the slot.
 
 Every starter on the controller, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
+They read both through one [list of holds](holdings.rs#held_all): a ledger that was never written holds nothing, and one that exists but cannot be read stops the starter.
+Only a reader that already holds the journal, such as [message delivery](machines/host/retire.rs#silent), does not wait for a ledger writer; it reads again on the next tick.
 A host holds at most one reservation that is not registered, and asking again returns it.
 A missing answer changes nothing on the peer, which discovers again on the next tick.
 The controller never releases a reservation because of time or silence; the [model](spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
@@ -800,7 +802,7 @@ A missing local seat ledger, an unreadable ledger or a peer reservation whose re
 
 Removing peer readings and annotations drops that evidence on the next page refresh.
 Local registration history stays with the store.
-The state tag counts immutable registrations and confirmed starts.
+The state tag counts immutable registrations and holds the start ledger's [rows](ledger.rs#tag).
 Only requested starts can be removed.
-Changing a retained row or pruning either ledger would require a new invalidation rule.
+Changing or pruning a retained registration would require a new invalidation rule.
 Manual annotations remain editable and the tag covers their contents.
