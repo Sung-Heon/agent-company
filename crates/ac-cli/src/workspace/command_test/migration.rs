@@ -21,9 +21,9 @@ fn fixture(root: &Path, input: &Value) {
     fs::create_dir_all(root).unwrap();
     let db = Connection::open(root.join("journal.sqlite3")).unwrap();
     for sql in [
-        include_str!("../../journal/schema.sql"),
-        include_str!("../schema.sql"),
-        include_str!("../wiki/schema.sql"),
+        include_str!("../../../../ac-journal/src/journal/schema/journal.sql"),
+        include_str!("../../../../ac-journal/src/journal/schema/workspace.sql"),
+        include_str!("../../../../ac-journal/src/journal/schema/wiki.sql"),
     ] {
         db.execute_batch(sql).unwrap();
     }

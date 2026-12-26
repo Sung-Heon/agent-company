@@ -149,7 +149,7 @@ pub fn open_once(db: &Connection, mission: &str, requirements: &str) -> Result<(
         return Err("The goal condition is already covered by a task".into());
     }
     let phases: Vec<_> = tasks.iter().map(|task| task.state.phase).collect();
-    if phases.is_empty() || !board_generated::work_finished(&phases) {
+    if phases.is_empty() || !crate::journal::generated::work_finished(&phases) {
         return Err("The goal has unfinished work".into());
     }
     let outcomes = outcomes::query(db, Some(mission))?;

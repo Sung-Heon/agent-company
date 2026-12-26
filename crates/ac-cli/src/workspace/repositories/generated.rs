@@ -1,4 +1,4 @@
-// Generated from journal/spec/Repository.lean.
+// Generated from workspace/spec/Repository.lean.
 /// File access requires the commander and a registered, locally mapped checkout.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]

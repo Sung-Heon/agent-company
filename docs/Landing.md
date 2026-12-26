@@ -572,7 +572,7 @@ While the queue is installing, `$STORE/landing-install.json` names the unit for 
 
 1. Confirm the consumer outcome on the installed revision where the change takes effect. For visible changes, inspect the affected views at phone and desktop widths and exercise risky interactions or states. Use the [installed photographs](Development.md#looking-at-the-installed-build) when the risk spans views or the scope is unclear.
 2. Check the substance against the originals, even when the wording matches.
-3. Send `assess` through the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence. To accept, record how the delivered behavior rules out the counterexample in the [journal's form](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>).
+3. Send `assess` through the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence. To accept, record how the delivered behavior rules out the counterexample in the [journal's form](<../crates/ac-journal/src/journal/Journal Contract.md#consumer-assessment>).
 4. After a manual landing only, once the installation is recorded and any stop resolved, run `rm .git/ac-landing-pending`. The queue removes its own holds, and the file may already name the next report.
 5. Remove the comparison folder, and follow [branch and temporary file cleanup](Development.md#working).
 

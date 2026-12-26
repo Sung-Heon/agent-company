@@ -67,7 +67,7 @@ A proposal can enter publication once; resolved conflict or new intended content
 
 The second immediate transaction repeats those checks using the original grant before file creation and adoption.
 A replacement grant cannot silently authorize replay after the original grant is revoked.
-The [Lean publication definition](../../journal/spec/Publication.lean) generates the Rust and TLA+ decision tables; `ac workspace rules` renders them.
+The [Lean publication definition](../spec/Publication.lean) generates the Rust and TLA+ decision tables; `ac workspace rules` renders them.
 A missing file is written to a private temporary file, synced and linked atomically without replacement; the file and ancestor directories are synced before committing adoption.
 New paths use `STORE/wiki/thread-THREAD/publication-PROPOSAL/Readable title.md`; legacy paths remain unchanged.
 
@@ -108,10 +108,10 @@ The workspace contract owns schema-3 preservation and pending-attempt reconcilia
 ## Verification boundary
 
 Lean proves that adoption requires current, covered, authorized, reviewed evidence and an exact file; conflicting files are not overwritten and an exact file can recover without another write.
-The [bounded publication model](../../journal/spec/Publication.tla) includes two competing publishers, one revision change, one appended message, authority revocation, unknown legacy coverage, file changes and one replacement proposal per publisher.
+The [bounded publication model](../spec/Publication.tla) includes two competing publishers, one revision change, one appended message, authority revocation, unknown legacy coverage, file changes and one replacement proposal per publisher.
 It distinguishes historical adoption evidence from current view state and explored 702,720 distinct states for the recorded specification.
 It does not model a later review or disposition changing readiness after preparation, nor prove fairness, credential binding, prefix construction, review truth, filesystem behavior, power-loss recovery or cryptography.
-The [publication proof](../../journal/spec/Publication.lean) covers the decision on supplied facts.
+The [publication proof](../spec/Publication.lean) covers the decision on supplied facts.
 It cannot guarantee the SQL selection, the preceding head supplied by the reader or the contents of a file.
 
 Deliberate removal of coverage and authority guards produces adoption counterexamples.

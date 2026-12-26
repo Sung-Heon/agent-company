@@ -324,7 +324,7 @@ pub fn threads(
                 },
                 |row| (row.spoken, row.opened_by_commander),
             );
-            let finished = task.is_some_and(|t| generated::finished(t.state.phase));
+            let finished = task.is_some_and(|t| crate::journal::generated::finished(t.state.phase));
             let commander_share = sources.questions.iter().any(|q| {
                 q.question.thread == thread.id
                     && q.question.respondent == "commander"
@@ -448,7 +448,8 @@ pub fn goals<C>(
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
             let closed = generated::goal_closed(outcome, &phases);
-            let awaiting = !closed && !phases.is_empty() && generated::work_finished(&phases);
+            let awaiting =
+                !closed && !phases.is_empty() && crate::journal::generated::work_finished(&phases);
             let area = placements.remove(&mission.id);
             Goal {
                 title: placement::title(area.as_ref(), mission),

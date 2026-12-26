@@ -212,7 +212,7 @@ pub(super) fn rules(
             let finished = phase
                 .as_deref()
                 .and_then(|s| serde_json::from_str(s).ok())
-                .is_some_and(crate::workspace::board::generated::finished);
+                .is_some_and(crate::journal::generated::finished);
             Ok(generated::retire_notice(
                 c.get(0)?,
                 c.get(1)?,

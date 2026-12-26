@@ -1,5 +1,6 @@
-use ac_cli::{journal, workspace};
+use ac_cli::workspace;
 use ac_docs::{company, docs, issues, mutation};
+use ac_journal::journal;
 use ac_sessions::{conversations, slots};
 use std::{env, process::ExitCode};
 

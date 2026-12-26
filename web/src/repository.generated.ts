@@ -1,4 +1,4 @@
-// Generated from journal/spec/Repository.lean.
+// Generated from workspace/spec/Repository.lean.
 export const segments = ['missing', 'board', 'repository', 'repository'] as const;
 export type Segment = typeof segments[number];
 /** What the first segment of an address is: a registered repository, a board of an old address, or neither. */

@@ -54,7 +54,7 @@ fn open_goals(db: &Connection) -> Result<(u64, Vec<String>)> {
             .map(|row| row.outcome);
         if !super::board::generated::goal_closed(outcome, &phases) {
             open += 1;
-            if !phases.is_empty() && super::board::generated::work_finished(&phases) {
+            if !phases.is_empty() && crate::journal::generated::work_finished(&phases) {
                 awaiting.push(mission.id.clone());
             }
         }

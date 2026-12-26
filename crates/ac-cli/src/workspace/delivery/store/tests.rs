@@ -6,7 +6,10 @@ use serde_json::json;
 #[test]
 fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seconds() {
     let db = Connection::open_in_memory().unwrap();
-    let old = concat!("PRAGMA foreign_keys = OFF;", include_str!("../schema.sql"));
+    let old = concat!(
+        "PRAGMA foreign_keys = OFF;",
+        include_str!("../../../../../ac-journal/src/journal/schema/delivery.sql")
+    );
     db.execute_batch(old).unwrap();
     let document = json!({"id":"d","session":"s","provider_session":"p","thread":"t","generation":2,"messages":[{"id":"m","digest":"x"}],"digest":"batch","created_at":"2026-12-05T00:00:00.000Z"}).to_string();
     db.execute_batch(&format!(
@@ -15,8 +18,14 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
          INSERT INTO workspace_connectors VALUES ('s','{{}}');"
     ))
     .unwrap();
-    db.execute_batch(include_str!("../overlord.sql")).unwrap();
-    db.execute_batch(include_str!("../nudge.sql")).unwrap();
+    db.execute_batch(include_str!(
+        "../../../../../ac-journal/src/journal/schema/overlord.sql"
+    ))
+    .unwrap();
+    db.execute_batch(include_str!(
+        "../../../../../ac-journal/src/journal/schema/nudge.sql"
+    ))
+    .unwrap();
     let mut rows = db
         .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries ORDER BY rowid")
         .unwrap();

@@ -191,7 +191,7 @@ impl<'a> Tree<'a> {
                 self.lake(root, suite, "check-generated")?;
             }
             for command in ["cases", "receipt-cases"] {
-                if command == "receipt-cases" && suite != "journalspec" {
+                if command == "receipt-cases" && suite != "workspacespec" {
                     continue;
                 }
                 let output = self.lake(root, suite, command)?;

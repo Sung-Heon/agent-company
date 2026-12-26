@@ -324,7 +324,7 @@ impl Fixture {
 
 #[test]
 fn stored_receipt_evidence_matches_production_delivery_sql_on_every_sample() {
-    let output: Value = crate::test_lean::evaluate_args("journal", &["receipt-cases"], &());
+    let output: Value = crate::test_lean::evaluate_args("workspace", &["receipt-cases"], &());
     let modules = output.as_array().unwrap();
     assert_eq!(modules.len(), 1);
     assert_eq!(modules[0][0], "receipt::receipt_evidence");

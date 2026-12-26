@@ -1,4 +1,4 @@
-// Generated from journal/spec/Worker.lean.
+// Generated from workspace/spec/Worker.lean.
 use crate::journal::generated::{bump, limit};
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -384,8 +384,8 @@ pub fn turn_stop(advanced: u64, now: u64, bound: u64, alive: bool) -> bool {
 /// Only the exact running assignment can attribute a terminal limit to this worker.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn limit_alert(standing: Standing, assigned: bool, same: bool, kind: &str, taken: u64, failure: u64, finished: u64) -> bool {
-    (((((standing == Standing::Stalled) && assigned) && same) && ((*kind == *(&"go_limit".to_owned())) || (*kind == *(&"free_limit".to_owned())))) && (taken <= failure)) && (failure <= finished)
+pub fn limit_alert(standing: Standing, assigned: bool, same: bool, kind: &str, taken: u64, failure: u64, ended: u64) -> bool {
+    (((((standing == Standing::Stalled) && assigned) && same) && ((*kind == *(&"go_limit".to_owned())) || (*kind == *(&"free_limit".to_owned())))) && (taken <= failure)) && (failure <= ended)
 }
 
 /// The controller checks the worker, assignment and episode identity together.

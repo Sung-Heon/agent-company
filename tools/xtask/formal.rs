@@ -12,7 +12,7 @@ use std::{
     thread,
 };
 
-const GROUPS: &[&str] = &["push", "duty", "conversations", "journal", "schedule"];
+const GROUPS: &[&str] = &["push", "duty", "conversations", "journal", "workspace", "schedule"];
 
 fn tracked(pattern: &str) -> Result<Vec<String>> {
     let list = ["ls-files", "--cached", "--others", "--exclude-standard"];
@@ -266,8 +266,8 @@ fn domain_models(domain: &str) -> Result<Vec<Model>> {
     let dir = spec(domain)?;
     let names = files(&dir, ".tla")?;
     let expected: &[&str] = match domain {
-        "journal" => &[
-            "Journal",
+        "journal" => &["Journal"],
+        "workspace" => &[
             "Publication",
             "Delivery",
             "Receipt",
@@ -308,9 +308,8 @@ pub fn focused(domain: &str) -> Result {
     {
         return Err("Expected a domain such as slots or workspace/duty".into());
     }
-    // Journal emits into workspace, as mutation/items.rs also maps it.
     let spec = spec(domain)?;
-    let local = specs()?.contains(&spec) && domain != "journal";
+    let local = specs()?.contains(&spec) && domain != "workspace";
     if local {
         lake(&spec)?;
         check(&spec, "check-generated")?;
@@ -327,7 +326,6 @@ pub fn focused(domain: &str) -> Result {
     if local {
         super::rust_tests(&["--lib", "--", &filter])?;
     } else {
-        // Journal's provider table carries its own refinement test.
         let lib = [
             "--lib",
             "--",
@@ -366,7 +364,7 @@ fn group_models(name: &str) -> Result<Vec<Model>> {
             jobs.extend(domain_models("slots")?);
             Ok(jobs)
         }
-        "conversations" => domain_models(name),
+        "conversations" | "workspace" => domain_models(name),
         "push" | "schedule" | "duty" => domain_models(&format!("workspace/{name}")),
         _ => Err(format!("Unknown model group {name}").into()),
     }

@@ -67,8 +67,8 @@ pub(super) fn delivery_store(root: &Path, deliveries: &[(&str, &str)]) {
     connection
         .execute_batch(concat!(
             "PRAGMA foreign_keys = OFF;",
-            include_str!("../../../ac-cli/src/workspace/delivery/schema.sql"),
-            include_str!("../../../ac-cli/src/workspace/delivery/overlord.sql")
+            include_str!("../../../ac-journal/src/journal/schema/delivery.sql"),
+            include_str!("../../../ac-journal/src/journal/schema/overlord.sql")
         ))
         .unwrap();
     for (id, session) in deliveries {

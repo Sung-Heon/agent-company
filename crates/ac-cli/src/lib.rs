@@ -1,8 +1,8 @@
 pub mod decisions;
-pub mod journal;
 pub mod workspace;
 
 use ac_agents::{frontmatter, host_output, storage};
+use ac_journal::journal;
 use ac_sessions::{conversations, slots};
 
 #[cfg(test)]

@@ -54,7 +54,10 @@ fn a_reading_is_shown_as_reported_only_while_its_last_report_is_recent_and_reada
     let db = rusqlite::Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY); INSERT INTO workspace_sessions VALUES ('w');")
         .unwrap();
-    db.execute_batch(include_str!("readings.sql")).unwrap();
+    db.execute_batch(include_str!(
+        "../../../ac-journal/src/journal/schema/readings.sql"
+    ))
+    .unwrap();
     for (subject, observed, valid) in [
         (
             "recent",

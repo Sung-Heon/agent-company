@@ -343,7 +343,7 @@ pub(in crate::workspace) fn read(
     let active: HashMap<&str, &crate::journal::types::Task> = journal
         .tasks
         .iter()
-        .filter(|t| !board::generated::finished(t.state.phase))
+        .filter(|t| !crate::journal::generated::finished(t.state.phase))
         .map(|t| (t.id.as_str(), t))
         .collect();
     let works: HashMap<&str, &board::GoalWork> = work
