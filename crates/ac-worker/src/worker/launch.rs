@@ -13,7 +13,7 @@ use std::{
     },
 };
 
-pub(super) const KEPT: [&str; 11] = [
+const KEPT: [&str; 11] = [
     "PATH",
     "HOME",
     "USER",
@@ -26,6 +26,10 @@ pub(super) const KEPT: [&str; 11] = [
     "TMUX",
     "TMUX_PANE",
 ];
+
+pub(super) fn kept(start: &ac_agents::Start, name: &str) -> bool {
+    KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name)
+}
 
 pub(super) fn pi_concurrency() -> Result<Option<String>> {
     std::env::var_os("AC_WORKER_CONCURRENCY_PI")
@@ -190,7 +194,7 @@ pub(super) fn begin(
 pub(super) fn sign_in(
     binding: &ac_agents::account::Binding,
     secret: Option<(String, String)>,
-    (model, limit): (Option<&str>, Option<String>),
+    (model, limit): (Option<&str>, impl FnOnce() -> Result<Option<String>>),
     argv: &mut Vec<std::ffi::OsString>,
     command: &mut std::process::Command,
 ) -> Result<Option<PiCredential>> {
@@ -206,7 +210,7 @@ pub(super) fn sign_in(
     let model = model.ok_or("Pi needs a model in Settings")?;
     configure_pi_environment(
         command,
-        limit.as_deref(),
+        limit()?.as_deref(),
         &root,
         overlord_socket.as_deref(),
         model,

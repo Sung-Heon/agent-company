@@ -74,7 +74,10 @@ fn load_one(
     let mut pending = refreshed.pending;
     let mut log = refreshed.log;
     let mut stale = refreshed.imported;
-    while stale || archived() != seen {
+    for _ in 0..3 {
+        if !stale && archived() == seen {
+            break;
+        }
         (stale, seen) = (false, archived());
         found = read();
         let fallback = hooks(&found);

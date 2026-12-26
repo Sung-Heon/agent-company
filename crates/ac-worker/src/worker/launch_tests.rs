@@ -179,7 +179,10 @@ fn signing_in_sets_the_account_and_keeps_the_pi_key_on_the_socket() {
         sign_in(
             &binding("agy"),
             None,
-            (None, None),
+            (
+                None,
+                || Err("a Pi setting must not stop another CLI".into())
+            ),
             &mut agy_argv,
             &mut agy_cmd
         )
@@ -195,7 +198,7 @@ fn signing_in_sets_the_account_and_keeps_the_pi_key_on_the_socket() {
     let credential = sign_in(
         &binding("pi"),
         Some(("OPENGATEWAY_API_KEY".into(), "socket-secret".into())),
-        (Some("deepseek/test"), Some("2".into())),
+        (Some("deepseek/test"), || Ok(Some("2".into()))),
         &mut pi_argv,
         &mut pi_cmd,
     )
@@ -222,4 +225,17 @@ fn signing_in_sets_the_account_and_keeps_the_pi_key_on_the_socket() {
     let mut key = String::new();
     stream.read_to_string(&mut key).unwrap();
     assert_eq!(key, "socket-secret");
+}
+
+#[test]
+fn a_window_keeps_the_sign_in_folder_its_cli_was_admitted_with() {
+    let start = |cli: &str| {
+        let worker = ac_agents::worker::worker(cli).unwrap();
+        worker.start(Path::new("/tree"), Path::new("/prompt"), None, None)
+    };
+    for (cli, folder) in [("claude", "CLAUDE_CONFIG_DIR"), ("codex", "CODEX_HOME")] {
+        assert!(kept(&start(cli), folder));
+        assert!(!kept(&start(cli), "OPENGATEWAY_API_KEY"));
+    }
+    assert!(!kept(&start("agy"), "CLAUDE_CONFIG_DIR"));
 }

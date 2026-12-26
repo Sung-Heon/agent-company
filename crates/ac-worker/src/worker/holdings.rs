@@ -50,7 +50,12 @@ pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
 fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
     let peers = ledger::open(store)?;
     let mut held = in_slots(list)?;
-    held.retain(|slot| peers.iter().all(|peer| peer.name != slot.owner));
+    held.retain(|slot| {
+        let same = |peer: &ledger::Reservation| {
+            peer.name == slot.owner && slot.task.as_ref().is_none_or(|task| *task == peer.task)
+        };
+        !peers.iter().any(same)
+    });
     held.extend(peers.into_iter().map(|peer| Hold {
         owner: peer.name,
         task: Some(peer.task),

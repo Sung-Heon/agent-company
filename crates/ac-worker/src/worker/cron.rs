@@ -341,7 +341,7 @@ pub(super) fn tick(
     let credential = super::launch::sign_in(
         &account,
         secret,
-        (admitted.model(), super::launch::pi_concurrency()?),
+        (admitted.model(), super::launch::pi_concurrency),
         &mut os_argv,
         &mut command,
     )?;

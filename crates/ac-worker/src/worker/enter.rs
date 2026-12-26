@@ -1,7 +1,7 @@
 use super::{
     Result, accounts,
     admission::{self, Admitted},
-    launch::{self, KEPT, PiCredential},
+    launch::{self, PiCredential},
     machines, opencode, pi_setup,
     rotation_generated::Switch,
     seat_settings, slot_files, this_machine,
@@ -79,13 +79,15 @@ fn prepare(
         None => None,
     };
     let config = opencode::entry_config(binding.as_ref(), pair.as_ref(), record, quotas.as_ref());
-    let kept = |name: &str| KEPT.contains(&name) || name.starts_with("LC_");
     let mut command = match &binding {
         Some(binding) => binding.command(&agent)?,
         None => Command::new(&start.argv[0]),
     };
     command.current_dir(&start.cwd).env_clear();
-    command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+    command.envs(
+        std::env::vars_os()
+            .filter(|(name, _)| name.to_str().is_some_and(|name| launch::kept(&start, name))),
+    );
     let mut credential = None;
     if let Some(binding) = &binding {
         if agent == "pi" {
@@ -96,10 +98,9 @@ fn prepare(
         credential = launch::sign_in(
             binding,
             secret.clone(),
-            (
-                record["model"].as_str(),
-                launch::recorded_pi_concurrency(record)?,
-            ),
+            (record["model"].as_str(), || {
+                launch::recorded_pi_concurrency(record)
+            }),
             &mut start.argv,
             &mut command,
         )?;
