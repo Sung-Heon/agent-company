@@ -25,16 +25,19 @@ fn git_step(args: &[&str]) -> &'static str {
     }
 }
 
-pub fn git_logged(logs: &Path, directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let output = Command::new("git")
+pub fn command(directory: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(directory)
-        .args(args)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env("LC_ALL", "C")
-        .output()?;
+        .env_remove("GIT_INDEX_FILE");
+    command
+}
+
+pub fn git_logged(logs: &Path, directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let output = command(directory).args(args).env("LC_ALL", "C").output()?;
     if !output.status.success() {
         let heading = format!("git {} in {}\n", args.join(" "), directory.display());
         let raw = [output.stdout, output.stderr].concat();

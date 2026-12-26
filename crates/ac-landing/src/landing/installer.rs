@@ -10,10 +10,7 @@ fn job(checkout: &Path, commit: &str) -> Result<()> {
     }
     let checkout = checkout.canonicalize()?;
     let git = |args: &[&str]| -> Result<String> {
-        let result = Command::new("git")
-            .current_dir(&checkout)
-            .args(args)
-            .output()?;
+        let result = crate::slots::git::command(&checkout).args(args).output()?;
         if !result.status.success() {
             return Err("Cannot verify installer checkout".into());
         }

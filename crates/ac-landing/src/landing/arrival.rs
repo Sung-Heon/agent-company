@@ -283,9 +283,8 @@ fn review(
 ) -> Result<Value> {
     let dir = tempfile::tempdir()?;
     let tree = dir.path().join("tree");
-    let mut clone = Command::new("git");
+    let mut clone = crate::slots::git::command(dir.path());
     clone
-        .current_dir(dir.path())
         .args(["clone", "--quiet", "--shared", "--no-checkout", "--"])
         .arg(repo)
         .arg(&tree);

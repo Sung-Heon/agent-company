@@ -1,9 +1,9 @@
 use super::{Result, bounded, bounded_for, oid};
-use crate::slots::line;
+use crate::slots::{git::command, line};
 use std::{
     env,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     time::Duration,
 };
 
@@ -27,24 +27,20 @@ pub(super) fn clean(repo: &Path) -> Result<()> {
 }
 
 pub fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
-    let mut command = Command::new("git");
-    command
-        .current_dir(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "fetch",
-            "--no-tags",
-            "--prune",
-            "origin",
-            "+refs/heads/worker/*:refs/remotes/origin/worker/*",
-        ]);
+    let mut command = command(repo);
+    command.env("GIT_TERMINAL_PROMPT", "0").args([
+        "fetch",
+        "--no-tags",
+        "--prune",
+        "origin",
+        "+refs/heads/worker/*:refs/remotes/origin/worker/*",
+    ]);
     bounded_for(command, &[], duration)?;
     Ok(())
 }
 
 fn present(repo: &Path, commit: &str) -> bool {
-    Command::new("git")
-        .current_dir(repo)
+    command(repo)
         .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
         .status()
         .is_ok_and(|status| status.success())
@@ -81,9 +77,8 @@ pub(super) fn main_ref(repo: &Path) -> Result<String> {
 }
 
 pub(super) fn fetch_ref(repo: &Path, reference: &str) -> Result<()> {
-    let mut command = Command::new("git");
+    let mut command = command(repo);
     command
-        .current_dir(repo)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(["fetch", "--no-tags", "origin", reference]);
     bounded_for(command, &[], Duration::from_secs(60))?;
@@ -99,8 +94,7 @@ pub fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String
     if !oid(base) || !oid(commit) || line(repo, &["cat-file", "-t", commit])? != "commit" {
         return Err("Invalid queue input".into());
     }
-    let output = Command::new("git")
-        .current_dir(repo)
+    let output = command(repo)
         .args(["merge-tree", "--write-tree", base, commit])
         .output()?;
     if output.status.code() == Some(1) {
@@ -111,8 +105,7 @@ pub fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String
         return Err("Unable to compute integration tree".into());
     }
     let date = line(repo, &["show", "-s", "--format=%cI", commit])?;
-    let mut command = Command::new("git");
-    command.current_dir(repo);
+    let mut command = command(repo);
     for role in ["AUTHOR", "COMMITTER"] {
         command
             .env(format!("GIT_{role}_NAME"), "Workspace worker")
@@ -143,8 +136,7 @@ pub fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String
 }
 
 pub(super) fn ancestor(repo: &Path, commit: &str, main: &str) -> Option<bool> {
-    let status = Command::new("git")
-        .current_dir(repo)
+    let status = command(repo)
         .args(["merge-base", "--is-ancestor", commit, main])
         .stderr(Stdio::null())
         .status()

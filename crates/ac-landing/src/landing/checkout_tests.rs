@@ -1,6 +1,29 @@
 use super::*;
 use crate::slots::line;
-use std::fs;
+use std::{fs, process::Command};
+
+#[test]
+fn landing_reads_its_own_checkout_when_the_caller_names_another_repository() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    line(elsewhere.path(), &["init", "-q"]).unwrap();
+    let tests = [
+        "a_worker_ref_makes_another_machines_commit_available",
+        "an_advanced_main_rebuilds_the_report_while_a_conflict_or_a_replaced_main_holds_it",
+    ];
+    for test in tests {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg(test)
+            .env("GIT_DIR", elsewhere.path().join(".git"))
+            .env("GIT_WORK_TREE", elsewhere.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && said.contains("1 passed"),
+            "{said}"
+        );
+    }
+}
 
 #[test]
 fn a_worker_ref_makes_another_machines_commit_available() {
@@ -33,8 +56,7 @@ fn a_worker_ref_makes_another_machines_commit_available() {
     let commit = push("worker/remote");
     let missing = format!("{commit}^{{commit}}");
     assert!(
-        !Command::new("git")
-            .current_dir(&primary)
+        !command(&primary)
             .args(["cat-file", "-e", &missing])
             .status()
             .unwrap()

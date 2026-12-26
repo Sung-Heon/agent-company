@@ -12,7 +12,7 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::path::Path;
-use std::{process, time::Duration};
+use std::time::Duration;
 
 struct Due {
     work: Work,
@@ -161,8 +161,7 @@ enum Reach {
 }
 
 fn git(checkout: &Path, args: &[&str]) -> Option<String> {
-    let output = process::Command::new("git")
-        .current_dir(checkout)
+    let output = crate::slots::git::command(checkout)
         .args(args)
         .output()
         .ok()?;
