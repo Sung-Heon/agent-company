@@ -128,18 +128,16 @@ mod lanes {
 
     pub(super) struct Lease {
         _files: Vec<fs::File>,
-        lane: Option<usize>,
+        lanes: Vec<usize>,
         cpus: Vec<usize>,
         waited: f64,
     }
 
     impl Lease {
-        pub(super) fn lock_fd(&self) -> Result<i32> {
+        pub(super) fn lock_fds(&self) -> String {
             use std::os::fd::AsRawFd;
-            self._files
-                .first()
-                .map(|file| file.as_raw_fd())
-                .ok_or_else(|| "Lease has no descriptor".into())
+            let fds = self._files.iter().map(|file| file.as_raw_fd().to_string());
+            fds.collect::<Vec<_>>().join(",")
         }
     }
 
@@ -194,6 +192,23 @@ mod lanes {
             .collect()
     }
 
+    fn free_lanes(dir: &Path, choices: &[(usize, Vec<usize>)]) -> Result<Lease> {
+        let mut lease = Lease {
+            _files: Vec::new(),
+            lanes: Vec::new(),
+            cpus: Vec::new(),
+            waited: 0.0,
+        };
+        for (index, chosen) in choices {
+            if let Some(file) = acquire_file(dir, &format!("lane-{index}.lock"))? {
+                lease._files.push(file);
+                lease.lanes.push(index + 1);
+                lease.cpus.extend(chosen);
+            }
+        }
+        Ok(lease)
+    }
+
     pub(super) fn acquire_in(dir: &Path) -> Result<Lease> {
         let allowed = cpus(&sched_getaffinity(None)?);
         let plan = standard(machine()?);
@@ -201,17 +216,11 @@ mod lanes {
         let choices = candidates(&plan, &allowed);
         let started = Instant::now();
         loop {
-            for (index, chosen) in &choices {
-                if let Some(file) = acquire_file(dir, &format!("lane-{index}.lock"))? {
-                    let file = vec![file];
-                    sched_setaffinity(None, &mask(chosen)?)?;
-                    return Ok(Lease {
-                        _files: file,
-                        lane: Some(*index),
-                        cpus: chosen.clone(),
-                        waited: started.elapsed().as_secs_f64(),
-                    });
-                }
+            let mut lease = free_lanes(dir, &choices)?;
+            if !lease.lanes.is_empty() {
+                sched_setaffinity(None, &mask(&lease.cpus)?)?;
+                lease.waited = started.elapsed().as_secs_f64();
+                return Ok(lease);
             }
             if choices.is_empty() {
                 let overlap = reserved_overlap(&plan, &allowed);
@@ -221,7 +230,7 @@ mod lanes {
                     sched_setaffinity(None, &mask(&overlap)?)?;
                     return Ok(Lease {
                         _files: vec![file],
-                        lane: None,
+                        lanes: Vec::new(),
                         cpus: overlap,
                         waited: started.elapsed().as_secs_f64(),
                     });
@@ -237,19 +246,12 @@ mod lanes {
 
     pub fn run() -> Result<Lease> {
         let lease = acquire()?;
-        match lease.lane {
-            Some(index) => eprintln!(
-                "Local verification reservation: lane {} [{}]; waited {:.2}s",
-                index + 1,
-                show(&lease.cpus),
-                lease.waited
-            ),
-            None => eprintln!(
-                "Local verification reservation: reserved CPU set [{}]; waited {:.2}s",
-                show(&lease.cpus),
-                lease.waited
-            ),
-        }
+        eprintln!(
+            "Local verification reservation: lanes {:?}, CPUs [{}]; waited {:.2}s",
+            lease.lanes,
+            show(&lease.cpus),
+            lease.waited
+        );
         Ok(lease)
     }
 
@@ -315,6 +317,13 @@ mod lanes {
             assert!(output.status.success(), "{output:?}");
             assert_eq!(String::from_utf8(output.stdout)?.trim(), expected);
         }
+        let choices = candidates(&example, &(0..36).collect::<Vec<_>>());
+        let first = free_lanes(dir.path(), &choices[..1])?;
+        let rest = free_lanes(dir.path(), &choices)?;
+        assert_eq!((first.lanes, rest.lanes.len()), (vec![1], 2));
+        assert_eq!(rest.cpus, (11..32).collect::<Vec<_>>());
+        assert_eq!(rest.lock_fds().split(',').count(), 2);
+        assert!(free_lanes(dir.path(), &choices)?.lanes.is_empty());
         drop(held);
         let output = Command::new(std::env::current_exe()?)
             .args([
@@ -373,7 +382,7 @@ pub fn reserved(work: impl FnOnce() -> Result) -> Result {
     #[cfg(target_os = "linux")]
     let lease = phase("Verification CPU reservation", lanes::run)?;
     #[cfg(target_os = "linux")]
-    super::verify_run::set_lease_fd(lease.lock_fd()?);
+    let _ = super::verify_run::LEASE_FDS.set(lease.lock_fds());
     work()
 }
 
@@ -395,7 +404,7 @@ pub fn run() -> Result {
     #[cfg(target_os = "linux")]
     let lease = phase("Verification CPU reservation", lanes::run)?;
     #[cfg(target_os = "linux")]
-    super::verify_run::set_lease_fd(lease.lock_fd()?);
+    let _ = super::verify_run::LEASE_FDS.set(lease.lock_fds());
     #[cfg(not(target_os = "linux"))]
     let (_lease, waited) = phase(
         "Verification machine reservation",

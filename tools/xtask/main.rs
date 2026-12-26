@@ -34,9 +34,8 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + 
 
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
-    let lease_fd = verify_run::lease_fd();
-    if lease_fd >= 0 {
-        cmd.env("AC_VERIFY_LEASE_FD", lease_fd.to_string());
+    if let Some(fds) = verify_run::LEASE_FDS.get() {
+        cmd.env("AC_VERIFY_LEASE_FDS", fds);
     }
     for key in env::vars_os().map(|(key, _)| key) {
         if key == "CARGO_MANIFEST_DIR"

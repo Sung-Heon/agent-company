@@ -42,9 +42,10 @@ CI still verifies the merge result after a local pass.
 
 On Linux, runs of one OS account share [CPU lanes](verify.rs#reserved) across every checkout. Elsewhere one run at a time holds the machine.
 A lane has at least ten CPUs where they fit, and up to four stay free for interactive work.
+A run takes every lane that is free when it starts, so a run alone uses them all and a later one waits for the first to end.
 
-The run holds a file lock that its child processes inherit and binds them all to the lane.
-The lane therefore stays taken until the last child exits.
+The run holds a file lock for each lane that its child processes inherit and binds them all to those lanes.
+The lanes therefore stay taken until the last child exits.
 A child that explicitly closes inherited descriptors is outside this guarantee.
 The non-Linux path serializes full verification with its single machine lock and its children do not inherit the lease descriptor.
 A run whose tree changes while it waits stops instead of certifying another tree.
@@ -105,8 +106,8 @@ The [workflow](../../.github/workflows/verify.yml) plans the scope, then runs pr
 The final `verify` job accepts a skipped suite only where the plan excluded it.
 
 - Drafts skip the suites; marking a pull request ready starts them.
-- Rust runs in three parts, each taking every third test of each binary, and the browser tests in [two](web.rs#hosted). [One list](ci_reuse.rs#SUITES) sets how many parts a suite has. A failed part does not stop the others.
-- Both browser parts build `ac` and the pages, because sharing the build would make one wait for the other. Only the last runs lint and check, because its half of the tests is faster.
+- Rust runs in six parts, each taking every sixth test of each binary, and the browser tests in [five](web.rs#hosted). [One list](ci_reuse.rs#SUITES) sets how many parts a suite has. A failed part does not stop the others.
+- Every browser part builds `ac` and the pages, because sharing the build would make one wait for the other. Only the last runs lint and check.
 - Only a successful run on main writes the shared tool and download caches, and a miss still runs every check.
 - Hosted runners have no pnpm, so `cargo xtask ci-packages` downloads the version in `package.json` against the SHA-256 in [the tool pins](pins.rs). Change both together.
 - Nose is unavailable there, so the local gate covers it.
@@ -138,7 +139,7 @@ They build a pinned strace, because releases before 7.4 can [end a run early whe
 Local runs and the hosted browser tests leave that out, because the tracer took half the CPU of the process tests and a third of the browser tests'.
 A Rust test that tries and then passes on a fallback is therefore found by the hosted run, before a merge.
 
-The lane lock alone cannot prove cleanup because the launcher closes the lease descriptor before executing Bubblewrap.
+The lane lock alone cannot prove cleanup because the launcher closes the lease descriptors before executing Bubblewrap.
 A cancellation probe starts a step that keeps spawning children while holding an inherited lock, and verifies that the cancelled step releases it.
 Tests that deliberately connect to a closed port still depend on nobody reusing it before the refusal. Check the observed endpoint if a refusal assertion fails.
 

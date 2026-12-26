@@ -217,25 +217,33 @@ fn inherited_descriptors_do_not_cross_into_the_sandbox() {
     const F_SETFD: i32 = 2;
     let marker = env::temp_dir().join(format!("isolated-fd-{}", std::process::id()));
     fs::write(&marker, "fixture").unwrap();
-    let file = fs::File::open(&marker).unwrap();
-    let fd = file.as_raw_fd();
-    let mut command = isolated();
-    command
-        .args(["/usr/bin/test", "!", "-e", &format!("/proc/self/fd/{fd}")])
-        .env("AC_VERIFY_LEASE_FD", fd.to_string());
-    // SAFETY: clearing FD_CLOEXEC on this open descriptor is valid before exec.
-    unsafe {
-        command.pre_exec(move || {
-            if fcntl(fd, F_SETFD, 0) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
+    let files = [&marker, &marker].map(|path| fs::File::open(path).unwrap());
+    let fds = files.each_ref().map(|file| file.as_raw_fd());
+    for launcher in [&[][..], &["--portable"]] {
+        let mut command = isolated();
+        command
+            .args(launcher)
+            .args([
+                "/usr/bin/test",
+                "!",
+                "-e",
+                &format!("/proc/self/fd/{}", fds[0]),
+            ])
+            .args(["-a", "!", "-e", &format!("/proc/self/fd/{}", fds[1])])
+            .env("AC_VERIFY_LEASE_FDS", format!("{},{}", fds[0], fds[1]));
+        // SAFETY: clearing FD_CLOEXEC on this open descriptor is valid before exec.
+        unsafe {
+            command.pre_exec(move || {
+                if fds.iter().any(|fd| fcntl(*fd, F_SETFD, 0) != 0) {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        assert!(command.status().unwrap().success(), "{launcher:?}");
     }
-    let status = command.status().unwrap();
-    drop(file);
+    drop(files);
     fs::remove_file(&marker).unwrap();
-    assert!(status.success());
 }
 
 #[cfg(target_os = "linux")]

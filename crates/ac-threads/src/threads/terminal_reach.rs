@@ -89,9 +89,7 @@ pub(crate) fn catch_up(root: &Path) {
 }
 
 pub(crate) fn source(root: &Path, session: &str) -> crate::threads::Result<String> {
-    let log = log_of(&input_db_path(), session)
-        .and_then(|(_, path)| std::fs::metadata(path).ok())
-        .map(|m| (m.len(), m.modified().ok()));
+    let log = log_of(&input_db_path(), session);
     let archive = crate::storage::read_database(&root.join("conversations.sqlite3"))?;
     let last: Option<i64> = archive.query_row(
         "SELECT MAX(sequence) FROM events WHERE session_id=?1",
@@ -175,6 +173,13 @@ fn pending_for(
     fallback: HookInputs,
     budget: &mut Budget,
 ) -> (Option<u64>, bool) {
+    if log == Log::Unverified && watch.imported_before() {
+        let spoken = head.zip(watch.length()).is_none_or(|(head, bytes)| {
+            bytes <= head.source_bytes
+                || tail_events(tail, head.consumed, bytes, budget).is_none_or(|tail| tail.stale())
+        });
+        return (None, spoken);
+    }
     if matches!(log, Log::Changed | Log::Unverified) {
         return (None, true);
     }

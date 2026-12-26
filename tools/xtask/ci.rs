@@ -341,6 +341,7 @@ pub fn plan() -> Result {
         }
     }
     result["tree"] = json!(tree);
+    result["parts"] = reuse::parts();
     println!("{result}");
     if let Some(path) = env::var_os("GITHUB_OUTPUT") {
         let mut file = fs::OpenOptions::new()
