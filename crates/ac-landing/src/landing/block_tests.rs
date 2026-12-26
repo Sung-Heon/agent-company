@@ -16,7 +16,7 @@ fn blocking_a_report_releases_the_lane_and_keeps_its_reason() {
         commit: "1".repeat(40),
     };
     db.execute(
-        "INSERT INTO landing_checks VALUES('r', '{\"publishing\":true}')",
+        "INSERT INTO landing_checks VALUES('r', '{\"publishing\":true,\"head\":\"h\"}')",
         [],
     )
     .unwrap();
@@ -30,6 +30,7 @@ fn blocking_a_report_releases_the_lane_and_keeps_its_reason() {
         .unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["blocked"], "could not resolve commit");
+    assert_eq!(saved["head"], "h");
     release_fence(&db, &work).unwrap();
     let fences = "DELETE FROM landing_install_fence";
     assert_eq!(db.execute(fences, []).unwrap(), 0);

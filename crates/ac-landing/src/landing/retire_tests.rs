@@ -277,11 +277,10 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
 
 #[test]
 fn the_condition_line_names_only_what_main_has_to_close_or_identify() {
-    let row = |pr: u64, disposition: &str| json!({"pr":pr,"disposition":disposition,"task":"task-a","phase":"cancelled","reason":"its head cannot be read"});
-    let quiet =
-        json!({"complete":true,"integrations":[row(1, "queued"), row(2, "kept"), row(3, "close")]});
+    let row = |pr: u64, disposition: Retirement| json!({"pr":pr,"disposition":disposition,"task":"task-a","phase":"cancelled","reason":"its head cannot be read"});
+    let quiet = json!({"complete":true,"integrations":[row(1, Retirement::Queued), row(2, Retirement::Kept), row(3, Retirement::Close)]});
     assert_eq!(summary(&quiet), None);
-    let mixed = json!({"complete":false,"integrations":[row(1,"queued"),row(2,"kept"),row(4,"unknown"),row(5,"left")]});
+    let mixed = json!({"complete":false,"integrations":[row(1,Retirement::Queued),row(2,Retirement::Kept),row(4,Retirement::Unknown),row(5,Retirement::Left)]});
     assert_eq!(
         summary(&mixed).unwrap(),
         "Integration PRs left for main: #4 its head cannot be read; #5 task task-a cancelled without its commit on main, close if abandoned; listing incomplete"

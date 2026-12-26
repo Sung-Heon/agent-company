@@ -160,15 +160,19 @@ mod tests {
             action(view(&row), &failed(Some("9"), Some(2))),
             (Action::Retry, "9:1".into())
         );
-        let other = Work {
-            report: "r2".into(),
-            ..work.clone()
-        };
-        assert_eq!(
-            recorded(&db, &other).unwrap(),
-            None,
-            "another report has asked nothing"
-        );
+        for (report, commit) in [("r2", "c"), ("r", "c2")] {
+            let (task, report, commit) = ("t".into(), report.into(), commit.into());
+            let other = Work {
+                task,
+                report,
+                commit,
+            };
+            assert_eq!(recorded(&db, &other).unwrap(), None, "{other:?}");
+        }
+        let ended = json!({"run_id":"9","run_attempt":1});
+        assert!(withdrawn(&db, &work, &ended).unwrap());
+        db.execute("UPDATE landing_rerun SET asked=0", []).unwrap();
+        assert!(!withdrawn(&db, &work, &ended).unwrap());
         assert_eq!(record(&db, &work, &failed(Some("9"), None)).unwrap(), None);
         let row = recorded(&db, &work).unwrap().unwrap();
         assert_eq!(row.0, None);
