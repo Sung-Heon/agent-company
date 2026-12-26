@@ -396,7 +396,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["install-overlord", prefix @ ..] if prefix.len() <= 1 => {
             overlord::stage(prefix.first().copied())
         }
-        ["worker-observers"] => overlord::observer_check(),
+        ["worker-observers"] => overlord::observer_check(false),
         ["upgrade"] => prepare::upgrade(),
         ["tools-share"] => prepare::tools_share(),
         ["web-bootstrap"] => phase("Web dependency install", prepare::web),

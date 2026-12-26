@@ -138,7 +138,7 @@ fn tested(overlap: bool, budget: usize, binary: &str, built: Vec<rust_parts::Bui
     };
     let daemon = || {
         phase("Native daemon", || overlord::prepare(false))?;
-        phase("Native worker observers", || overlord::observers(false))
+        phase("Native worker observers", overlord::observers)
     };
     let checks = || {
         phase("CI plan self-test", ci::local_cases)?;

@@ -107,7 +107,7 @@ The [workflow](../../.github/workflows/verify.yml) plans the scope, then runs pr
 The final `verify` job accepts a skipped suite only where the plan excluded it.
 
 - Drafts skip the suites; marking a pull request ready starts them.
-- Rust runs in six parts, each taking every sixth test of each binary, and the browser tests in [five](web.rs#hosted). [One list](ci_reuse.rs#SUITES) sets how many parts a suite has. A failed part does not stop the others.
+- Rust runs in five parts: four take every fourth test of each binary, and the [last](rust_parts.rs#verify) builds the terminal server and runs the checks that need it. The browser tests run in [five](web.rs#hosted). [One list](ci_reuse.rs#SUITES) sets how many parts a suite has. A failed part does not stop the others.
 - Every browser part builds `ac` and the pages, because sharing the build would make one wait for the other. Only the last runs lint and check.
 - Only a successful run on main writes the shared tool and download caches, and a miss still runs every check.
 - Hosted runners have no pnpm, so `cargo xtask ci-packages` downloads the version in `package.json` against the SHA-256 in [the tool pins](pins.rs). Change both together.

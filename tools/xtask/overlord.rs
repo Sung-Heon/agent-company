@@ -1,5 +1,5 @@
 //! Build the dashboard before Rust embeds it. Service control stays with the operator.
-use super::{Result, command, generated::dashboard_fits, prepare, run};
+use super::{Result, command, generated::dashboard_fits, phase, prepare, run};
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
@@ -123,13 +123,15 @@ pub fn prepare(hosted: bool) -> Result {
     run(command("cargo").args(["build", "--locked"]).args(manifest))
 }
 
-pub fn observers(hosted: bool) -> Result {
-    observe(super::test_command(hosted, &[])?)
+pub fn observers() -> Result {
+    observe(super::test_command(false, &[])?)
 }
 
-pub fn observer_check() -> Result {
-    prepare(false)?;
-    observe(super::rust_suite(false, &[])?)
+pub fn observer_check(hosted: bool) -> Result {
+    phase("Native daemon", || prepare(hosted))?;
+    phase("Native worker observers", || {
+        observe(super::rust_suite(hosted, &[])?)
+    })
 }
 
 fn observe(cmd: std::process::Command) -> Result {

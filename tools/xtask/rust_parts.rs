@@ -2,7 +2,6 @@ use super::{
     Command, Result, command, env, hook, isolation, main_receiver, output, overlord, phase, run,
     rust_suite,
     suites::{Check, SHARES, Suite},
-    together,
 };
 use std::path::{Path, PathBuf};
 
@@ -165,19 +164,15 @@ pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
 pub fn verify() -> Result {
     let (part, parts) = super::ci::part("rust")?;
     phase("Tracer", super::pins::strace)?;
-    let rust = || {
-        phase("Rust tests", || {
-            run(&mut tests(true, &format!("{part}/{parts}"))?)
-        })
-    };
-    if part > 1 {
-        return rust();
+    if part < parts {
+        return phase("Rust tests", || {
+            run(&mut tests(true, &format!("{part}/{}", parts - 1))?)
+        });
     }
     phase("Isolation setup", || isolation(true))?;
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(true))?;
-    together(rust, || phase("Native daemon", || overlord::prepare(true)))?;
-    phase("Native worker observers", || overlord::observers(true))
+    overlord::observer_check(true)
 }
 
 pub fn cases() -> Result {
