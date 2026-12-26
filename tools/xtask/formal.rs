@@ -68,10 +68,30 @@ pub(super) fn cases() -> Result {
     let covered = ["old/spec".to_owned()];
     assert!(uncovered(&files[..2], &covered).is_empty());
     assert!(uncovered(&files, &covered).into_iter().eq(["new/spec"]));
+    let ignored = "crates/moved/spec/.lake/\ncrates/kept/spec/.lake/\ncrates/moved/out/";
+    let gone = orphans(ignored, |spec| spec.ends_with("kept/spec"));
+    assert_eq!(gone, [Path::new("crates/moved/spec")]);
+    Ok(())
+}
+
+fn orphans(ignored: &str, kept: impl Fn(&Path) -> bool) -> Vec<&Path> {
+    let built = ignored
+        .lines()
+        .filter_map(|path| path.strip_suffix("/.lake/"));
+    built.map(Path::new).filter(|spec| !kept(spec)).collect()
+}
+
+fn prune() -> Result {
+    let list = "ls-files --others --ignored --exclude-standard --directory crates";
+    let ignored = git(&list.split(' ').collect::<Vec<_>>())?;
+    for spec in orphans(&ignored, |spec| spec.join("lakefile.toml").is_file()) {
+        fs::remove_dir_all(spec.join(".lake"))?;
+    }
     Ok(())
 }
 
 pub fn build() -> Result {
+    prune()?;
     specs()?.iter().try_for_each(|spec| lake(spec))
 }
 
