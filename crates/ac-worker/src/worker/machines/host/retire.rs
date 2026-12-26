@@ -1,12 +1,10 @@
 //! The ledger identifies the automatic session. Only the journal can establish
 //! that it has lost both its work authority and its conversations.
-use super::{
-    Connection, Controller, OptionalExtension, Path, Reservation, Result, json, named_row, params,
-    read_ledger, rules,
-};
+use super::{Connection, Controller, OptionalExtension, Path, Result, json, params, rules};
 use crate::{
     authority,
     journal::{generated::Phase, types::Task},
+    worker::ledger::{self, Reservation},
 };
 
 /// TASK's journal document, absent for an unknown task.
@@ -37,13 +35,6 @@ pub(in crate::worker::machines) fn active(db: &Connection, name: &str) -> Result
     )?)
 }
 
-fn reservation(root: &Path, name: &str) -> Result<Option<Reservation>> {
-    let Some(db) = read_ledger(root, true)? else {
-        return Ok(None);
-    };
-    named_row(&db, name)
-}
-
 /// Revise clears the current phase. A committed cancellation since this
 /// reservation still protects its window, but never authorizes revocation
 /// of a revised task. Revisions before this reservation belong to other runs.
@@ -53,7 +44,7 @@ pub(in crate::worker::machines) fn cancelled(
     name: &str,
     task: &str,
 ) -> Result<bool> {
-    let Some(row) = reservation(root, name)?.filter(|r| r.task == task) else {
+    let Some(row) = ledger::reservation(root, name)?.filter(|r| r.task == task) else {
         return Ok(false);
     };
     cancelled_since(db, &row)
@@ -89,15 +80,13 @@ pub fn revoked(db: &Connection, name: &str, task: &str) -> Result<Option<bool>> 
 
 /// Read the original reservation under the delivery transaction, including for hook input.
 pub fn silent(db: &Connection, root: &Path, name: &str) -> Result<bool> {
-    // Only resume::reserve names peer starts. Never wait for a ledger writer
-    // while holding the journal for delivery. A busy peer retries next tick.
-    if !name.starts_with(super::resume::AUTOMATIC) {
+    if !name.starts_with(super::ledger::AUTOMATIC) {
         return Ok(false);
     }
-    let Some(ledger) = read_ledger(root, false)? else {
+    let Some(db_peers) = ledger::peers(root, false)? else {
         return Ok(false);
     };
-    let Some(row) = named_row(&ledger, name)? else {
+    let Some(row) = ledger::named_row(&db_peers, name)? else {
         return Ok(false);
     };
     Ok(rules::peer_silent(
@@ -109,7 +98,7 @@ pub fn silent(db: &Connection, root: &Path, name: &str) -> Result<bool> {
 /// Inside the same transaction as Claim. The ledger's name/task binding
 /// predates registration and survives finish. Replays bypass execution.
 pub fn check_take(db: &Connection, root: &Path, name: &str) -> Result<()> {
-    let Some(row) = reservation(root, name)? else {
+    let Some(row) = ledger::reservation(root, name)? else {
         return Ok(());
     };
     // Use the original task even if a later grant names another one.
@@ -164,7 +153,7 @@ fn eligible(db: &Connection, row: &Reservation, task: &Task) -> Result<bool> {
 /// Recheck the controller's observation under the administrator's Revoke transaction.
 pub fn check_recall(db: &Connection, root: &Path, name: &str, grant: &str) -> Result<()> {
     if grant == format!("{name}-grant")
-        && let Some(row) = reservation(root, name)?
+        && let Some(row) = ledger::reservation(root, name)?
         && let Some(task) = task_document(db, &row.task)?
         && eligible(db, &row, &task)?
     {
@@ -176,7 +165,7 @@ pub fn check_recall(db: &Connection, root: &Path, name: &str, grant: &str) -> Re
 /// A revision between Revoke and ReturnThread preserves the route generation.
 /// Check the task again in the return transaction before moving its conversation.
 pub fn check_return(db: &Connection, root: &Path, name: &str, thread: &str) -> Result<()> {
-    if let Some(row) = reservation(root, name)?
+    if let Some(row) = ledger::reservation(root, name)?
         && row.task == thread
         && revoked(db, name, thread)? == Some(true)
         && let Some(task) = task_document(db, thread)?

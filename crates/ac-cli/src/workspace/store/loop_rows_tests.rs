@@ -4,7 +4,7 @@ use crate::{
     workspace::{
         credentials,
         store::{self, WorkerRows},
-        worker::resume,
+        worker::{holdings, resume},
     },
 };
 use rusqlite::Connection;
@@ -372,7 +372,7 @@ fn a_turn_that_starts_while_an_answered_task_is_returned_keeps_the_next_one() {
             let (repo, last) = (repo.clone(), last.clone());
             let (endpoint, asked) = serve(root, move |route| {
                 if arrives && route.ends_with("commands") {
-                    let owner = format!("{}1", resume::prefix(&last));
+                    let owner = format!("{}1", holdings::prefix(&last));
                     slots::claim(&repo, &owner, "HEAD").unwrap();
                 }
             });

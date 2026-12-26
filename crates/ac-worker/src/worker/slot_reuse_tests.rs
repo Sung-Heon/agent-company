@@ -19,7 +19,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
         };
         let tasks = || {
             let list = slots::list().unwrap();
-            let held = holdings::slot_holders(&list).unwrap();
+            let held = holdings::in_slots(&list).unwrap();
             held.into_iter().map(|slot| slot.task).collect::<Vec<_>>()
         };
         let mut turn = std::process::Command::new("sleep")

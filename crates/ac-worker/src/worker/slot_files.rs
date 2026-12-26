@@ -1,4 +1,3 @@
-//! The files a start leaves in its slot, and the claim they belong to.
 use super::{Result, overlord};
 use crate::slots;
 use serde_json::Value;

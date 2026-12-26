@@ -1,4 +1,5 @@
 use super::{LOCAL, PEERS, Survey, WORKERS, load, now_ms, rules};
+use crate::worker::ledger;
 use std::{collections::BTreeMap, path::Path};
 
 /// Each machine's CLI settings by roster name, for the reach reading: when its survey was taken,
@@ -92,8 +93,7 @@ fn unknown_skip(root: &Path, seat: &super::super::seat_settings::Settings) -> Ve
 }
 
 fn kept(root: &Path, host: &str, kind: &str, time: u64) -> Option<serde_json::Value> {
-    let text = super::super::seat::read_state(root, &format!("peer_{kind}_{host}"))?;
-    let mut value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let mut value = ledger::noted(root, host, kind)?;
     let age = time.saturating_sub(value["at"].as_u64()?) / 1000;
     value["age_seconds"] = age.into();
     Some(value)

@@ -2,10 +2,11 @@
 //! ready work, register the CLI it started, raise a trust dialog and finish. The main key never
 //! leaves the controller; the peer receives one session key with work on one task.
 use super::{Result, Survey, history, rules, seat};
-use crate::worker::this_machine::now_ms;
+use crate::worker::holdings;
+use crate::worker::ledger;
 use crate::{
     client, credentials, storage,
-    worker::{LandingLoad, named, reclaim, resume, seat_settings, source, trust_alert},
+    worker::{LandingLoad, named, reclaim, seat_settings, source, trust_alert},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -17,7 +18,6 @@ use std::{
 
 mod offers;
 pub mod retire;
-const TABLE: &str = "CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -46,111 +46,6 @@ pub(in crate::worker) enum Request {
         name: String,
         gone: bool,
     },
-}
-
-/// One reservation of a ready task for a peer, open until that host finishes it.
-pub(in crate::worker) struct Reservation {
-    pub name: String,
-    pub task: String,
-    pub host: String,
-    expected: Value,
-    generation: i64,
-    pub reserved_at: i64,
-    state: String,
-}
-
-fn read(row: &rusqlite::Row) -> rusqlite::Result<Reservation> {
-    let expected: String = row.get(3)?;
-    Ok(Reservation {
-        name: row.get(0)?,
-        task: row.get(1)?,
-        host: row.get(2)?,
-        expected: serde_json::from_str(&expected).unwrap_or(Value::Null),
-        generation: row.get(4)?,
-        reserved_at: row.get(5)?,
-        state: row.get(6)?,
-    })
-}
-
-const COLUMNS: &str =
-    "SELECT name,task,host,expected,generation,reserved_at,state FROM peer_starts";
-
-pub(super) fn ledger(store: &Path) -> Result<Connection> {
-    let db = seat::reserved_db(store)?;
-    db.execute_batch(TABLE)?;
-    Ok(db)
-}
-
-fn read_ledger(store: &Path, wait: bool) -> Result<Option<Connection>> {
-    let path = store.join("worker-resume.sqlite");
-    if !path.try_exists()? {
-        return Ok(None);
-    }
-    let db = storage::read_database(&path)?;
-    if !wait {
-        db.busy_timeout(std::time::Duration::ZERO)?;
-    }
-    let table: Option<i64> = db
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='peer_starts'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(table.map(|_| db))
-}
-
-/// Reservations not yet finished. A ledger that exists but cannot be read stops every starter.
-pub(in crate::worker) fn open(store: &Path) -> Result<Vec<Reservation>> {
-    let Some(db) = read_ledger(store, true)? else {
-        return Ok(Vec::new());
-    };
-    let mut statement = db.prepare(&format!("{COLUMNS} WHERE state!='finished'"))?;
-    let rows = statement.query_map([], read)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-/// One row of the peer ledger as evidence: the session name, task, host, the CLI it
-/// registered and whether registration completed.
-pub(super) struct PeerStart {
-    pub name: String,
-    pub task: String,
-    pub host: String,
-    pub agent: Option<String>,
-    pub registered: bool,
-}
-
-/// Every peer reservation, including finished ones. Every peer start writes this ledger, so
-/// a missing file or table means none was recorded. `None` means the ledger cannot be read,
-/// so a remote origin is unknown rather than manual. Only a registered or
-/// finished row with its CLI is evidence of a start; a reserved row may hide a registration
-/// whose ledger update was lost, so it leaves its session's origin unknown.
-pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
-    let Some(db) = read_ledger(store, true).ok()? else {
-        return Some(Vec::new());
-    };
-    let mut statement = db
-        .prepare("SELECT name,task,host,agent,state FROM peer_starts")
-        .ok()?;
-    let rows = statement
-        .query_map([], |r| {
-            let state: String = r.get(4)?;
-            Ok(PeerStart {
-                name: r.get(0)?,
-                task: r.get(1)?,
-                host: r.get(2)?,
-                agent: r.get(3)?,
-                registered: matches!(state.as_str(), "registered" | "finished"),
-            })
-        })
-        .ok()?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().ok()
-}
-
-fn named_row(db: &Connection, name: &str) -> Result<Option<Reservation>> {
-    Ok(db
-        .query_row(&format!("{COLUMNS} WHERE name=?1"), [name], read)
-        .optional()?)
 }
 
 struct Controller<'a> {
@@ -190,13 +85,13 @@ impl Controller<'_> {
         agent: &str,
         provider: &str,
     ) -> Result<Value> {
-        let db = ledger(self.root)?;
-        let row = named_row(&db, name)?.filter(|r| r.state != "finished");
+        let db = ledger::write(self.root)?;
+        let row = ledger::named_row(&db, name)?.filter(|r| r.state != "finished");
         let owned = row.as_ref().is_some_and(|r| r.host == self.host);
         // An old controller may already have answered B before A took
         // another revision. Hold the window rather than refusing (closing) it.
         if owned && row.as_ref().is_some_and(|r| r.state == "reserved") {
-            for other in open(self.root)? {
+            for other in ledger::open(self.root)? {
                 if other.host == self.host
                     && other.state == "registered"
                     && retire::occupies(journal, &other)?
@@ -305,8 +200,8 @@ impl Controller<'_> {
         {
             return Err("A trust request names a known CLI and the start identity".into());
         }
-        let db = ledger(self.root)?;
-        let row = named_row(&db, name)?
+        let db = ledger::write(self.root)?;
+        let row = ledger::named_row(&db, name)?
             .filter(|r| r.host == self.host && r.state == "reserved")
             .ok_or("No unregistered reservation of this host")?;
         let files = self.root.join("peer-trust").join(name);
@@ -318,8 +213,8 @@ impl Controller<'_> {
 
     /// The order of a local release: conversations, grant, task, key, then the reservation.
     fn finish(&self, name: &str, gone: bool) -> Result<Value> {
-        let db = ledger(self.root)?;
-        let row = named_row(&db, name)?.ok_or("No such reservation")?;
+        let db = ledger::write(self.root)?;
+        let row = ledger::named_row(&db, name)?.ok_or("No such reservation")?;
         let owned = row.host == self.host;
         if owned && row.state == "finished" {
             return Ok(json!({"act":"finished","name":name}));
@@ -349,37 +244,6 @@ impl Controller<'_> {
     }
 }
 
-/// Keeps, where the reach reading shows it, how HOST's latest request ended (`request`) or the
-/// latest read the controller refused a worker HOST started (`refusal`). Each has its own row,
-/// since a tick that is refused for one worker goes on to ask successfully for work.
-pub(super) fn note(
-    root: &Path,
-    host: &str,
-    kind: &str,
-    problem: Option<&str>,
-    reply: Option<&Value>,
-) {
-    let mut value = json!({"at":now_ms(),"ok":problem.is_none(),"problem":problem});
-    if let Some(reply) = reply {
-        for key in ["act", "reason", "task", "name"] {
-            if let Some(field) = reply.get(key) {
-                value[key] = field.clone();
-            }
-        }
-    }
-    let value = value.to_string();
-    let _ = seat::reserved_db(root).and_then(|db| {
-        db.execute("INSERT INTO seat_state(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![format!("peer_{kind}_{host}"), value])?;
-        Ok(())
-    });
-}
-
-/// The host that started worker NAME, when the ledger holds it.
-pub(super) fn starter(root: &Path, name: &str) -> Option<String> {
-    let db = read_ledger(root, true).ok()??;
-    named_row(&db, name).ok()?.map(|row| row.host)
-}
-
 /// Runs on the controller as the command a peer's SSH key is restricted to, with HOST fixed.
 pub(in crate::worker) fn serve(
     root: &Path,
@@ -391,7 +255,7 @@ pub(in crate::worker) fn serve(
     // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
     if super::readings(root).1.contains_key(host) {
         let problem = reply.as_ref().err().map(|e| e.to_string());
-        note(
+        ledger::note(
             root,
             host,
             "request",
@@ -408,7 +272,7 @@ fn answer(root: &Path, endpoint: &str, host: &str, landing: LandingLoad) -> Resu
     client::patrol();
     let lock = fs::File::create(root.join("worker-seat.lock"))?;
     lock.lock()?;
-    let _launch = resume::serialize_launches(root)?;
+    let _launch = holdings::serialize_launches(root)?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let (main, key) = credentials::main_key(root)?.ok_or("No current main")?;
     // Only selection reads the narrow board. Registration and recovery need full authority records.

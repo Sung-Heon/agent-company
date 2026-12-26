@@ -1,4 +1,5 @@
 use super::*;
+use crate::worker::ledger;
 use serde_json::json;
 use std::fs;
 
@@ -105,7 +106,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
         json!(false),
         "every peer start writes the ledger, so without one there was none"
     );
-    let db = host::ledger(root).unwrap();
+    let db = ledger::write(root).unwrap();
     db.execute(
         "INSERT INTO peer_starts(name,task,host,expected,generation,reserved_at,agent,state) VALUES('s','1','remote','{}',1,1,'codex','reserved')",
         [],
@@ -370,20 +371,20 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let read = |time| settings::peer_state(root, "peer", time);
-    host::note(root, "peer", "request", Some("PATH missing"), None);
+    ledger::note(root, "peer", "request", Some("PATH missing"), None);
     assert_eq!(read(now_ms()), Some("peer service PATH failure"));
-    host::note(
+    ledger::note(
         root,
         "peer",
         "refusal",
         Some("HTTP 403 private detail"),
         None,
     );
-    host::note(root, "peer", "request", None, None);
+    ledger::note(root, "peer", "request", None, None);
     assert_eq!(read(now_ms()), Some("peer refused · HTTP 403"));
     assert_eq!(read(now_ms() + 121_000), None);
     let reason = rules::peer_idle(true, false, true, false, true);
-    host::note(
+    ledger::note(
         root,
         "peer",
         "request",
@@ -392,7 +393,7 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
     );
     assert_eq!(read(now_ms() + 121_000), Some("restart limit reached"));
     let overloaded = json!({"reason":"overloaded"});
-    host::note(root, "busy", "request", None, Some(&overloaded));
+    ledger::note(root, "busy", "request", None, Some(&overloaded));
     let busy = |time| settings::peer_state(root, "busy", time);
     assert_eq!(busy(now_ms()), Some("overloaded"));
     assert_eq!(busy(now_ms() + 122_000), None);

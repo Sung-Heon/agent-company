@@ -1,39 +1,9 @@
 use super::{Result, generated, seat_settings};
 use crate::slots;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::Value;
-use std::{path::Path, time::Duration};
 
 pub(super) const STATE: &str = "state?seat=true";
-
-pub(super) fn reserved_db(store: &Path) -> Result<Connection> {
-    let db = Connection::open(store.join("worker-resume.sqlite"))?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT; CREATE TABLE IF NOT EXISTS seat_state(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;")?;
-    let _ = db.execute(
-        "ALTER TABLE seat_starts ADD COLUMN state TEXT NOT NULL DEFAULT 'confirmed'",
-        [],
-    );
-    Ok(db)
-}
-
-pub(super) fn read_db(store: &Path) -> Option<Connection> {
-    let path = store.join("worker-resume.sqlite");
-    if !path.exists() {
-        return None;
-    }
-    Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
-}
-
-pub(super) fn read_state(store: &Path, key: &str) -> Option<String> {
-    read_db(store)?
-        .query_row("SELECT value FROM seat_state WHERE key=?1", [key], |r| {
-            r.get(0)
-        })
-        .optional()
-        .ok()
-        .flatten()
-}
 
 pub struct Status {
     pub enabled: bool,

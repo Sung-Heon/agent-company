@@ -1,20 +1,29 @@
-use super::machines::host::{Reservation, open};
-use super::{Result, cron_recovery, resume, slot_files};
+pub use super::ledger::prefix;
+use super::{Result, cron_recovery, ledger, slot_files};
 use crate::board::StartHold;
 use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::slots;
+use serde::Serialize;
 use serde_json::Value;
 use std::{collections::HashMap, fs, path::Path};
 
-/// One held local slot: its owner, the task and start time its worker record names, and its number.
-pub(super) struct SlotHolder {
-    pub owner: String,
-    pub task: Option<String>,
-    pub started: Option<i64>,
-    pub slot: u64,
+pub type HeldSince = (String, Option<String>, Option<i64>);
+
+#[derive(Serialize)]
+enum Place {
+    Slot(u64),
+    Peer(String),
 }
 
-pub(super) fn slot_holders(list: &Value) -> Result<Vec<SlotHolder>> {
+#[derive(Serialize)]
+pub(super) struct Hold {
+    pub owner: String,
+    pub task: Option<String>,
+    since: Option<i64>,
+    place: Place,
+}
+
+pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
     let mut found = Vec::new();
     for slot in list["slots"].as_array().into_iter().flatten() {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
@@ -28,75 +37,85 @@ pub(super) fn slot_holders(list: &Value) -> Result<Vec<SlotHolder>> {
         if tasks.is_empty() {
             tasks.push(window.map(str::to_owned));
         }
-        found.extend(tasks.into_iter().map(|task| SlotHolder {
+        found.extend(tasks.into_iter().map(|task| Hold {
             owner: owner.to_owned(),
             task,
-            started: record.as_ref().and_then(|r| r["started"].as_i64()),
-            slot: slot["slot"].as_u64().unwrap_or_default(),
+            since: record.as_ref().and_then(|r| r["started"].as_i64()),
+            place: Place::Slot(slot["slot"].as_u64().unwrap_or_default()),
         }));
     }
     Ok(found)
 }
 
-/// What starters read, waiting for a slot claim in progress.
-pub(super) fn locked(store: &Path) -> Result<Holdings> {
-    Holdings::read(store, slot_holders(&slots::list()?)?)
+fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
+    let peers = ledger::open(store)?;
+    let mut held = in_slots(list)?;
+    held.retain(|slot| peers.iter().all(|peer| peer.name != slot.owner));
+    held.extend(peers.into_iter().map(|peer| Hold {
+        owner: peer.name,
+        task: Some(peer.task),
+        since: Some(peer.reserved_at),
+        place: Place::Peer(peer.host),
+    }));
+    Ok(held)
 }
 
-pub(super) fn saved(store: &Path) -> Result<Holdings> {
-    Holdings::read(store, slot_holders(&slots::peek()?)?)
+pub(super) fn held() -> Result<Vec<Hold>> {
+    in_slots(&slots::list()?)
 }
 
-fn attempts_db(store: &Path) -> Option<rusqlite::Connection> {
-    let db = super::seat::read_db(store)?;
-    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
-    Some(db)
+/// Local slots and open peer reservations: every starter on the controller must see both.
+pub(super) fn held_all(store: &Path) -> Result<Vec<Hold>> {
+    with_peers(store, &slots::list()?)
 }
 
-fn ledger_tag(db: &rusqlite::Connection) -> String {
-    let attempts = db.query_row("SELECT json_group_array(json_array(task,report,trigger,last,count) ORDER BY task) FROM attempts", [], |r| r.get::<_, String>(0)).ok();
-    crate::storage::digest(&serde_json::to_vec(&attempts).unwrap_or_default())
+pub fn held_saved(store: &Path) -> Result<Vec<HeldSince>> {
+    let held = with_peers(store, &slots::peek()?)?;
+    Ok(held
+        .into_iter()
+        .map(|hold| (hold.owner, hold.task, hold.since))
+        .collect())
 }
 
-fn records() -> Vec<Option<String>> {
-    let digest = |bytes: Vec<u8>| crate::storage::digest(&bytes);
-    slots::peek().map_or_else(
-        |_| Vec::new(),
-        |list| {
-            let held = list["slots"].as_array().into_iter().flatten();
-            held.filter_map(|slot| Some((slot, slot["owner"].as_str().and(slot["tree"].as_str())?)))
-                .map(|(slot, tree)| {
-                    let control = slot_files::control(Path::new(tree)).ok()?;
-                    let window = fs::read(control.join("worker.json")).ok();
-                    let seen = (window, cron_recovery::holding(slot));
-                    serde_json::to_vec(&seen).ok().map(digest)
-                })
-                .collect()
-        },
-    )
+/// Include a partially recorded automatic start when looking for a collision.
+pub(super) fn already_held(held: &[Hold], task: &str, automatic: bool) -> bool {
+    holder(held, task, automatic).is_some()
 }
 
-pub fn beside_store(store: &Path) -> String {
-    let ledger = attempts_db(store).map(|db| {
-        [
-            "SELECT json_group_array(json_array(task,report,trigger,last,count)) FROM attempts",
-            "SELECT json_group_array(json_array(name,task,host,generation,state)) FROM peer_starts",
-        ]
-        .map(|sql| db.query_row(sql, [], |r| r.get::<_, String>(0)).ok())
-    });
-    let mut marks = super::sweep::retained_names(store);
-    marks.sort();
-    let seen = (slots::stamp(), records(), ledger, marks);
-    crate::storage::digest(&serde_json::to_vec(&seen).unwrap_or_default())
+/// The first holder `already_held` finds: a session named for the task, or one whose record
+/// names it.
+fn holder<'a>(held: &'a [Hold], task: &str, automatic: bool) -> Option<&'a Hold> {
+    let prefix = prefix(task);
+    held.iter().find(|hold| {
+        hold.owner.starts_with(&prefix) || (automatic && hold.task.as_deref() == Some(task))
+    })
+}
+
+pub fn serialize_launches(store: &Path) -> Result<fs::File> {
+    let lock = fs::File::create(store.join("worker-launch.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+pub(super) fn launch_lock(store: &Path, task: &str) -> Result<fs::File> {
+    let lock = serialize_launches(store)?;
+    if already_held(&held_all(store)?, task, false) {
+        return Err(format!("A worker already holds a slot for task {task}").into());
+    }
+    Ok(lock)
 }
 
 /// What a board's validator reads of the slots: the record, whose generations only grow, and each
 /// held slot's worker record, which names its task and start time.
-pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) {
-    let digest = |bytes: Vec<u8>| crate::storage::digest(&bytes);
-    let records = records();
-    let ledger = attempts_db(root).map_or_else(String::new, |db| ledger_tag(&db));
-    (slots::stamp().map(digest), records, ledger)
+pub(super) fn tag(root: &Path) -> impl Serialize + use<> {
+    let held = slots::peek().ok().and_then(|list| in_slots(&list).ok());
+    (slots::stamp(), held, ledger::tag(root))
+}
+
+pub fn beside_store(store: &Path) -> String {
+    let mut marks = super::sweep::retained_names(store);
+    marks.sort();
+    crate::storage::digest(&serde_json::to_vec(&(tag(store), marks)).unwrap_or_default())
 }
 
 /// Why each ready task is not offered, read once for a board from the slot record as last
@@ -107,10 +126,10 @@ pub fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
         task.state.phase == Phase::Ready
             || prerequisites::released(task, prerequisites::among(&journal.tasks))
     });
-    let read = slots::peek().and_then(|list| Holdings::read(store, slot_holders(&list)?));
+    let read = slots::peek().and_then(|list| with_peers(store, &list));
     match read {
-        Ok(holdings) => ready
-            .filter_map(|task| Some((task.id.clone(), holdings.of(&task.id)?)))
+        Ok(held) => ready
+            .filter_map(|task| Some((task.id.clone(), hold(&held, &task.id)?)))
             .collect(),
         Err(error) => ready
             .map(|task| (task.id.clone(), StartHold::unread(&error.to_string())))
@@ -118,90 +137,41 @@ pub fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
     }
 }
 
-/// Every start holding one reading sees, as `resume::held_all` reads it: the local slots and
-/// the open peer reservations, with where each one holds.
-pub(crate) struct Holdings {
-    held: Vec<(String, Option<String>)>,
-    slots: Vec<SlotHolder>,
-    peers: Vec<Reservation>,
+fn hold(held: &[Hold], task: &str) -> Option<StartHold> {
+    let Hold {
+        owner,
+        since,
+        place,
+        ..
+    } = holder(held, task, true)?;
+    let from = since.map_or(String::new(), |at| format!(" since {} UTC", until_text(at)));
+    let (kind, who, next) = match place {
+        Place::Peer(host) => (
+            "peer",
+            format!("{owner} on {host}{from}"),
+            format!("{owner} on {host} takes it, or its reservation finishes"),
+        ),
+        Place::Slot(number) => (
+            "slot",
+            format!("{owner} in slot {number}{from}"),
+            format!("{owner} takes it, or main releases slot {number}"),
+        ),
+    };
+    Some(StartHold {
+        since: since.and_then(crate::task_time::stamp),
+        kind,
+        by: owner.clone(),
+        grounds: format!("{kind}_held {task}: {who}"),
+        who,
+        next,
+    })
 }
 
-impl Holdings {
-    pub(super) fn read(store: &Path, slots: Vec<SlotHolder>) -> Result<Self> {
-        let peers = open(store)?;
-        let held = slots
-            .iter()
-            .map(|slot| (slot.owner.clone(), slot.task.clone()))
-            .chain(
-                peers
-                    .iter()
-                    .map(|row| (row.name.clone(), Some(row.task.clone()))),
-            )
-            .collect();
-        Ok(Self { held, slots, peers })
-    }
-
-    pub(super) fn into_held(self) -> Vec<(String, Option<String>)> {
-        self.held
-    }
-
-    pub(super) fn into_held_since(self) -> Vec<(String, Option<String>, Option<i64>)> {
-        let slots = self.slots;
-        let peers = self.peers;
-        self.held
-            .into_iter()
-            .map(|(owner, task)| {
-                let since = peers
-                    .iter()
-                    .find(|row| row.name == owner)
-                    .map(|row| row.reserved_at)
-                    .or_else(|| {
-                        slots
-                            .iter()
-                            .find(|slot| slot.owner == owner)
-                            .and_then(|slot| slot.started)
-                    });
-                (owner, task, since)
-            })
-            .collect()
-    }
-
-    pub(crate) fn of(&self, task: &str) -> Option<StartHold> {
-        let owner = resume::holder(&self.held, task, true)?;
-        let since = |at: Option<i64>| {
-            at.map_or(String::new(), |at| {
-                format!(" since {} UTC", resume::until_text(at))
-            })
-        };
-        let (kind, at, who, next) = match self.peers.iter().find(|row| row.name == owner) {
-            Some(peer) => (
-                "peer",
-                Some(peer.reserved_at),
-                format!("{owner} on {}{}", peer.host, since(Some(peer.reserved_at))),
-                format!(
-                    "{owner} on {} takes it, or its reservation finishes",
-                    peer.host
-                ),
-            ),
-            None => {
-                let slot = self.slots.iter().find(|slot| slot.owner == owner);
-                let number = slot.map_or(0, |slot| slot.slot);
-                let at = slot.and_then(|slot| slot.started);
-                (
-                    "slot",
-                    at,
-                    format!("{owner} in slot {number}{}", since(at)),
-                    format!("{owner} takes it, or main releases slot {number}"),
-                )
-            }
-        };
-        Some(StartHold {
-            since: at.and_then(crate::task_time::stamp),
-            kind,
-            by: owner.to_owned(),
-            grounds: format!("{kind}_held {task}: {who}"),
-            who,
-            next,
+fn until_text(deadline: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp(deadline)
+        .map(|t| {
+            let (h, m, s) = t.to_hms();
+            format!("{} {h:02}:{m:02}:{s:02}", t.date())
         })
-    }
+        .unwrap_or_else(|_| deadline.to_string())
 }

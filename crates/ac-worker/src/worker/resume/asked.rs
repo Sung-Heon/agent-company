@@ -1,7 +1,15 @@
-use super::{Result, repair_key};
+use super::Result;
 use crate::journal::{prerequisites, types::Task};
+use crate::storage;
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
+
+pub fn repair_key(task: &str, report: &str) -> String {
+    format!(
+        "repair-{}",
+        &storage::digest(format!("{task}:{report}").as_bytes())[..32]
+    )
+}
 
 /// Requests share one sequence, unlike timestamps, even when both arrive in the same millisecond.
 fn answer(

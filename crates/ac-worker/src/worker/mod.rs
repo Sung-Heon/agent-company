@@ -23,6 +23,7 @@ mod fresh;
 pub mod generated;
 pub mod holdings;
 mod launch;
+mod ledger;
 mod limit_peer;
 mod limit_recovery;
 pub mod machines;
@@ -69,7 +70,7 @@ pub(crate) type LandingLoad = fn(&rusqlite::Connection) -> Result<u64>;
 fn start(store: &Path, endpoint: &str, names: [&str; 5], landing: LandingLoad) -> Result<Value> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
-    let _launch_lock = resume::launch_lock(store, task)?;
+    let _launch_lock = holdings::launch_lock(store, task)?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }

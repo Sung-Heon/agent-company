@@ -1,13 +1,17 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
 use super::{
-    Connection, Controller, Reservation, Result, Survey, Value, json, ledger, named, named_row,
-    on_roster, open, params, resume, rules, seat, seat_settings,
+    Connection, Controller, Result, Survey, Value, json, named, on_roster, params, rules, seat,
+    seat_settings,
 };
 use crate::worker::this_machine::now_ms;
 use crate::worker::view;
 use crate::{
     lifecycle,
-    worker::{generated, prompt_tail, repository},
+    worker::{
+        generated, holdings,
+        ledger::{self, Reservation},
+        prompt_tail, repository,
+    },
 };
 
 const TRIGGER: &str = "peer";
@@ -30,24 +34,22 @@ impl Controller<'_> {
         )
     }
 
-    fn holdings(
-        &self,
-        db: &Connection,
-        held: &[(String, Option<String>)],
-        peers: &[Reservation],
-    ) -> Result<Vec<Value>> {
+    fn holdings(&self, held: &[holdings::Hold], peers: &[Reservation]) -> Result<Vec<Value>> {
+        let confirmed = ledger::confirmed(self.root).ok_or("The start ledger is unread")?;
         let mut rows = Vec::new();
-        for (name, task) in held {
+        for holdings::Hold {
+            owner: name, task, ..
+        } in held
+        {
             let row = peers.iter().find(|r| r.name == *name);
             let entry = task
                 .as_ref()
                 .and_then(|id| named(&self.view["journal"]["tasks"], "id", &json!(id)));
             let confirmed = match row {
                 Some(peer) => peer.state == "registered",
-                None => db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM seat_starts WHERE name=?1 AND task=?2 AND state='confirmed')",
-                    params![name,task], |r| r.get(0)
-                )?,
+                None => task
+                    .as_ref()
+                    .is_some_and(|task| confirmed.contains(&(name.clone(), task.clone()))),
             };
             let phase = rules::peer_phase(
                 entry.is_some_and(|t| named(&t["reports"], "actor", &json!(name)).is_some()),
@@ -88,9 +90,8 @@ impl Controller<'_> {
             return Ok(json!({"act":"idle","reason":"overloaded"}));
         }
         on_roster(&self.view, self.host)?;
-        let db = ledger(self.root)?;
-        let starts = resume::attempts_db(self.root)?;
-        let peers = open(self.root)?;
+        let db = ledger::write(self.root)?;
+        let peers = ledger::open(self.root)?;
         let mine: Vec<_> = peers.iter().filter(|r| r.host == self.host).collect();
         let reserved = mine.iter().find(|r| r.state == "reserved");
         for row in &mine {
@@ -126,14 +127,14 @@ impl Controller<'_> {
         }
         let (candidates, landing) =
             seat::available(&self.view, &self.main, || (self.landing)(journal))?;
-        let held = resume::held_all(self.root)?;
+        let held = holdings::held_all(self.root)?;
         let mut offers = Vec::new();
         let mut exhausted = false;
         for task in candidates {
             if nomination.is_some_and(|(c, _)| c["task"] != task) {
                 continue;
             }
-            if resume::already_held(&held, &task, true) {
+            if holdings::already_held(&held, &task, true) {
                 continue;
             }
             let thread =
@@ -141,7 +142,7 @@ impl Controller<'_> {
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
             let basis = crate::worker::seat_policy::attempt_basis(entry);
-            let Some((last, _)) = resume::next_attempt(&starts, &task, basis, TRIGGER)? else {
+            let Some((last, _)) = ledger::next_attempt(&db, &task, basis, TRIGGER)? else {
                 exhausted = true;
                 continue;
             };
@@ -185,7 +186,7 @@ impl Controller<'_> {
             let route = candidate["route"]
                 .as_i64()
                 .ok_or("Conversation has no generation")?;
-            let Some(name) = resume::reserve(
+            let Some(name) = ledger::reserve(
                 self.root,
                 &task,
                 basis,
@@ -200,13 +201,13 @@ impl Controller<'_> {
                 "INSERT INTO peer_starts(name,task,host,expected,generation,reserved_at,agent,state) VALUES(?1,?2,?3,?4,?5,unixepoch('now'),NULL,'reserved')",
                 params![name, task, self.host, expected, route],
             )?;
-            let row = named_row(&db, &name)?.ok_or("The reservation was not recorded")?;
+            let row = ledger::named_row(&db, &name)?.ok_or("The reservation was not recorded")?;
             return self.reserved(&row, survey);
         }
         if nomination.is_some() {
             return Ok(json!({"act":"idle","reason":"stale"}));
         }
-        let holdings = self.holdings(&db, &held, &peers)?;
+        let holdings = self.holdings(&held, &peers)?;
         if generated::seat_act(self.settings.enabled, landing, free > 0, !offers.is_empty())
             != generated::SeatAct::Start
         {

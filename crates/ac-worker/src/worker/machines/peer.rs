@@ -2,10 +2,11 @@
 //! the controller and start a CLI for it. Every act that needs workspace authority goes to the
 //! controller through COMMAND; the peer keeps only the started worker's own key.
 use super::{Result, network, overlord, rotation, rules, seat};
+use crate::worker::holdings;
 use crate::worker::slot_files;
 use crate::{
     repositories, slots,
-    worker::{base, generated, held, outcome, resume, window},
+    worker::{base, generated, held, outcome, window},
 };
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -267,10 +268,10 @@ pub(in crate::worker) fn tick(
     crate::storage::create_directory(store)?;
     let store = fs::canonicalize(store)?;
     // Overlapping ticks would both be handed the same replayed reservation; one runs at a time.
-    let _tick = resume::serialize_launches(&store)?;
+    let _tick = holdings::serialize_launches(&store)?;
     overlord::sessions(&base)?;
     let mut workers = Vec::new();
-    for (owner, _) in resume::held()? {
+    for holdings::Hold { owner, .. } in holdings::held()? {
         if held(&owner).is_ok_and(|(_, _, _, record)| record["peer"] == true) {
             workers.push(
                 follow(&store, endpoint, &base, command, &owner).unwrap_or_else(
@@ -315,7 +316,7 @@ fn start(
     let request = json!({"op":"discover","survey":&survey,"free_slots":free});
     let mut reply = ask(command, &request)?;
     if reply["act"] == "offers" {
-        let local = resume::held()?;
+        let local = holdings::held()?;
         let mapped = repositories::checkouts();
         let mut blocked = None;
         let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
@@ -325,7 +326,7 @@ fn start(
             let available = path.is_some_and(|path| path.is_dir());
             let held = row["task"]
                 .as_str()
-                .is_none_or(|id| resume::already_held(&local, id, true));
+                .is_none_or(|id| holdings::already_held(&local, id, true));
             reason = rules::peer_pick(available, held, blocked.is_some());
             if reason == rules::PeerPick::Held {
                 blocked.get_or_insert(&row["task"]);
@@ -360,8 +361,8 @@ fn start(
         return Ok(reply);
     }
     let name = reply["name"].as_str().unwrap_or_default().to_owned();
-    let holding = resume::held()?;
-    if holding.iter().any(|(owner, _)| owner == &name) {
+    let holding = holdings::held()?;
+    if holding.iter().any(|hold| hold.owner == name) {
         if held(&name).is_ok() {
             return Ok(json!({"act":"following","name":name,"task":reply["task"]}));
         }
@@ -370,7 +371,7 @@ fn start(
             "says":format!("Look: a slot is held for {name} without its start record")}));
     }
     let task = reply["task"].as_str().unwrap_or_default();
-    if resume::already_held(&holding, task, true) {
+    if holdings::already_held(&holding, task, true) {
         // The controller finished an earlier worker of TASK whose slot this peer still holds,
         // as after a lost finish reply: a second slot for one task waits for that one's release.
         return Ok(json!({"act":"look","name":name,"task":task,
@@ -385,7 +386,7 @@ fn start(
         Err(error) => {
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
-            if resume::held()?.iter().all(|(owner, _)| owner != &name) {
+            if holdings::held()?.iter().all(|hold| hold.owner != name) {
                 finish(store, command, &name, "")?;
             }
             Err(error)

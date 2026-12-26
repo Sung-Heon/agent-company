@@ -185,8 +185,8 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
         assert_eq!(f.phase(), "reported", "{fault}");
         f.db.execute_batch(undo).unwrap();
     }
-    let automatic = format!("{}7", resume::prefix(TASK));
-    let holders: [Vec<resume::HeldSince>; 3] = [
+    let automatic = format!("{}7", holdings::prefix(TASK));
+    let holders: [Vec<holdings::HeldSince>; 3] = [
         vec![(automatic, None, None)],
         vec![("cron-other".into(), Some(TASK.into()), None)],
         vec![("worker-a".into(), None, None)],
@@ -345,7 +345,7 @@ fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-    let name = format!("{}9", resume::prefix(TASK));
+    let name = format!("{}9", holdings::prefix(TASK));
     let began = |ago: i64| [(name.clone(), Some(TASK.to_owned()), Some(now - ago))];
     f.age(10801);
     let edge = began(290);
@@ -391,7 +391,7 @@ fn the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart() {
         .unwrap()
         .as_secs() as i64;
     let fresh = vec![(
-        format!("{}7", resume::prefix(TASK)),
+        format!("{}7", holdings::prefix(TASK)),
         Some(TASK.to_owned()),
         Some(now),
     )];

@@ -1,4 +1,3 @@
-//! Reads of the workspace view a starter or a follower holds.
 use super::Result;
 use serde_json::{Value, json};
 

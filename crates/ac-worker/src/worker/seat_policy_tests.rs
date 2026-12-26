@@ -3,7 +3,7 @@ use serde_json::json;
 
 #[test]
 fn a_new_rejection_changes_only_the_ready_attempt_basis() {
-    use super::super::resume::reserve;
+    use super::super::ledger::reserve;
     let mut row = json!({"latest_report":null,"assessments":[]});
     assert_eq!(attempt_basis(&row), "");
     row["assessments"] = json!([{"verdict":"reject","report":"r1"}]);

@@ -1,5 +1,6 @@
-use super::{Journal, Path, Result, Session, load, rules, seat, storage};
+use super::{Journal, Path, Result, Session, load, rules, storage};
 use crate::journal::types::Outcome;
+use crate::worker::ledger;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -75,17 +76,6 @@ fn local_runs(root: &Path) -> Result<Vec<Run>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
-fn confirmed(root: &Path) -> Option<HashSet<(String, String)>> {
-    let db = seat::read_db(root)?;
-    let mut stmt = db
-        .prepare("SELECT name,task FROM seat_starts WHERE state='confirmed'")
-        .ok()?;
-    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .ok()?
-        .collect::<rusqlite::Result<_>>()
-        .ok()
-}
-
 pub(super) fn inputs(root: &Path) -> impl Serialize {
     let registrations = storage::read_database(&root.join(DB)).ok().and_then(|db| {
         db.query_row("SELECT count(*) FROM worker_runs", [], |r| {
@@ -93,23 +83,7 @@ pub(super) fn inputs(root: &Path) -> impl Serialize {
         })
         .ok()
     });
-    let (starts, peers) = seat::read_db(root).map_or((None, None), |db| {
-        (
-            db.query_row(
-                "SELECT count(*) FROM seat_starts WHERE state='confirmed'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .ok(),
-            db.query_row(
-                "SELECT count(*), coalesce(sum(state='reserved'), 0), coalesce(sum(state='finished'), 0) FROM peer_starts",
-                [],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
-            )
-            .ok(),
-        )
-    });
-    (annotations(root), registrations, starts, peers)
+    (annotations(root), registrations)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -167,11 +141,11 @@ pub(super) fn collect(
     }
     // The controller writes this ledger under the same lock that registers the peer's
     // session, so it names the start even when a later attribution write was lost.
-    let peer = super::host::evidence(root);
+    let peer = ledger::reservations(root).ok();
     let mut pending = HashSet::new();
     for start in peer.iter().flatten() {
-        match (&start.agent, start.registered) {
-            (Some(agent), true) => record(Run {
+        match &start.agent {
+            Some(agent) if start.state != "reserved" => record(Run {
                 host: start.host.clone(),
                 agent: agent.clone(),
                 session: start.name.clone(),
@@ -184,7 +158,7 @@ pub(super) fn collect(
             }
         }
     }
-    let starts = confirmed(root);
+    let starts = ledger::confirmed(root);
     let mut out = History::new();
     let engines: HashMap<_, _> = sessions.iter().map(|s| (&s.id, &s.engine)).collect();
     for task in &journal.tasks {

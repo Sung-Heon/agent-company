@@ -1,4 +1,5 @@
-use super::super::{Result, host, retire, rules};
+use super::super::{Result, retire, rules};
+use crate::worker::ledger;
 use crate::worker::reclaim;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
@@ -91,8 +92,8 @@ pub fn served(
     // release its slot on a missed listing. They still run discovery.
     if facts["retiring"] == true && !retirement {
         let problem = "Update the peer before cleaning up this cancelled worker";
-        if let Some(host) = host::starter(root, actor) {
-            host::note(root, &host, "refusal", Some(problem), None);
+        if let Ok(Some(row)) = ledger::reservation(root, actor) {
+            ledger::note(root, &row.host, "refusal", Some(problem), None);
         }
         return Err(problem.into());
     }
