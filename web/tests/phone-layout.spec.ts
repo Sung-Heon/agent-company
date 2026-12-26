@@ -727,13 +727,14 @@ test.describe('phone notice lifetimes', () => {
       await expect(field).toBeVisible();
       await page.evaluate(() => new MutationObserver(() => { if (/reconnect|disconnected/i.test(document.body.innerText)) document.body.dataset.said = 'yes'; }).observe(document.body, { childList: true, subtree: true, characterData: true }));
       const quiet = () => expect(page.locator('body')).not.toHaveAttribute('data-said', 'yes');
-      const poll = async () => {
+      const read = async (cause: () => Promise<void>) => {
         const isRead = (request: { url(): string }) => request.url().endsWith('/api/state');
         const ended = Promise.race([page.waitForEvent('requestfinished', isRead), page.waitForEvent('requestfailed', isRead)]);
-        await page.clock.runFor(3000);
+        await cause();
         await ended;
         await page.waitForTimeout(120);
       };
+      const poll = () => read(() => page.clock.runFor(3000));
       const down = () => page.route('**/api/**', route => route.fulfill({ status: 502, body: 'Bad Gateway' }));
       await down();
       await poll();
@@ -754,7 +755,7 @@ test.describe('phone notice lifetimes', () => {
       await poll();
       await hide(true);
       await page.clock.runFor(60_000);
-      await hide(false);
+      await read(() => hide(false));
       await poll();
       await page.unroute('**/api/state');
       await poll();

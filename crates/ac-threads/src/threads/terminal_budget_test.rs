@@ -28,13 +28,13 @@ fn none_recorded(
     Ok(Some(HashMap::new()))
 }
 
-fn watched(dir: &Path, log: &Path) -> PathBuf {
+fn watched(dir: &Path, log: &Path, session: &str) -> PathBuf {
     let hook = dir.join("inputs.sqlite3");
     let db = rusqlite::Connection::open(&hook).unwrap();
-    db.execute_batch("CREATE TABLE input_event(id INTEGER PRIMARY KEY,session TEXT,turn TEXT,text TEXT,provider TEXT,checkout TEXT,source TEXT,at INTEGER);").unwrap();
+    db.execute_batch("CREATE TABLE IF NOT EXISTS input_event(id INTEGER PRIMARY KEY,session TEXT,turn TEXT,text TEXT,provider TEXT,checkout TEXT,source TEXT,at INTEGER);").unwrap();
     db.execute(
         "INSERT INTO input_event(session,turn,text,provider,source,at) VALUES (?1,'t','typed','claude',?2,1796688010)",
-        rusqlite::params![SESSION, log.to_str().unwrap()],
+        rusqlite::params![session, log.to_str().unwrap()],
     )
     .unwrap();
     hook
@@ -59,9 +59,10 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
         "{archived} {length}"
     );
 
-    let hook = watched(dir.path(), &log);
+    let hook = watched(dir.path(), &log, SESSION);
     let mut budget = Budget::with(MIB, Duration::from_secs(30));
-    let (found, reach) = load_from((&root, none_recorded), &hook, SESSION, &mut budget);
+    let (found, reach) =
+        load_from((&root, none_recorded), &hook, &[SESSION], &mut budget).remove(0);
     assert!(found.is_some());
     assert_eq!(reach.log, Log::Matches, "{reach:?}");
     assert_eq!(reach.captured_later, Some(0), "{reach:?}");
@@ -74,6 +75,29 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
 }
 
 #[test]
+fn sessions_read_together_share_one_budget() {
+    for sessions in [["one", "other"], ["other", "one"]] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("store");
+        std::fs::create_dir_all(&root).unwrap();
+        for session in ["one", "other"] {
+            let log = dir.path().join(format!("{session}.jsonl"));
+            let rows = |to: usize| (0..to).map(|n| row(n, 20_000)).collect::<String>();
+            std::fs::write(&log, rows(1).replace(SESSION, session)).unwrap();
+            crate::conversations::import("claude", &root, std::slice::from_ref(&log)).unwrap();
+            std::fs::write(&log, rows(30).replace(SESSION, session)).unwrap();
+            watched(dir.path(), &log, session);
+        }
+        let hook = dir.path().join("inputs.sqlite3");
+        let mut budget = Budget::with(MIB, Duration::from_secs(30));
+        let read = load_from((&root, none_recorded), &hook, &sessions, &mut budget);
+        let spoken = read.iter().map(|(found, _)| found.as_ref().unwrap());
+        let spoken: Vec<_> = spoken.map(|found| found.statements.len()).collect();
+        assert_eq!(spoken, [30, 1], "each log fits alone, both do not");
+    }
+}
+
+#[test]
 fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("store");
@@ -81,7 +105,7 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
     let log = dir.path().join("log.jsonl");
     let mut text: String = (0..60).map(|n| row(n, 20_000)).collect();
     std::fs::write(&log, &text).unwrap();
-    let hook = watched(dir.path(), &log);
+    let hook = watched(dir.path(), &log, SESSION);
     let needed = |text: &str| {
         if std::fs::read_to_string(&log).unwrap() != text {
             std::fs::write(&log, text).unwrap();
@@ -106,7 +130,7 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
     load_from(
         (&root, none_recorded),
         &hook,
-        SESSION,
+        &[SESSION],
         &mut Budget::default(),
     );
     let until = std::time::Instant::now() + Duration::from_secs(20);

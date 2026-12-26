@@ -32,15 +32,21 @@ pub(crate) use refresh::Budget;
 use refresh::Head;
 pub(crate) use refresh::Log;
 
-pub(crate) fn load(
-    root: Store,
-    provider_session: &str,
-    budget: &mut Budget,
-) -> (Option<Found>, Reach) {
-    load_from(root, &input_db_path(), provider_session, budget)
+pub(crate) fn load(root: Store, sessions: &[&str]) -> Vec<(Option<Found>, Reach)> {
+    load_from(root, &input_db_path(), sessions, &mut Budget::default())
 }
 
 fn load_from(
+    root: Store,
+    hook: &Path,
+    sessions: &[&str],
+    budget: &mut Budget,
+) -> Vec<(Option<Found>, Reach)> {
+    let one = |session: &&str| load_one(root, hook, session, budget);
+    sessions.iter().map(one).collect()
+}
+
+fn load_one(
     (root, recorded): Store,
     hook: &Path,
     provider_session: &str,
