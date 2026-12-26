@@ -153,7 +153,7 @@ fn project(
     );
     retro::actions::annotate(tx, &journal, &mut goals, &mains)?;
     let wip = wip::view(tx, &goals)?;
-    let landing = landing::board::standing(tx)?;
+    let landing = landing::board::standing(tx, &journal)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
     let asked = (questions.as_slice(), all_asked.as_slice());

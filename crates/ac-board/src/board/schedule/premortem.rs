@@ -78,7 +78,7 @@ pub(crate) fn sample(
     let journal = crate::board::history::journal(db, root)?;
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
-    let landing = (above.landing)(db)?;
+    let landing = (above.landing)(db, &journal)?;
     let asked = (questions.as_slice(), landing.wait);
     let (goals, facts) = super::observed::work(
         db,

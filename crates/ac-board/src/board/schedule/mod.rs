@@ -182,7 +182,7 @@ fn next_promise(db: &Connection) -> Result<Option<(String, u64)>> {
 }
 
 pub struct Above {
-    pub landing: fn(&Connection) -> Result<Landing>,
+    pub landing: fn(&Connection, &Journal) -> Result<Landing>,
     pub starts: fn(&Path, &Journal) -> HashMap<String, StartHold>,
     pub installed: fn(&Path) -> Option<String>,
 }

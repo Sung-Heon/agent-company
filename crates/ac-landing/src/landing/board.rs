@@ -1,13 +1,14 @@
 use super::{Result, block, manual, queue};
 use crate::{
     board::{Landing, Queued},
+    journal::{GateStatus, Journal, generated::Phase},
     worker::usage::Installed,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::HashMap;
 
-pub fn standing(db: &Connection) -> Result<Landing> {
+pub fn standing(db: &Connection, journal: &Journal) -> Result<Landing> {
     let mut landing = Landing {
         enabled: false,
         reports: HashMap::new(),
@@ -17,33 +18,39 @@ pub fn standing(db: &Connection) -> Result<Landing> {
         return Ok(landing);
     }
     landing.enabled = queue::enabled();
-    let mut rows = db.prepare(
-        "SELECT r.value,p.status,c.snapshot FROM tasks t
-         JOIN json_each(t.document,'$.reports') r
-             ON json_extract(r.value,'$.id')=json_extract(t.document,'$.latest_report')
-         LEFT JOIN landing_progress p ON p.task=t.id AND p.report=json_extract(r.value,'$.id')
-         LEFT JOIN landing_checks c ON c.report=p.report
-         WHERE json_extract(t.document,'$.state.phase')='reported'",
+    let mut saved = db.prepare(
+        "SELECT p.status,c.snapshot FROM landing_progress p
+         LEFT JOIN landing_checks c ON c.report=p.report WHERE p.task=?1 AND p.report=?2",
     )?;
-    let mut rows = rows.query([])?;
-    while let Some(row) = rows.next()? {
-        let report: Value = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
-        let status: Option<String> = row.get(1)?;
-        let check: Value = row
-            .get_ref(2)?
-            .as_str_or_null()?
-            .and_then(|s| serde_json::from_str(s).ok())
+    let reported = journal
+        .tasks
+        .iter()
+        .filter(|task| task.state.phase == Phase::Reported);
+    for task in reported {
+        let latest = task.latest_report.as_ref();
+        let Some(report) = task.reports.iter().find(|r| Some(&r.id) == latest) else {
+            continue;
+        };
+        let row: Option<(String, Option<String>)> = saved
+            .query_row([&task.id, &report.id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let (status, check) = row.unzip();
+        let check: Value = check
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        landing.reports.insert(
-            report["id"].as_str().ok_or("Missing report")?.to_owned(),
-            Queued {
-                eligible: queue::eligible(db, &report)?,
-                ended: !queue::pending(status.as_deref()),
-                blocked: block::parked(&check),
-                status,
-                check,
-            },
-        );
+        let gate = report.gate.as_ref().map(|gate| gate.status);
+        let queued = Queued {
+            eligible: queue::enters(
+                gate == Some(GateStatus::Pass),
+                &queue::mode(&report.evidence),
+            ),
+            ended: !queue::pending(status.as_deref()),
+            blocked: block::parked(&check),
+            status,
+            check,
+        };
+        landing.reports.insert(report.id.clone(), queued);
     }
     Ok(landing)
 }
