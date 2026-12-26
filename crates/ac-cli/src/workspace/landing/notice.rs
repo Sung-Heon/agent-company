@@ -7,7 +7,9 @@ use super::{
 use crate::{
     slots::line,
     storage,
-    workspace::{conversation, delivery::Notices, lifecycle, repositories, store, types::Thread},
+    workspace::{
+        board, conversation, delivery::Notices, lifecycle, repositories, store, types::Thread,
+    },
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -106,7 +108,7 @@ fn live<C>(db: &Connection, threads: &[Thread<C>]) -> Result<Vec<String>> {
     let mut live = Vec::new();
     live_installs(db, threads, &mut live)?;
     live_assessments(db, threads, &mut live)?;
-    crate::workspace::schedule::premortem::live(db, threads, &mut live)?;
+    crate::workspace::schedule::premortem::live(db, threads, &mut live, manual::report_wait)?;
     Ok(live)
 }
 
@@ -199,16 +201,6 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
     Ok(())
 }
 
-/// One report's turn after the queue: the queue held it (Board `queueStep`) and has installed it,
-/// so its next action changed to its judge's assessment (Board `assessing`).
-pub(in crate::workspace) fn assess_key(task: &str, report: &str) -> String {
-    let identity = json!([task, report]);
-    format!(
-        "assess-due-{}",
-        storage::digest(identity.to_string().as_bytes())
-    )
-}
-
 /// Main hears of that turn once, and only when main judges the report. The key is the same at
 /// every pass and restart, so a report installed before this notice existed is told once too.
 pub(super) fn installed(
@@ -218,7 +210,7 @@ pub(super) fn installed(
     task: &Value,
     work: &Work,
 ) -> Result<()> {
-    let id = assess_key(&work.task, &work.report);
+    let id = board::assess_key(&work.task, &work.report);
     let named = task["revisions"].as_array().and_then(|r| r.last());
     let named = named.and_then(|r| r["consumer"].as_str());
     let mut reports = task["reports"].as_array().into_iter().flatten();
@@ -249,7 +241,6 @@ fn live_assessments<C>(
     threads: &[Thread<C>],
     live: &mut Vec<String>,
 ) -> Result<()> {
-    use crate::workspace::board;
     if !serial::enabled() || !db.table_exists(None, "landing_progress")? {
         return Ok(());
     }
@@ -268,7 +259,7 @@ fn live_assessments<C>(
     while let Some(row) = rows.next()? {
         let (id, task, report): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
         // One unreadable row never stops delivery to anyone else.
-        if id != assess_key(&task, &report) {
+        if id != board::assess_key(&task, &report) {
             continue;
         }
         let Ok(document) =
@@ -284,7 +275,11 @@ fn live_assessments<C>(
         let (main, asked, asks) = read.as_ref().unwrap();
         // The goal's repository names where a worker starts; it plays no part in the assessment.
         let mut row = board::work_row(&document, &None, threads, asks, None, &mains);
-        if row.hold_report(db, asked, &report).is_ok() && row.assessing(main.as_deref()) {
+        if row
+            .hold_report(db, asked, &report, manual::report_wait)
+            .is_ok()
+            && row.assessing(main.as_deref())
+        {
             live.push(id);
         }
     }

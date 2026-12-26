@@ -6,7 +6,7 @@ use crate::{
     storage,
     workspace::{
         client, credentials,
-        worker::{named, reclaim, resume, seat_settings, source, trust_alert},
+        worker::{LandingLoad, named, reclaim, resume, seat_settings, source, trust_alert},
     },
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -163,6 +163,7 @@ struct Controller<'a> {
     main: String,
     view: Value,
     settings: seat_settings::Settings,
+    landing: LandingLoad,
 }
 
 impl Controller<'_> {
@@ -386,8 +387,9 @@ pub(in crate::workspace::worker) fn serve(
     root: &Path,
     endpoint: &str,
     host: &str,
+    landing: LandingLoad,
 ) -> Result<Value> {
-    let reply = answer(root, endpoint, host);
+    let reply = answer(root, endpoint, host, landing);
     // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
     if super::readings(root).1.contains_key(host) {
         let problem = reply.as_ref().err().map(|e| e.to_string());
@@ -402,7 +404,7 @@ pub(in crate::workspace::worker) fn serve(
     reply
 }
 
-fn answer(root: &Path, endpoint: &str, host: &str) -> Result<Value> {
+fn answer(root: &Path, endpoint: &str, host: &str, landing: LandingLoad) -> Result<Value> {
     // Never wait for a peer to send its request while holding the controller's seat lock.
     let request: Request = input()?;
     client::patrol();
@@ -426,6 +428,7 @@ fn answer(root: &Path, endpoint: &str, host: &str) -> Result<Value> {
         settings: seat_settings::settings(&db)?,
         key,
         main,
+        landing,
     };
     match request {
         Request::Discover { survey, free_slots } => {

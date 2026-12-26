@@ -34,6 +34,38 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
     )
 }
 
+pub(super) fn opening(
+    db: &Connection,
+    viewer: Option<&str>,
+    thread: &str,
+) -> Result<Option<String>> {
+    let mut statement = db.prepare_cached(
+        "SELECT id,actor,coalesce(json_extract(source,'$.kind'),'') FROM workspace_comments
+         WHERE thread=?1 ORDER BY sequence",
+    )?;
+    let mut rows = statement.query([thread])?;
+    let mut held: Option<String> = None;
+    let mut first: Option<String> = None;
+    while let Some(row) = rows.next()? {
+        let (id, actor, kind): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        if kind == "landing_review" {
+            continue;
+        }
+        let droppable = super::task_view::is_dropped(viewer, true, &actor, &id);
+        match droppable {
+            true => held = held.or(Some(id)),
+            false => first = first.or(Some(id)),
+        }
+        if held.is_none() {
+            return Ok(first);
+        }
+        if actor != "controller" && !crate::workspace::delivery::generated::notice_kind(&kind) {
+            return Ok(if actor == "commander" { first } else { held });
+        }
+    }
+    Ok(held)
+}
+
 pub(super) fn openings(
     tx: &Connection,
     threads: &[Thread],
@@ -41,7 +73,7 @@ pub(super) fn openings(
 ) -> Result<Vec<Comment>> {
     let mut ids = Vec::new();
     for thread in threads {
-        ids.extend(super::reach::opening(tx, viewer, &thread.id)?);
+        ids.extend(opening(tx, viewer, &thread.id)?);
     }
     comments_by_id(tx, &ids)
 }

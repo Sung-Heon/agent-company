@@ -11,6 +11,10 @@ fn pair() -> Pair<'static> {
     }
 }
 
+fn unseeded(_: &Path) -> Result<()> {
+    unreachable!("the comparison stops before its store")
+}
+
 #[test]
 fn two_callers_share_one_remaining_place() {
     let root = tempfile::tempdir().unwrap();
@@ -76,7 +80,7 @@ fn a_setup_error_keeps_host_paths_in_the_local_log() {
     let work = repo.join(".git/ac-screen-work");
     fs::create_dir_all(&work).unwrap();
     fs::set_permissions(&work, fs::Permissions::from_mode(0o500)).unwrap();
-    let Err(CaptureFailure::Unavailable(reason)) = compare(repo, &pair(), true) else {
+    let Err(CaptureFailure::Unavailable(reason)) = compare(repo, &pair(), true, unseeded) else {
         panic!("an unwritable work directory leaves capture unavailable");
     };
     fs::set_permissions(&work, fs::Permissions::from_mode(0o700)).unwrap();
@@ -93,7 +97,7 @@ fn a_full_set_of_comparisons_writes_no_lasting_record() {
         fs::create_dir_all(captures.join(name)).unwrap();
     }
     assert!(matches!(
-        compare(root.path(), &pair(), true),
+        compare(root.path(), &pair(), true, unseeded),
         Err(CaptureFailure::Busy(_))
     ));
 }
@@ -102,7 +106,7 @@ fn a_full_set_of_comparisons_writes_no_lasting_record() {
 fn an_existing_comparison_is_refused_rather_than_reported_as_captured() {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join(".git/ac-screens").join(MERGE)).unwrap();
-    let Err(CaptureFailure::Busy(reason)) = compare(root.path(), &pair(), false) else {
+    let Err(CaptureFailure::Busy(reason)) = compare(root.path(), &pair(), false, unseeded) else {
         panic!("existing evidence must be inspected, not reported as a new capture");
     };
     assert!(reason.contains(MERGE) && !reason.contains(root.path().to_str().unwrap()));

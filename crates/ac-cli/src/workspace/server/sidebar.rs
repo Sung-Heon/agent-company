@@ -79,6 +79,7 @@ pub(super) async fn usage(
             &app.root,
             interval.hours,
             app.overlord.as_ref().map(|(base, _)| base.as_str()),
+            super::super::landing::board::installs,
         )
         .map_err(|_| "Usage unavailable".into())
     })

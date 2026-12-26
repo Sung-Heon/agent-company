@@ -3,9 +3,9 @@
 use super::{Result, generated};
 use crate::journal::{generated::Phase, outcomes};
 use crate::workspace::{
-    board, conversation, duty, landing, retro, task_time, threads,
+    board::{ReportWait, assess_key, episode::Episode},
+    conversation, duty, retro, task_time, threads,
     types::{QuestionView, Thread},
-    worker::outcome::Episode,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -55,7 +55,7 @@ fn pickup_age_counts_only_complete_seconds() {
 pub(super) fn pause<C>(
     db: &Connection,
     threads: &[Thread<C>],
-    questions: &[QuestionView],
+    (questions, wait): (&[QuestionView], ReportWait),
     task: &str,
     report: &str,
     pickup: bool,
@@ -65,19 +65,26 @@ pub(super) fn pause<C>(
         let (reason, by) = threads::hold_detail(db, task)?.unwrap_or_default();
         return Ok(Some(json!({"hold":reason,"by":by})));
     }
-    board::recorded_wait(db, questions, task, report)
+    wait(db, questions, task, report)
 }
 
-pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, String)> {
+pub(super) fn sample(
+    db: &Connection,
+    root: &Path,
+    now: u64,
+    above: &super::Above,
+) -> Result<(String, String)> {
     let journal = crate::workspace::store::read_journal(db, root)?;
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
+    let landing = (above.landing)(db)?;
+    let asked = (questions.as_slice(), landing.wait);
     let (goals, facts) = super::observed::work(
         db,
         &journal,
         (&threads, &questions),
-        crate::workspace::worker::holdings::starts(root, &journal),
-        crate::workspace::perf::installed_rev(root).as_deref(),
+        (above.starts)(root, &journal),
+        (&landing, (above.installed)(root).as_deref()),
     )?;
     let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
@@ -120,7 +127,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 pause(
                     db,
                     &threads,
-                    &questions,
+                    asked,
                     &task.id,
                     task.latest_report.as_deref().ok_or("Missing report")?,
                     false,
@@ -199,7 +206,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             };
             let told = author.as_deref() == Some("controller") || idle.is_some();
             let paused = if report.is_empty() {
-                pause(db, &threads, &questions, &task.id, report, ready)?
+                pause(db, &threads, asked, &task.id, report, ready)?
             } else {
                 report_pause
             };
@@ -320,6 +327,7 @@ pub(in crate::workspace) fn live<C>(
     db: &Connection,
     threads: &[Thread<C>],
     live: &mut Vec<String>,
+    wait: ReportWait,
 ) -> Result<()> {
     let mut pending = db.prepare(
         "SELECT c.id,c.thread FROM workspace_comments c
@@ -365,7 +373,9 @@ pub(in crate::workspace) fn live<C>(
             let Some(view) = current.as_ref() else {
                 continue;
             };
-            if let Some(waits) = resumable::live(db, threads, &mut questions, (view, event))? {
+            if let Some(waits) =
+                resumable::live(db, threads, (&mut questions, wait), (view, event))?
+            {
                 live.extend(waits.then(|| key.to_owned()));
                 continue;
             }
@@ -411,7 +421,7 @@ pub(in crate::workspace) fn live<C>(
             continue;
         }
         // An installed report's own notice, still deliverable or read by main, names the same action.
-        let assess = landing::notice::assess_key(task, report);
+        let assess = assess_key(task, report);
         if !report.is_empty()
             && (live.contains(&assess)
                 || db
@@ -429,7 +439,7 @@ pub(in crate::workspace) fn live<C>(
         if pause(
             db,
             threads,
-            questions.as_deref().unwrap_or_default(),
+            (questions.as_deref().unwrap_or_default(), wait),
             task,
             report,
             ready,

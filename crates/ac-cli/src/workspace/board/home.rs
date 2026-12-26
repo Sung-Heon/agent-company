@@ -124,12 +124,8 @@ impl Home {
         }
     }
 
-    pub(crate) fn company(
-        &mut self,
-        machines: &[crate::workspace::worker::machines::Machine],
-        mut requests: Vec<String>,
-    ) {
-        self.machines = machines.iter().map(|m| m.activity()).collect();
+    pub(crate) fn company(&mut self, machines: Vec<String>, mut requests: Vec<String>) {
+        self.machines = machines;
         self.requests_more = requests.len().saturating_sub(12);
         requests.truncate(12);
         self.requests = requests;

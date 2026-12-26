@@ -4,10 +4,13 @@ use super::{Connection, Path, Result, Value, json, rules, storage};
 use crate::{journal::oid, workspace::task_time::timestamp};
 use std::collections::HashMap;
 
-pub(super) fn read(root: &Path, since: u64, now: u64) -> Result<Vec<Value>> {
+pub(in crate::workspace) type Installed = HashMap<(String, String), (String, bool)>;
+pub(in crate::workspace) type Installs = fn(&Connection) -> Result<Installed>;
+
+pub(super) fn read(root: &Path, installs: Installs, since: u64, now: u64) -> Result<Vec<Value>> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let mains = crate::workspace::lifecycle::Mains::read(&db)?;
-    outcomes(&db, &mains, since, now)
+    outcomes(&db, &mains, &installs(&db)?, since, now)
 }
 
 fn consumer_evidence(assessment: &Value) -> (bool, Option<String>) {
@@ -33,33 +36,10 @@ fn consumer_evidence(assessment: &Value) -> (bool, Option<String>) {
 fn outcomes(
     db: &Connection,
     mains: &crate::workspace::lifecycle::Mains,
+    installs: &Installed,
     since: u64,
     now: u64,
 ) -> Result<Vec<Value>> {
-    let has_queue: bool = db.query_row(
-        "SELECT count(*)=2 FROM pragma_table_info('landing_progress')
-        WHERE name IN ('review_commit','review_receipt')",
-        [],
-        |r| r.get(0),
-    )?;
-    let mut installs = std::collections::HashMap::new();
-    if has_queue {
-        let mut stmt=db.prepare("SELECT task,report,review_commit,review_receipt FROM landing_progress WHERE status='done'")?;
-        let mut rows = stmt.query([])?;
-        while let Some(r) = rows.next()? {
-            let key = (r.get::<_, String>(0)?, r.get::<_, String>(1)?);
-            let head = r.get::<_, Option<String>>(2)?.unwrap_or_default();
-            let receipt = r.get::<_, Option<String>>(3)?.unwrap_or_default();
-            let reviewed = serde_json::from_str::<Value>(&receipt)
-                .ok()
-                .is_some_and(|v| {
-                    ["reference", "observation"]
-                        .iter()
-                        .all(|k| v[k].as_str().is_some_and(|s| !s.trim().is_empty()))
-                });
-            installs.insert(key, (head, reviewed));
-        }
-    }
     let mut stmt = db.prepare(
         "SELECT id,document->>'$.assessments[#-1].recorded_at' FROM tasks WHERE document->>'$.state.phase'='accepted'",
     )?;
@@ -196,8 +176,7 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
     let db = Connection::open_in_memory()?;
     db.execute_batch(
         "CREATE TABLE tasks(id,document);
-        CREATE TABLE workspace_report_gates(report,status);
-        CREATE TABLE landing_progress(task,report,status,review_commit,review_receipt);",
+        CREATE TABLE workspace_report_gates(report,status);",
     )?;
     let change = "ac:product:first";
     let (duplicate, first) = (Some("duplicate_change"), Some("change"));
@@ -275,6 +254,7 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
         ("later", "14", 14, 114, "review", None, None),
         ("cancelled", "12", 15, 115, "review", None, None),
     ];
+    let mut installs = Installed::new();
     for (task, second, commit, head, reference, ..) in rows {
         let report = format!("r-{task}");
         let document = json!({
@@ -289,24 +269,14 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
                  "recorded_at":format!("1970-01-01T00:00:{second}Z"),"evidence":[{"reference":reference,"observation":"confirmed"}]}
             ]
         });
-        let landed = if task == "missing" {
-            "replaced"
-        } else {
-            &report
-        };
-        let receipt = if task == "unreviewed" {
-            "{}"
-        } else {
-            r#"{"reference":"review","observation":"ok"}"#
-        };
+        if task != "missing" {
+            let landed = (format!("{head:040x}"), task != "unreviewed");
+            installs.insert((task.to_owned(), report.clone()), landed);
+        }
         let gate = if task == "ungated" { "fail" } else { "pass" };
         db.execute(
             "INSERT INTO tasks VALUES(?,?)",
             [task, &document.to_string()],
-        )?;
-        db.execute(
-            "INSERT INTO landing_progress VALUES(?,?,'done',?,?)",
-            [task, landed, &format!("{head:040x}"), receipt],
         )?;
         db.execute(
             "INSERT INTO workspace_report_gates VALUES(?,?)",
@@ -314,8 +284,11 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
         )?;
     }
     let mut mains = crate::workspace::lifecycle::Mains::default();
-    let mut all = outcomes(&db, &mains, 0, 13_000)?;
-    assert_eq!(outcomes(&db, &mains, 2_500, 13_000)?, all[..all.len() - 2]);
+    let mut all = outcomes(&db, &mains, &installs, 0, 13_000)?;
+    assert_eq!(
+        outcomes(&db, &mains, &installs, 2_500, 13_000)?,
+        all[..all.len() - 2]
+    );
     all.reverse();
     assert_eq!(all.len(), rows.len() - 2);
     for (outcome, (task, .., reason, original)) in all.iter().zip(rows) {
@@ -334,6 +307,9 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
     }
     let held = ["buyer".to_owned(), "successor".to_owned()];
     mains.held.extend(held);
-    assert_eq!(outcomes(&db, &mains, 12_000, 13_000)?[0]["counted"], true);
+    assert_eq!(
+        outcomes(&db, &mains, &installs, 12_000, 13_000)?[0]["counted"],
+        true
+    );
     Ok(())
 }

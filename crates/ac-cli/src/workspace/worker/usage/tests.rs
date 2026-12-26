@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::landing::board::installs;
 use std::{collections::BTreeMap, fs, io::Write};
 
 /// A journal written by real requests, so receipts and grant records carry their own times.
@@ -203,15 +204,15 @@ fn observed_overlord_response_reaches_the_report_without_identifiers() -> Result
             .unwrap();
         }
     });
-    report(root.path(), 24, Some(&url))?;
+    report(root.path(), 24, Some(&url), installs)?;
     let writer = database(root.path())?;
     writer.execute_batch("BEGIN IMMEDIATE")?;
-    let saved = report(root.path(), 1, Some(&url))?;
+    let saved = report(root.path(), 1, Some(&url), installs)?;
     assert_eq!(saved["refreshBlocked"], true);
     assert_eq!(saved["weekly"][0]["used"], 48.0);
     assert!(saved["weekly"][0]["delta"].is_null());
     writer.execute_batch("ROLLBACK")?;
-    let result = report(root.path(), 1, Some(&url))?;
+    let result = report(root.path(), 1, Some(&url), installs)?;
     handle.join().unwrap();
     assert_eq!(result["refreshBlocked"], false);
     assert_eq!(result["weekly"][0]["delta"], 2.0);

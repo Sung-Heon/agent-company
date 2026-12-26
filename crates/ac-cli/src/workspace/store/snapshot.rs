@@ -1,8 +1,8 @@
 use super::{View, comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
-    Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
-    perf::Phase, promises, push, readings, repositories, retro, schedule, store::history, terminal,
-    threads, types::*, wiki, wip, worker,
+    Result, authority, board, brief, conversation, delivery, drafts, duty, landing, lifecycle,
+    links, perf::Phase, promises, push, readings, repositories, retro, schedule, store::history,
+    terminal, threads, types::*, wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
@@ -155,10 +155,12 @@ fn project(
     );
     retro::actions::annotate(tx, &journal, &mut goals, &mains)?;
     let wip = wip::view(tx, &goals)?;
+    let landing = landing::board::standing(tx)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
     let asked = (questions.as_slice(), all_asked.as_slice());
-    board::pulse(rev, asked, &mut goals, &every, &journal, tx, &reviewers)?;
+    let queue = (&landing, rev);
+    board::pulse(queue, asked, &mut goals, &every, &journal, tx, &reviewers)?;
     let decisions = board::decisions(&journal, &every, all_asked);
     let mut conditions = observed.conditions;
     let own_report_sequence = viewer
@@ -205,7 +207,7 @@ fn project(
             &mut plan.goals,
             (&every, &asked_all),
             starts,
-            rev,
+            queue,
         )?;
     }
     if session.is_none() && task.is_none() {
@@ -314,7 +316,7 @@ fn project(
     }
     let delivery = own.as_ref().unwrap_or(&whole);
     let works = goals.iter_mut().flat_map(|g| &mut g.work);
-    board::stops(tx, works, &every, &journal, all_asked, delivery)?;
+    board::stops(tx, works, &every, &journal, all_asked, (delivery, &landing))?;
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);
@@ -390,7 +392,7 @@ fn project(
         let cards = super::linked::cards(open.map(|t| &t.thread), &interpretations, &journal);
         board::preview::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
     }
-    let seat = worker::machines::seat(root, tx, &journal, &sessions);
+    let seat = worker::machines::seat(root, tx, &journal, &sessions, landing::serial::enabled());
     let links = match kind {
         SnapshotKind::Look | SnapshotKind::First => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
@@ -410,7 +412,8 @@ fn project(
         home.checks(plan.goals);
     }
     if session.is_none() && task.is_none() {
-        home.company(&seat.machines, plan.requests);
+        let machines = seat.machines.iter().map(|m| m.activity()).collect();
+        home.company(machines, plan.requests);
     }
     let waiting = board::waiting(
         &goals,
@@ -439,10 +442,7 @@ fn project(
         grants.retain(|grant| named.contains(grant.grant.session.as_str()));
         sessions.retain(|row| named.contains(row.id.as_str()));
     }
-    let counts = observed
-        .devices
-        .as_ref()
-        .map(|state| (state.registered, state.enabled));
+    let devices = observed.devices.as_ref();
     Ok(View {
         screen_progress,
         recent,
@@ -486,8 +486,8 @@ fn project(
         retro: retro::view(tx)?,
         seat,
         main_brief,
-        push_devices: counts.map(|(total, _)| total),
-        push_decisions: counts.map(|(_, enabled)| enabled),
+        push_devices: devices.map(|state| state.registered),
+        push_decisions: devices.map(|state| state.enabled),
         push_delivery: push::delivery_status(tx, None).ok(),
         perf,
         installed,

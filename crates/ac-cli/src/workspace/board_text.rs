@@ -244,7 +244,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             },
         );
     }
-    lines.extend(super::worker::next::board_line_of(view));
+    lines.extend(next_lines(view));
     let delivery = &view["push_delivery"];
     lines.push(format!(
         "push devices {} decision-enabled {} retrying {} uncertain {} rejected (all time) {} {}",
@@ -409,5 +409,31 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         "omitted: bodies, boards, threads, comments, delivery, promise bodies, main brief, retro, schedules, wiki, links, charts {}",
         drill(OMITTED_JQ)
     ));
+    lines
+}
+
+fn next_lines(view: &Value) -> Vec<String> {
+    let text = |value: &Value, name: &str| value[name].as_str().unwrap_or("-").to_owned();
+    let mut lines = Vec::new();
+    let next = &view["next"];
+    if next.is_object() {
+        lines.push(format!(
+            "next {} {} {} {} {}",
+            text(next, "action"),
+            text(next, "task"),
+            text(next, "mission"),
+            text(next, "actor"),
+            text(next, "reason")
+        ));
+    }
+    let open = &view["uncovered"];
+    if open.is_object() {
+        lines.push(format!(
+            "uncovered {} revision {} (opened as work by main or a free cron member holding create on it): {}",
+            text(open, "mission"),
+            open["revision"],
+            text(open, "condition")
+        ));
+    }
     lines
 }

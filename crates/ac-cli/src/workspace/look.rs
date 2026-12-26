@@ -121,7 +121,7 @@ fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
     }
 }
 
-use super::landing::{key_text, stop_child};
+use ac_agents::runner::{self, key_text, stop_child};
 
 pub fn node_command() -> Command {
     Command::new("node")
@@ -249,7 +249,7 @@ pub(super) fn serve_and_capture_evidence(
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
     let landing = fixture.is_some();
-    let server_error = super::landing::BoundedTail::default();
+    let server_error = runner::BoundedTail::default();
     command.stderr(Stdio::piped());
     if let Some(fixture) = &fixture {
         command.env("AC_REPOSITORIES", fixture.repositories);
@@ -292,14 +292,14 @@ pub(super) fn serve_and_capture_evidence(
             .env("AC_LOOK_OBSERVATION", &observation)
             .env("AC_LOOK_COMPLETE", &complete)
             .env("AC_LOOK_BROWSER_OWNER", &browser_owner);
-        if let Err(error) = super::landing::bounded_diagnostic_for(
+        if let Err(error) = runner::bounded_diagnostic_for(
             "Screen browser",
             driver,
             &[],
             Duration::from_secs(300),
             Some(&token),
         ) {
-            super::landing::stop_owned_group(&browser_owner);
+            runner::stop_owned_group(&browser_owner);
             let mut message = error.to_string();
             if observation.is_file() {
                 validating = true;

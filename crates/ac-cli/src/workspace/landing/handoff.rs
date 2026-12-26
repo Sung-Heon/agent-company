@@ -1,4 +1,4 @@
-use super::{Result, Work, generated, repair, supervisor::queue_scope};
+use super::{Application, Result, Work, generated, repair, supervisor::queue_scope};
 use crate::{
     journal::{self, Evidence, Expected, Verdict},
     storage,
@@ -257,7 +257,7 @@ fn start_text(reach: &Reach, commit: &str, branch: &str, reporter: &str) -> Stri
     }
 }
 
-fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due, reach: &Reach) -> Result<()> {
+fn hand_off(db: &Connection, app: Application, main: &str, due: &Due, reach: &Reach) -> Result<()> {
     let work = &due.work;
     let mut routes = Vec::new();
     {
@@ -286,7 +286,7 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due, reach: &Reach) 
         };
         repair::submit(
             db,
-            root,
+            app,
             &request(
                 format!("landing-handoff-route-{}", &digest[..32]),
                 main,
@@ -330,7 +330,7 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due, reach: &Reach) 
     let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
     repair::submit(
         db,
-        root,
+        app,
         &request(format!("landing-handoff-{}", &digest[..32]), main, command),
     )
 }
@@ -391,7 +391,7 @@ pub(super) fn observe(
 }
 
 pub(super) fn pass(
-    root: &Path,
+    app: Application,
     main: &str,
     holders: &dyn Fn() -> Result<Vec<resume::HeldSince>>,
 ) -> Vec<String> {
@@ -406,7 +406,7 @@ pub(super) fn pass(
         }
     };
     let outcome = (|| -> Result<Vec<String>> {
-        let mut db = storage::database(&root.join("journal.sqlite3"))?;
+        let mut db = storage::database(&app.root.join("journal.sqlite3"))?;
         if lifecycle::main_session(&db)?.as_deref() != Some(main) {
             return Ok(Vec::new());
         }
@@ -419,7 +419,7 @@ pub(super) fn pass(
             early.as_deref(),
             &crate::workspace::repositories::checkout,
         )?;
-        settle_under_launch_lock(root, &mut db, main, Some(&scope), &reaches, &read)
+        settle_under_launch_lock(app, &mut db, main, Some(&scope), &reaches, &read)
     })();
     match outcome {
         Ok(held) => reasons.extend(held),
@@ -429,28 +429,28 @@ pub(super) fn pass(
 }
 
 fn settle_under_launch_lock(
-    root: &Path,
+    app: Application,
     db: &mut Connection,
     main: &str,
     scope: Option<&str>,
     reaches: &Reaches,
     read: &dyn Fn(&mut Vec<String>) -> Option<Vec<resume::HeldSince>>,
 ) -> Result<Vec<String>> {
-    let _launch = super::LandingLock(resume::serialize_launches(root)?);
+    let _launch = super::LandingLock(resume::serialize_launches(app.root)?);
     let mut held = Vec::new();
     let holders = read(&mut held);
     let tx = journal::store::begin(db)?;
     if lifecycle::main_session(&tx)?.as_deref() != Some(main) {
         return Ok(Vec::new());
     }
-    held.extend(run(&tx, root, main, scope, holders.as_deref(), reaches)?);
+    held.extend(run(&tx, app, main, scope, holders.as_deref(), reaches)?);
     tx.commit()?;
     Ok(held)
 }
 
 pub(super) fn run(
     db: &Connection,
-    root: &Path,
+    app: Application,
     main: &str,
     scope: Option<&str>,
     holders: Option<&Holders>,
@@ -466,7 +466,7 @@ pub(super) fn run(
             continue;
         };
         db.execute_batch("SAVEPOINT landing_handoff")?;
-        match hand_off(db, root, main, &item, reach) {
+        match hand_off(db, app, main, &item, reach) {
             Ok(()) => db.execute_batch("RELEASE landing_handoff")?,
             Err(error) => {
                 db.execute_batch("ROLLBACK TO landing_handoff; RELEASE landing_handoff")?;

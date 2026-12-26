@@ -38,6 +38,7 @@ mod watch;
 mod wip;
 mod work_index;
 pub mod worker;
+mod worker_command;
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare(
@@ -60,7 +61,6 @@ use ac_threads::threads::{
     uncertain, verdict_delivery, wiki, work_sources,
 };
 pub use delivery::{ask as ask_hook, recorded as recorded_deliveries};
-pub use landing::commands::{check as check_worker, run as run_worker};
 use std::{
     fs,
     io::Write,
@@ -69,6 +69,7 @@ use std::{
 };
 pub use store::show;
 pub use types::{Command, Request};
+pub use worker_command::{check as check_worker, run as run_worker};
 
 const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exit-on-stdin-close]
        ac workspace rules

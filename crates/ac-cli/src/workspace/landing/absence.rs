@@ -62,7 +62,7 @@ pub(super) fn collect(
             "repos/{}/pulls/{number}/{channel}?per_page=1",
             gh.repository
         );
-        let rows = gh.projected(&endpoint, "map({id})", super::bounded::OUTPUT_LIMIT)?;
+        let rows = gh.projected(&endpoint, "map({id})", super::runner::OUTPUT_LIMIT)?;
         empty = rows
             .as_array()
             .ok_or("Incomplete pull discussion")?

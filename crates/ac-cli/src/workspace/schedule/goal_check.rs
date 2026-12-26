@@ -277,7 +277,7 @@ pub(super) fn read_goal(
 fn matches(
     db: &Connection,
     threads: &[Thread],
-    questions: &[QuestionView],
+    asked: (&[QuestionView], board::ReportWait),
     task: &crate::journal::types::Task,
     old: &Value,
     (work, facts): (&board::GoalWork, &observed::Facts),
@@ -297,7 +297,7 @@ fn matches(
         ""
     };
     let current =
-        premortem::pause(db, threads, questions, &task.id, report, ready)?.unwrap_or(Value::Null);
+        premortem::pause(db, threads, asked, &task.id, report, ready)?.unwrap_or(Value::Null);
     Ok(*sample == current)
 }
 
@@ -307,7 +307,7 @@ pub(in crate::workspace) fn read(
     goals: &mut [board::HomeGoal],
     (threads, questions): (&[Thread], &[QuestionView]),
     starts: HashMap<String, board::StartHold>,
-    installed: Option<&str>,
+    (standing, installed): (&board::Landing, Option<&str>),
 ) -> Result<()> {
     let attempt = premortem::latest_attempt(db)?;
     let uncertain = dangling(db, premortem::DEVICE)? || matches!(attempt, Latest::Failed);
@@ -339,7 +339,13 @@ pub(in crate::workspace) fn read(
         }
         return Ok(());
     };
-    let (work, facts) = observed::work(db, journal, (threads, questions), starts, installed)?;
+    let (work, facts) = observed::work(
+        db,
+        journal,
+        (threads, questions),
+        starts,
+        (standing, installed),
+    )?;
     let active: HashMap<&str, &crate::journal::types::Task> = journal
         .tasks
         .iter()
@@ -394,7 +400,7 @@ pub(in crate::workspace) fn read(
                 if matches(
                     db,
                     threads,
-                    questions,
+                    (questions, standing.wait),
                     task,
                     old,
                     (work, &facts),

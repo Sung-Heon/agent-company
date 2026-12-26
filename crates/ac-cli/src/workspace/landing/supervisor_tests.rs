@@ -38,7 +38,16 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     let first = "1".repeat(40);
     let second = "2".repeat(40);
     let retry = |report: &str, commit: &str, item: &Value| {
-        request_gate_retry(&db, root, "main", "ws-open-task", report, commit, item).unwrap()
+        request_gate_retry(
+            &db,
+            store::landing(root),
+            "main",
+            "ws-open-task",
+            report,
+            commit,
+            item,
+        )
+        .unwrap()
     };
     assert!(!retry("unrun", &first, &item));
     assert!(!retry("missing", &first, &item));

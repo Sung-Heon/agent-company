@@ -7,6 +7,25 @@ const MERGED: &str = "3333333333333333333333333333333333333333";
 const TREE: &str = "5555555555555555555555555555555555555555";
 const TRIAL: &str = "4444444444444444444444444444444444444444";
 
+fn attempt(
+    gh: &GitHub,
+    pending: &Path,
+    task: &str,
+    number: u64,
+    requested: bool,
+    state: impl FnMut() -> Result<Value>,
+) -> Result<Value> {
+    submit(
+        gh,
+        pending,
+        task,
+        number,
+        requested,
+        Source::Manual(None),
+        state,
+    )
+}
+
 fn ready_review(text: &str) -> String {
     format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {BASE}\n\n{text}")
 }
@@ -180,6 +199,7 @@ fn candidate(work: &crate::workspace::landing::Work, final_check: bool) -> Integ
     Integration {
         final_check,
         resumed: false,
+        seed: |_| unreachable!("no comparison is made"),
         work,
         head: HEAD,
         base: BASE,

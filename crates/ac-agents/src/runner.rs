@@ -1,5 +1,5 @@
 //! Bounded child execution with process-group kill on timeout.
-use super::Result;
+use crate::Result;
 use std::{
     io::{Read, Write},
     os::unix::process::CommandExt,
@@ -11,13 +11,10 @@ use std::{
 const DIAGNOSTIC_TAIL: usize = 4096;
 
 #[derive(Clone, Default)]
-pub(crate) struct BoundedTail(Arc<Mutex<Vec<u8>>>);
+pub struct BoundedTail(Arc<Mutex<Vec<u8>>>);
 
 impl BoundedTail {
-    pub(in crate::workspace) fn drain<R: Read + Send + 'static>(
-        &self,
-        mut reader: R,
-    ) -> std::thread::JoinHandle<()> {
+    pub fn drain<R: Read + Send + 'static>(&self, mut reader: R) -> std::thread::JoinHandle<()> {
         let tail = self.clone();
         std::thread::spawn(move || {
             let mut bytes = [0; 4096];
@@ -30,7 +27,7 @@ impl BoundedTail {
         })
     }
 
-    pub(in crate::workspace) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let bytes = self.0.lock().unwrap_or_else(|error| error.into_inner());
         sanitize(&bytes)
     }
@@ -91,24 +88,24 @@ fn sanitize(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-pub(crate) fn bounded(command: Command, input: &[u8]) -> Result<Vec<u8>> {
+pub fn bounded(command: Command, input: &[u8]) -> Result<Vec<u8>> {
     bounded_for(command, input, std::time::Duration::from_secs(2))
 }
-pub(crate) fn bounded_for(
+pub fn bounded_for(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
     bounded_mode(command, input, duration, true, OUTPUT_LIMIT, None, None)
 }
-pub(crate) fn bounded_nested(
+pub fn bounded_nested(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
     bounded_nested_limit(command, input, duration, OUTPUT_LIMIT)
 }
-pub(crate) fn bounded_nested_limit(
+pub fn bounded_nested_limit(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
@@ -116,9 +113,9 @@ pub(crate) fn bounded_nested_limit(
 ) -> Result<Vec<u8>> {
     bounded_mode(command, input, duration, false, limit, None, None)
 }
-pub(crate) const OUTPUT_LIMIT: usize = 65536;
+pub const OUTPUT_LIMIT: usize = 65536;
 
-pub(crate) fn bounded_diagnostic_for(
+pub fn bounded_diagnostic_for(
     step: &'static str,
     command: Command,
     input: &[u8],
@@ -166,7 +163,7 @@ fn keep_on_host(
     format!("{kept}; {error}").into()
 }
 
-pub(in crate::workspace) fn key_text(ac: &Path, copy: &Path) -> Result<String> {
+pub fn key_text(ac: &Path, copy: &Path) -> Result<String> {
     key_text_for(ac, copy, std::time::Duration::from_secs(30))
 }
 
@@ -198,7 +195,7 @@ fn key_output(command: Command, duration: std::time::Duration) -> Result<String>
     })
 }
 
-pub(in crate::workspace) fn stop_child(child: &mut Child) {
+pub fn stop_child(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
         return;
     }
@@ -213,7 +210,7 @@ pub(in crate::workspace) fn stop_child(child: &mut Child) {
     terminate_child(child);
 }
 
-pub(in crate::workspace) fn stop_owned_group(file: &Path) {
+pub fn stop_owned_group(file: &Path) {
     let Some(pid) = std::fs::read_to_string(file)
         .ok()
         .and_then(|text| text.trim().parse::<i32>().ok())
@@ -225,7 +222,7 @@ pub(in crate::workspace) fn stop_owned_group(file: &Path) {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(in crate::workspace) fn stop_child_now(child: &mut Child) {
+pub fn stop_child_now(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
         return;
     }
@@ -267,21 +264,6 @@ mod tests {
     }
 
     #[test]
-    fn key_failure_keeps_stderr_without_echoing_stdout() {
-        let command = Command::new(crate::process_support::fixture_binary());
-        let mut command = command;
-        command.arg("key-fail");
-        let error = super::key_output(command, Duration::from_secs(2))
-            .unwrap_err()
-            .to_string();
-        assert!(!error.contains("key store unreadable"), "{error}");
-        assert!(!error.contains("secret-key"), "{error}");
-        let kept = crate::audit_tests::kept_text(&error);
-        assert!(kept.contains("key store unreadable"), "{kept}");
-        assert!(!kept.contains("secret-key"), "{kept}");
-    }
-
-    #[test]
     fn hanging_capture_child_is_killed_and_reaped() {
         let mut child = Command::new("sleep")
             .arg("10")
@@ -296,7 +278,7 @@ mod tests {
     fn a_recorded_browser_group_is_killed_after_its_driver_exits() {
         let dir = tempfile::tempdir().unwrap();
         let owner = dir.path().join("owner");
-        let mut browser = Command::new(crate::process_support::fixture_binary())
+        let mut browser = Command::new(crate::test_process::fixture_binary())
             .arg("sleep-server")
             .process_group(0)
             .spawn()
@@ -311,7 +293,7 @@ mod tests {
     fn cleanup_closes_wrapper_input_before_killing_the_wrapper_group() {
         let dir = tempfile::tempdir().unwrap();
         let pid = dir.path().join("server.pid");
-        let mut wrapper = Command::new(crate::process_support::fixture_binary())
+        let mut wrapper = Command::new(crate::test_process::fixture_binary())
             .arg("wrapper")
             .env("FIXTURE_SERVER_PID", &pid)
             .stdin(Stdio::piped())
@@ -339,7 +321,7 @@ mod tests {
     #[test]
     fn sustained_stderr_keeps_only_a_useful_bounded_tail() {
         let tail = BoundedTail::default();
-        let mut producer = Command::new(crate::process_support::fixture_binary())
+        let mut producer = Command::new(crate::test_process::fixture_binary())
             .arg("diagnostic-sustained")
             .stderr(Stdio::piped())
             .process_group(0)
@@ -363,7 +345,7 @@ fn remember(file: Option<&BoundedTail>, bytes: &[u8]) {
     file.remember(&bytes[start..]);
 }
 
-pub(crate) fn bounded_mode(
+fn bounded_mode(
     mut command: Command,
     input: &[u8],
     duration: std::time::Duration,

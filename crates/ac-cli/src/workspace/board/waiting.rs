@@ -118,9 +118,10 @@ impl super::GoalWork {
         db: &rusqlite::Connection,
         asked: &[super::QuestionView],
         report: &str,
+        wait: super::ReportWait,
     ) -> super::Result<()> {
         if self.phase == Phase::Reported && !self.undecided {
-            self.apply_hold(recorded_wait(db, asked, &self.task, report)?.is_some());
+            self.apply_hold(wait(db, asked, &self.task, report)?.is_some());
         }
         Ok(())
     }
@@ -147,152 +148,13 @@ impl super::GoalWork {
     }
 }
 
-/// The recorded wait on a task's latest report (Lean `assessing`'s `held`): an unsettled question
-/// about it or a held installation choice. Every reader, the Board pulse, the premortem and the
-/// installed-report notice, reads it here from every question (`asked`, never one session's) and
-/// the task conversation's stored comments.
-pub(in crate::workspace) fn recorded_wait(
-    db: &rusqlite::Connection,
-    asked: &[super::QuestionView],
-    task: &str,
-    report: &str,
-) -> super::Result<Option<serde_json::Value>> {
-    crate::workspace::landing::manual::report_wait(asked, task, report, || {
-        let said = crate::workspace::store::said_about_wait(db, asked, task)?;
-        Ok(serde_json::json!(said))
-    })
-}
-
-fn screen_unavailable(check: &serde_json::Value) -> Option<String> {
-    (check["screens"]["outcome"] == "capture unavailable")
-        .then(|| check["screens"]["reason"].as_str())
-        .flatten()
-        .filter(|reason| !reason.trim().is_empty())
-        .map(|reason| reason.split_whitespace().collect::<Vec<_>>().join(" "))
-}
-
-/// The same read transaction supplies the task, gate and publication record.
-/// Compare only with the installed build. A board read never fetches Git or authorizes an action.
-pub(in crate::workspace) fn queue_steps(
-    db: &rusqlite::Connection,
-    installed: Option<&str>,
-    records: &HashMap<&str, &crate::journal::types::Task>,
-    goals: &mut [Goal],
-    mut evidence: Option<&mut serde_json::Value>,
-) -> super::Result<()> {
-    use crate::workspace::landing;
-    use rusqlite::OptionalExtension;
-    use serde_json::Value;
-
-    let enabled = landing::serial::enabled();
-    if (!enabled && evidence.is_none()) || !db.table_exists(None, "landing_progress")? {
-        return Ok(());
-    }
-    let installed = installed.filter(|s| crate::journal::oid(s));
-    let checks = db.table_exists(None, "landing_checks")?;
-    let mut query = db.prepare(if checks {
-        "SELECT p.status, c.snapshot FROM landing_progress p
-         LEFT JOIN landing_checks c ON c.report=p.report WHERE p.task=?1 AND p.report=?2"
-    } else {
-        "SELECT status, NULL FROM landing_progress WHERE task=?1 AND report=?2"
-    })?;
-    for row in goals
-        .iter_mut()
-        .flat_map(|g| &mut g.work)
-        .filter(|w| w.phase == Phase::Reported && w.repository == "ac")
-    {
-        let Some(report) = records.get(row.task.as_str()).and_then(|t| {
-            t.reports
-                .iter()
-                .find(|r| Some(&r.id) == t.latest_report.as_ref())
-        }) else {
-            continue;
-        };
-        if report.commit.is_none() || report.outcome != crate::journal::types::Outcome::Delivered {
-            continue;
-        }
-        let mode = landing::serial::queue_mode(
-            report
-                .evidence
-                .iter()
-                .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
-        );
-        let pass = report
-            .gate
-            .as_ref()
-            .is_some_and(|g| g.status == crate::journal::GateStatus::Pass);
-        let eligible = landing::generated::serial_entry(pass, mode.is_some(), &mode);
-        let (status, snapshot) = query
-            .query_row([&row.task, &report.id], |r| {
-                Ok((
-                    r.get::<_, Option<String>>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                ))
-            })
-            .optional()?
-            .unwrap_or_default();
-        let check: Value = snapshot
-            .as_deref()
-            .and_then(|s| serde_json::from_str(s).ok())
-            .unwrap_or_default();
-        if let Some(reason) = check["blocked"].as_str().filter(|s| !s.is_empty())
-            && crate::workspace::landing::queue_blocked(&check)
-        {
-            row.standing = format!("Queue blocked · {reason}");
-            continue;
-        }
-        if enabled && !eligible && !row.undecided && (pass || report.gate.is_none()) {
-            let missing = if pass {
-                "valid queue request"
-            } else {
-                "passing check"
-            };
-            row.standing = format!("Not in the landing queue · the report has no {missing}");
-        }
-        let base = check["base"].as_str().filter(|s| crate::journal::oid(s));
-        if let (Some(hints), Some(status)) = (evidence.as_deref_mut(), status.as_deref()) {
-            let mut hint = serde_json::json!({"status":status});
-            if status == "active" && check.is_object() {
-                hint["publishing"] = (check["publishing"] == true).into();
-                if screen_unavailable(&check).is_some() {
-                    hint["screen"] = check["screens"].clone();
-                }
-                if let (Some(base), Some(head)) = (
-                    base,
-                    check["head"].as_str().filter(|s| crate::journal::oid(s)),
-                ) {
-                    hint["base"] = base.into();
-                    hint["head"] = head.into();
-                }
-            }
-            hints[&report.id] = hint;
-        }
-        if let Some(step) = super::generated::queue_step(
-            row.undecided,
-            enabled && checks && eligible,
-            !landing::supervisor::pending(status.as_deref()),
-            check["publishing"] == true,
-            check["ready"] == true,
-            base.is_some() && installed.is_some(),
-            base != installed,
-        ) {
-            row.queued = true;
-            row.standing = step;
-        }
-        if let Some(reason) = screen_unavailable(&check) {
-            row.standing = format!("{} · screen unavailable: {reason}", row.standing);
-        }
-    }
-    Ok(())
-}
-
 /// Fills each goal's pulse, and each task's `since` and `why`, for every viewer alike: whose turn
 /// each task is (Lean `pulseTurn`, who by `turnWho`), what comes next (`turnNext`), the record that
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
 /// and the goal’s first acceptance. Only an actual binding establishes a main tenure. A report's
 /// hold reads every question (`asked`); only the pending answers keep to the reader's `questions`.
 pub fn pulse<C>(
-    installed: Option<&str>,
+    (landing, installed): (&super::Landing, Option<&str>),
     (questions, asked): (&[super::QuestionView], &[super::QuestionView]),
     goals: &mut [Goal],
     threads: &[Thread<C>],
@@ -310,7 +172,7 @@ pub fn pulse<C>(
         })
         .collect();
     let records: HashMap<_, _> = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
-    queue_steps(db, installed, &records, goals, None)?;
+    super::queue_steps(landing, installed, &records, goals, None);
     // Milliseconds since the epoch, as the Lean rules compare them; an unreadable time is undated.
     let unix = |at: &Option<String>| {
         at.as_deref()
@@ -327,7 +189,7 @@ pub fn pulse<C>(
             let thread = by_task.get(work.task.as_str());
             let record = records.get(work.task.as_str());
             if let Some(report) = record.and_then(|t| t.latest_report.as_deref()) {
-                work.hold_report(db, asked, report)?;
+                work.hold_report(db, asked, report, landing.wait)?;
             }
             // The consumer's acceptance of the report the task stands on (Lean `datesAcceptance`).
             work.accepted = record.and_then(|task| {
@@ -479,21 +341,12 @@ pub fn pulse<C>(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::screen_unavailable;
-    use serde_json::json;
-
-    #[test]
-    fn unavailable_screen_reason_is_board_text() {
-        let check = json!({"screens":{"outcome":"capture unavailable","reason":"Screen browser failed.\nMissing dependency"}});
-        assert_eq!(
-            screen_unavailable(&check).as_deref(),
-            Some("Screen browser failed. Missing dependency")
-        );
-        assert_eq!(
-            screen_unavailable(&json!({"screens":{"outcome":"no visible change"}})),
-            None
-        );
-    }
+/// One report's turn after the queue: the queue held it (Board `queueStep`) and has installed it,
+/// so its next action changed to its judge's assessment (Board `assessing`).
+pub(in crate::workspace) fn assess_key(task: &str, report: &str) -> String {
+    let identity = serde_json::json!([task, report]);
+    format!(
+        "assess-due-{}",
+        crate::storage::digest(identity.to_string().as_bytes())
+    )
 }

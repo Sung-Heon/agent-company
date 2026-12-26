@@ -1,6 +1,5 @@
-use super::Goal;
+use super::{Goal, Landing, episode::Episode};
 use crate::journal::{Journal, generated::Phase};
-use crate::workspace::worker::outcome::Episode;
 use crate::workspace::{
     promises,
     types::{Target, Thread},
@@ -15,7 +14,7 @@ pub fn stops<'a, C>(
     threads: &[Thread<C>],
     journal: &Journal,
     asked: &[super::QuestionView],
-    delivery: &crate::workspace::delivery::Projection,
+    (delivery, landing): (&crate::workspace::delivery::Projection, &Landing),
 ) -> super::Result<()> {
     for work in works {
         if work.undecided {
@@ -41,7 +40,8 @@ pub fn stops<'a, C>(
                     |r| r.get(0),
                 )?;
             } else if work.phase == Phase::Reported {
-                (work.why, work.stopped) = held_report(db, asked, journal, &work.task)?.unzip();
+                (work.why, work.stopped) =
+                    held_report(db, asked, journal, &work.task, landing)?.unzip();
             }
         } else if let Some(start) = &work.start {
             work.stopped = start.since.clone();
@@ -112,13 +112,14 @@ fn held_report(
     asked: &[super::QuestionView],
     journal: &Journal,
     task: &str,
+    landing: &Landing,
 ) -> super::Result<Option<(String, String)>> {
     use rusqlite::OptionalExtension;
     let record = journal.tasks.iter().find(|t| t.id == task);
     let Some(report) = record.and_then(|t| t.latest_report.as_deref()) else {
         return Ok(None);
     };
-    let Some(wait) = super::recorded_wait(db, asked, task, report)? else {
+    let Some(wait) = (landing.wait)(db, asked, task, report)? else {
         return Ok(None);
     };
     let who = wait["respondent"].as_str().unwrap_or_default();

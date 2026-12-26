@@ -154,28 +154,7 @@ pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
 
 #[path = "manual_decision.rs"]
 mod decision;
-pub(in crate::workspace) use decision::report_wait;
-pub(super) use decision::{decision_for, installation};
-
-#[cfg(test)]
-fn attempt(
-    gh: &GitHub,
-    pending: &Path,
-    task: &str,
-    number: u64,
-    requested: bool,
-    state: impl FnMut() -> Result<Value>,
-) -> Result<Value> {
-    submit(
-        gh,
-        pending,
-        task,
-        number,
-        requested,
-        Source::Manual(None),
-        state,
-    )
-}
+pub(super) use decision::{decision_for, installation, report_wait};
 
 pub(super) struct Integration<'a> {
     pub work: &'a super::Work,
@@ -184,6 +163,7 @@ pub(super) struct Integration<'a> {
     pub tree: &'a str,
     pub final_check: bool,
     pub resumed: bool,
+    pub seed: fn(&Path) -> Result<()>,
 }
 
 pub(super) enum Source<'a> {
@@ -253,10 +233,12 @@ pub(super) fn submit(
         Some(i) => super::absence::collect(gh, git, i.work, number, head, base),
         None => receipt(gh, number, head, pull),
     };
-    if integration.is_some() && screens::missing(git, &pair, screen)? {
+    if let Some(i) = integration
+        && screens::missing(git, &pair, screen)?
+    {
         verify(gh, base, None, &red)?;
         read_review(&pr)?;
-        if let Err(error) = screens::prepare(git, number, &pair) {
+        if let Err(error) = screens::prepare(git, number, &pair, i.seed) {
             return Ok(
                 json!({"terminal_hold":format!("Screen comparison for {} failed. {error}", pair.merge)}),
             );

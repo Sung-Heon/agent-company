@@ -119,16 +119,14 @@ pub(super) fn candidates(view: &Value, main: &str) -> Vec<String> {
     out.sort_by_key(|id| order.iter().position(|o| o == id).unwrap_or(usize::MAX));
     out
 }
-pub(super) fn landing_full(db: &Connection) -> Result<bool> {
-    Ok(generated::landing_full(
-        crate::workspace::landing::checks::load(db)?,
-    ))
-}
-
-pub(super) fn available(view: &Value, main: &str, db: &Connection) -> Result<(Vec<String>, bool)> {
+pub(super) fn available(
+    view: &Value,
+    main: &str,
+    landing: impl FnOnce() -> Result<u64>,
+) -> Result<(Vec<String>, bool)> {
     let mut list = candidates(view, main);
     let before = list.len();
-    if before > 0 && landing_full(db)? {
+    if before > 0 && generated::landing_full(landing()?) {
         list.retain(|id| {
             super::repository(view, &serde_json::json!(id)).is_ok_and(|slug| slug != "ac")
         });

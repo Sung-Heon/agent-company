@@ -201,11 +201,11 @@ pub(in crate::workspace::landing) fn installation(
 
 /// Use the most recent installation offer only to locate explicit waits.
 /// This observation grants no installation authority.
-pub(in crate::workspace) fn report_wait(
+pub(in crate::workspace::landing) fn report_wait(
+    db: &rusqlite::Connection,
     questions: &[crate::workspace::types::QuestionView],
     task: &str,
     report: &str,
-    comments: impl FnOnce() -> Result<Value>,
 ) -> Result<Option<Value>> {
     use crate::workspace::types::Target;
     let relevant: Vec<_> = questions
@@ -229,7 +229,8 @@ pub(in crate::workspace) fn report_wait(
             json!({"question":open.question.id, "respondent":open.question.respondent, "answer":null,"state":open.state}),
         ));
     }
-    let snapshot = json!({"questions":relevant, "comments":comments()?});
+    let said = crate::workspace::store::said_about_wait(db, questions, task)?;
+    let snapshot = json!({"questions":relevant, "comments":said});
     let view = &snapshot;
     let mut head = "";
     for q in rows(view, "questions")?.iter().rev() {

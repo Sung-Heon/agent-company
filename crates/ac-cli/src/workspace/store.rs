@@ -1,5 +1,7 @@
 use super::{
-    Result, authority, connection, operations,
+    Result, authority, connection,
+    landing::Application,
+    operations,
     retro::Retro,
     session_list::{load_session, schema, sessions},
     types::*,
@@ -279,6 +281,33 @@ pub fn initialize(root: &Path) -> Result<()> {
     )?;
     super::worker::seat_settings::seed(&tx)?;
     tx.commit()?;
+    Ok(())
+}
+
+pub(super) fn landing(root: &Path) -> Application<'_> {
+    Application {
+        root,
+        execute: operations::execute,
+        seed: seed_screens,
+    }
+}
+
+pub(super) fn seed_screens(root: &Path) -> Result<()> {
+    let engine = ac_agents::ids().next().ok_or("Missing fixture engine")?;
+    for (key, command) in [
+        (
+            "reader",
+            json!({"operation":"register","session":"reader","engine":engine,"provider_session":"fixture-reader","label":"Reader"}),
+        ),
+        (
+            "goal",
+            json!({"operation":"open","title":"First use","body":"Check the workspace on a phone.","requirements":"1. The board fits the screen.\n2. Links are readable.","consumer":"commander","session":"reader","repository":"ac"}),
+        ),
+    ] {
+        let request =
+            serde_json::from_value(json!({"actor":"commander","key":key,"command":command}))?;
+        apply(root, &request, "screen_fixture")?;
+    }
     Ok(())
 }
 

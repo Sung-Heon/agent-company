@@ -59,7 +59,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     let post = |actor: &str, detail: &str, verdict: &str| {
         repair::review_comment(
             &db,
-            root,
+            store::landing(root),
             actor,
             &work,
             &json!({"review_detail":detail,"review":verdict}),
@@ -111,7 +111,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
             receipt.verdict(&json!({"comments":records}), &other.task, &other.report);
         assert_eq!(verdict, "unknown");
         let observed = json!({"review_request":detail});
-        repair::review_comment(&db, root, "former", &other, &observed).unwrap();
+        repair::review_comment(&db, store::landing(root), "former", &other, &observed).unwrap();
         detail
     };
     let text = request("A", json!([]));

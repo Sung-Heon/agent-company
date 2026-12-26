@@ -10,10 +10,14 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare("workspace/schedule", &[("schedule", generated::rule)]);
 }
 
-use super::Result;
+use super::{
+    Result,
+    board::{Landing, StartHold},
+};
+use crate::journal::Journal;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
-use std::{path::Path, time::Duration};
+use std::{collections::HashMap, path::Path, time::Duration};
 
 #[derive(Debug, Serialize)]
 pub struct ScheduleView {
@@ -109,14 +113,14 @@ fn start_due(db: &Connection, now: u64) -> Result<Vec<Started>> {
 
 fn finish_due(
     db: &Connection,
-    root: &Path,
+    (root, above): (&Path, &Above),
     now: u64,
     started: &Started,
     failure: &mut Option<String>,
 ) -> Result<()> {
     let (summary, result) = if started.device == DEVICE {
         db.execute_batch("SAVEPOINT premortem_sample")?;
-        match premortem::sample(db, root, now) {
+        match premortem::sample(db, root, now, above) {
             Ok(sample) => {
                 db.execute_batch("RELEASE premortem_sample")?;
                 sample
@@ -180,9 +184,15 @@ fn next_promise(db: &Connection) -> Result<Option<(String, u64)>> {
         .optional()?)
 }
 
+pub struct Above {
+    pub landing: fn(&Connection) -> Result<Landing>,
+    pub starts: fn(&Path, &Journal) -> HashMap<String, StartHold>,
+    pub installed: fn(&Path) -> Option<String>,
+}
+
 /// The controller's clock for schedules: a due and unstarted device fires once, a
 /// dangling one stays visible as uncertain. Only a due device or unbound promise needs a write after registration.
-pub fn tick(root: &Path) -> Result<Option<Duration>> {
+pub fn tick(root: &Path, above: &Above) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     {
         let db = crate::storage::read_database(&path)?;
@@ -219,7 +229,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     for started in &started {
         let result = (|| -> Result<()> {
             let tx = crate::journal::store::begin(&mut db)?;
-            finish_due(&tx, root, now, started, &mut failure)?;
+            finish_due(&tx, (root, above), now, started, &mut failure)?;
             tx.commit()?;
             Ok(())
         })();

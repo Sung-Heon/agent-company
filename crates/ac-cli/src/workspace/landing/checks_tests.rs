@@ -345,3 +345,34 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
         assert_eq!(snapshot(&db, &work).unwrap(), before);
     }
 }
+
+#[test]
+fn the_landing_load_counts_ready_or_fenced_current_reports_only() {
+    let db = Connection::open_in_memory().unwrap();
+    assert_eq!(load(&db).unwrap(), 0);
+    db.execute_batch(r#"CREATE TABLE landing_progress(task TEXT, report TEXT,status TEXT);
+        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
+        CREATE TABLE tasks(id TEXT,document TEXT);
+        INSERT INTO landing_progress VALUES('a','a','active'),('b','b','active'),('c','c','active'),('d','d','active'),('e','e','active');
+        INSERT INTO tasks SELECT task,json_object('state',json_object('phase','reported'),'latest_report',report) FROM landing_progress;"#).unwrap();
+    prepare(&db).unwrap();
+    for (change, count) in [
+        (
+            r#"INSERT INTO landing_checks VALUES('a','{'),('b','{"ready":false}'),('c','{"ready":true}'),('d','{"ready":true}')"#,
+            2,
+        ),
+        ("INSERT INTO landing_install_fence VALUES('e','e')", 3),
+        (
+            "UPDATE landing_progress SET status='done' WHERE task='e'",
+            2,
+        ),
+        ("UPDATE landing_progress SET status='active'", 3),
+        (
+            "UPDATE tasks SET document=json_set(document,'$.latest_report','replacement') WHERE id='e'",
+            2,
+        ),
+    ] {
+        db.execute(change, []).unwrap();
+        assert_eq!(load(&db).unwrap(), count, "{change}");
+    }
+}

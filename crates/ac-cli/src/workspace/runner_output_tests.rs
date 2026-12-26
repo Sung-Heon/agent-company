@@ -1,10 +1,10 @@
-use super::super::landing::{
-    bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
+use ac_agents::runner::{
+    bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit, key_text,
 };
 use std::{collections::BTreeSet, process::Command, time::Duration};
 
 const TOKEN: &str = "ghp_RunnerOutputSecret0123456789abcdefAB";
-const REACHED_OTHERWISE: [&str; 3] = ["bounded_mode", "key_text", "BoundedTail"];
+const REACHED_OTHERWISE: [&str; 2] = ["key_text", "BoundedTail"];
 
 struct Children {
     dir: tempfile::TempDir,
@@ -67,7 +67,7 @@ fn every_landing_runner_has_a_raw_output_case() {
     assert_eq!(
         crate::audit_tests::raw_producers(),
         covered,
-        "Give each runner in landing/bounded.rs a case below; its errors must keep child output \
+        "Give each runner in ac_agents::runner a case below; its errors must keep child output \
          on the host through host_output::HostFailure"
     );
 }
@@ -97,4 +97,16 @@ fn landing_runner_errors_carry_no_child_output() {
             assert!(error.contains(words), "{name} {case}: {error}");
         }
     }
+}
+
+#[test]
+fn key_failure_keeps_stderr_without_echoing_stdout() {
+    let children = Children::new();
+    let ac = crate::process_support::fixture_binary();
+    let error = key_text(&ac, children.dir.path()).unwrap_err().to_string();
+    assert!(!error.contains("key store unreadable"), "{error}");
+    assert!(!error.contains("secret-key"), "{error}");
+    let kept = crate::audit_tests::kept_text(&error);
+    assert!(kept.contains("key store unreadable"), "{kept}");
+    assert!(!kept.contains("secret-key"), "{kept}");
 }

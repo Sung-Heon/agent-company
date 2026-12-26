@@ -123,7 +123,8 @@ impl Controller<'_> {
             }
             rules::PeerReserve::Fresh => {}
         }
-        let (candidates, landing) = seat::available(&self.view, &self.main, journal)?;
+        let (candidates, landing) =
+            seat::available(&self.view, &self.main, || (self.landing)(journal))?;
         let held = resume::held_all(self.root)?;
         let mut offers = Vec::new();
         let mut exhausted = false;

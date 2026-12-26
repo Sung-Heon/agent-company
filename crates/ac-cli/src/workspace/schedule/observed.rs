@@ -13,7 +13,7 @@ pub(super) fn work(
     journal: &Journal,
     (threads, questions): (&[Thread], &[QuestionView]),
     starts: HashMap<String, StartHold>,
-    installed: Option<&str>,
+    (landing, installed): (&board::Landing, Option<&str>),
 ) -> Result<(Vec<board::Goal>, Facts)> {
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let reviewers = crate::workspace::store::reviewers(
@@ -32,13 +32,13 @@ pub(super) fn work(
     );
     let records = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut hints = json!({});
-    board::queue_steps(db, installed, &records, &mut goals, Some(&mut hints))?;
+    board::queue_steps(landing, installed, &records, &mut goals, Some(&mut hints));
     for work in goals.iter_mut().flat_map(|g| &mut g.work) {
         if let Some(report) = records
             .get(work.task.as_str())
             .and_then(|t| t.latest_report.as_deref())
         {
-            work.hold_report(db, questions, report)?;
+            work.hold_report(db, questions, report, landing.wait)?;
         }
     }
     Ok((goals, Facts { hints, reviewers }))

@@ -62,14 +62,14 @@ fn since<'a>(task: &'a Task, wait: &'a Report, tasks: &'a [Task]) -> &'a str {
 pub(super) fn live<C>(
     db: &Connection,
     threads: &[Thread<C>],
-    questions: &mut Option<Vec<QuestionView>>,
+    (questions, wait): (&mut Option<Vec<QuestionView>>, board::ReportWait),
     (view, event): (&Value, &str),
 ) -> Result<Option<bool>> {
     let check = &view["checks"][event];
-    let Some(wait) = check["resumable"].as_str() else {
+    let Some(waited) = check["resumable"].as_str() else {
         return Ok(None);
     };
-    if !released_now(db, check, wait, event)? {
+    if !released_now(db, check, waited, event)? {
         return Ok(Some(false));
     }
     let task = check["task"].as_str().unwrap_or_default();
@@ -83,7 +83,7 @@ pub(super) fn live<C>(
             crate::workspace::generated::undecided(task, target, affects, *state)
         });
     Ok(Some(
-        !undecided && super::pause(db, threads, asked, task, "", true)?.is_none(),
+        !undecided && super::pause(db, threads, (asked, wait), task, "", true)?.is_none(),
     ))
 }
 
