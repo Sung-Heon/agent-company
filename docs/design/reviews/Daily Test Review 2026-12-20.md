@@ -23,7 +23,7 @@ With one cargo test filter over the landing screen, look-rule, supervisor and se
 | `crates/ac-cli/src/workspace/command_test/premortem.rs` | A fallback name can hide a missing recipient. Check the actual operations conversation. |
 | `crates/ac-cli/src/workspace/landing/repair_tests.rs` | Retain the cap after a commit change when removing overlap with the supervisor path. |
 | `crates/ac-cli/src/workspace/worker/machines/tests.rs` and `crates/ac-cli/src/workspace/worker/rotation.rs` | Detect a parsed reset time dropped before selection. |
-| `crates/ac-cli/src/workspace/delivery/receipt_facts.rs` | The [274 samples](<Delivery Receipt Facts.md>) cover a bounded set. Check an off-main row without an answer and one acknowledged by the current main session. |
+| `crates/ac-delivery/src/delivery/receipt_facts.rs` | The [274 samples](<Delivery Receipt Facts.md>) cover a bounded set. Check an off-main row without an answer and one acknowledged by the current main session. |
 | `crates/ac-cli/src/workspace/command_test/peer_start.rs` | Compare the single-worker rule with two eligible independent tasks and two free slots. |
 | `crates/ac-cli/src/workspace/command_test/first_read.rs` and `web/tests/conversation-fold.spec.ts` | Check an ended discussion without a task and its return after a new post. |
 | `crates/ac-cli/src/workspace/worker/seat_policy_tests.rs` | Distinguish work that only mentions a screen from a visible change described without those terms. |

@@ -22,6 +22,7 @@ name = "ac-cli"
 version = "0.1.0"
 dependencies = [
  "ac-agents",
+ "ac-delivery",
  "ac-docs",
  "ac-journal",
  "ac-sessions",
@@ -48,6 +49,23 @@ dependencies = [
  "time",
  "tokio",
  "tower-http",
+ "ureq",
+]
+
+[[package]]
+name = "ac-delivery"
+version = "0.1.0"
+dependencies = [
+ "ac-agents",
+ "ac-journal",
+ "ac-sessions",
+ "ac-threads",
+ "getrandom 0.4.3",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
  "ureq",
 ]
 

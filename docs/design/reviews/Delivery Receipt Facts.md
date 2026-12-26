@@ -1,16 +1,16 @@
 The delivery receipt condition now has a Lean fact definition and a generated correspondence check against the real stored-record query.
 This record owns the current delivery receipt fact verification and its historical observations.
 When the rule, generated rows, connected check or proof boundary changes, update Claim and owner, Generated coverage and mutations, Proof boundary and Deletion decision in place; keep the revision-specific Cost measurements and dated reconfirmations as observations on the named commits and dates, and append new dated observations instead of rewriting them.
-The [delivery contract](<../../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#main-handoff>) owns handoff selection; the [verification prompt](<../../Lean and TLA+ Verification Prompt.md#connect-the-proof-to-observed-defects>) names the delivery backlog defect and the [small reproduction for another product](<../../Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
+The [delivery contract](<../../../crates/ac-delivery/src/delivery/Delivery Contract.md#main-handoff>) owns handoff selection; the [verification prompt](<../../Lean and TLA+ Verification Prompt.md#connect-the-proof-to-observed-defects>) names the delivery backlog defect and the [small reproduction for another product](<../../Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
 
 ## Claim and owner
 
-`crates/ac-cli/src/journal/spec/Delivery/Receipt.lean` defines `StoredReceipt` and `receiptEvidence`.
+`crates/ac-delivery/src/delivery/spec/Delivery/Receipt.lean` defines `StoredReceipt` and `receiptEvidence`.
 The list-level theorem `receipt_evidence_iff` says the fact holds exactly when some stored row is received, using the existing `received` definition from `Delivery/Recipient.lean`.
 The same file exposes `receiptModule` with generated `Translate.Cases` rows; no production Rust is emitted from it.
-The journal spec command `receipt-cases` prints those rows.
+The delivery spec command `receipt-cases` prints those rows.
 
-`crates/ac-cli/src/workspace/delivery/receipt_facts.rs` is a test-only consumer.
+`crates/ac-delivery/src/delivery/receipt_facts.rs` is a test-only consumer.
 It reads the Lean rows through `test_lean::evaluate_args`, takes suppression directly from the Lean result, and materializes each case into a full-schema in-memory store created by `journal::store::begin`.
 The fixture inserts raw `workspace_requests`, `workspace_acknowledgements`, `workspace_deliveries`, tasks, threads, comments, questions and answers over three prior main tenures and a current main.
 For every case it runs production `rules`, `prior::refresh` and the `UNREAD` query through `store::receipt_fact_selected_ids`, then checks the actual selected set is empty exactly when Lean says receipt evidence suppresses the candidate.

@@ -1,0 +1,452 @@
+import Lean
+import Translate
+import Delivery.Recipient
+import Delivery.Hold
+import Delivery.Recovery
+
+namespace AcDelivery
+
+/-- Of the selected task messages, OpenCode must read all. Other workers must
+read main and commander texts posted or corrected during this sortie. -/
+def needsReadReceipt (engine actor : String) (main : Bool) (taken written : Nat) : Bool :=
+  engine == "opencode" || ((main || actor == "commander") && taken < written)
+
+theorem read_receipt_exactly (engine actor : String) (main : Bool) (taken written : Nat) :
+    needsReadReceipt engine actor main taken written = true ↔
+      engine = "opencode" ∨ ((main = true ∨ actor = "commander") ∧ taken < written) := by simp [needsReadReceipt]
+
+/-- A debt gate may block only while the advertised escape command is available. -/
+def debtGate (owed escape : Bool) : Bool := owed && escape
+
+/-- Only a main whose adapter supports tool context tracks the last observed list. -/
+def trackReplies (main supported : Bool) : Bool := main && supported
+
+/-- Remind once per changed, nonempty list without claiming input. -/
+def replyHint (owed changed : Bool) : Bool := owed && changed
+
+theorem reply_hint_requires_new_debt (main supported owed changed : Bool) :
+    (trackReplies main supported && replyHint owed changed) = true ↔ main ∧ supported ∧ owed ∧ changed := by simp [trackReplies, replyHint, and_assoc]
+
+theorem a_block_has_an_executable_escape (owed escape : Bool)
+    (blocked : debtGate owed escape = true) : escape = true := by simp_all [AcDelivery.debtGate]
+
+/-- A conversation is due when a non-automated author wrote unread input (`direct`) or its
+oldest unread input has waited at least the conversation's hold. -/
+def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
+
+theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
+    due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
+
+/-- Whether a pane overlord lists runs a registered session: its session is the registered
+provider session. -/
+def runs (provider session : String) : Bool := session == provider
+
+/-- Whether overlord's word for a pane's state says its agent waits for a new message. -/
+def isIdle (state : String) : Bool := state == "idle"
+
+/-- What overlord reports of a pane that runs the session. -/
+structure Pane where
+  idle : Bool
+  approximate : Bool
+  asked : Bool
+
+def receiver (configured answered flying : Bool) (panes : List Pane) : Receiver :=
+  if !configured then .unconfigured
+  else if !answered then .unanswered
+  else match panes with
+    | [] => .unmatched
+    | pane :: rest =>
+      if !rest.isEmpty then .ambiguous
+      else if pane.approximate then .approximate
+      else if pane.asked then .question
+      else if !pane.idle then .busy
+      else if flying then .occupied
+      else .ready
+
+theorem a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_question
+    (configured answered flying : Bool) (panes : List Pane) :
+    receiver configured answered flying panes = .ready ↔
+      configured = true ∧ answered = true ∧ flying = false ∧ ∃ pane, panes = [pane] ∧
+        pane.idle = true ∧ pane.approximate = false ∧ pane.asked = false := by
+  cases configured <;> cases answered <;> simp [receiver]
+  cases panes with
+  | nil => simp
+  | cons pane rest =>
+    obtain ⟨idle, approximate, asked⟩ := pane
+    cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
+
+/-- Whether some host did not answer, from the answered flags of every host read. -/
+def down (answered : List Bool) : Bool := answered.any (fun a => !a)
+
+theorem a_host_is_down_exactly_when_some_flag_is_false (answered : List Bool) :
+    down answered = true ↔ ∃ a ∈ answered, a = false := by simp [down]
+
+/-- The receiver across hosts, from the facts read: whether some host is down, whether more
+than one host holds the session, and the panes on the one holding host when there is one. The
+controller gathers those facts; only answering hosts list panes, and with more than one holder
+the panes are ignored. Ready only through a single holder's one certain idle free pane, with no
+holder it reads uncertain while some host is down and unmatched once every host answered
+without the session, and more than one holder reads ambiguous and nothing is sent. -/
+def addressed (configured downed moreThanOne : Bool) (panes : List Pane) (flying : Bool) : Receiver :=
+  if !configured then .unconfigured
+  else if moreThanOne then .ambiguous
+  else match panes with
+    | [] => if downed then .unanswered else .unmatched
+    | pane :: rest => if !rest.isEmpty then .ambiguous else receiver true true flying [pane]
+
+theorem addressed_is_ready_only_with_one_holder
+    (configured downed moreThanOne : Bool) (panes : List Pane) (flying : Bool)
+    (ready : addressed configured downed moreThanOne panes flying = .ready) :
+    configured = true ∧ flying = false ∧ moreThanOne = false ∧
+      ∃ pane, panes = [pane] ∧ pane.idle = true ∧ pane.approximate = false ∧ pane.asked = false := by
+  cases configured with
+  | false => simp [addressed] at ready
+  | true =>
+    cases moreThanOne with
+    | true => simp [addressed] at ready
+    | false =>
+      cases panes with
+      | nil => simp [addressed] at ready; split at ready <;> simp at ready
+      | cons pane rest =>
+        cases rest with
+        | nil =>
+          simp [addressed] at ready
+          obtain ⟨_, _, flyingF, q, hp, idle, approx, asked⟩ :=
+            (a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_question true true flying [pane]).mp ready
+          cases hp
+          exact ⟨rfl, flyingF, rfl, pane, rfl, idle, approx, asked⟩
+        | cons _ _ => simp [addressed] at ready
+
+theorem busy_identifies_one_observed_pane
+    (downed moreThanOne : Bool) (panes : List Pane) (flying : Bool)
+    (busy : addressed true downed moreThanOne panes flying = .busy) :
+    moreThanOne = false ∧
+      ∃ pane, panes = [pane] ∧ pane.idle = false ∧ pane.approximate = false ∧ pane.asked = false := by
+  cases moreThanOne <;> simp [addressed] at busy
+  cases panes with
+  | nil => cases downed <;> simp_all
+  | cons pane rest =>
+    cases rest with
+    | cons _ _ => simp at busy
+    | nil =>
+      simp [receiver] at busy
+      cases ha : pane.approximate <;> cases hi : pane.idle <;> simp_all
+      cases flying <;> cases hq : pane.asked <;> simp_all
+
+theorem addressed_with_no_holder_and_a_down_host_is_unanswered
+    (downed moreThanOne : Bool) (flying : Bool)
+    (hdown : downed = true) (hmulti : moreThanOne = false) :
+    addressed true downed moreThanOne [] flying = .unanswered := by simp_all [AcDelivery.addressed]
+
+theorem addressed_with_two_holders_is_ambiguous
+    (configured downed : Bool) (panes : List Pane) (flying : Bool) :
+    addressed configured downed true panes flying = .ambiguous ∨ configured = false := by simp [AcDelivery.addressed]
+
+/-- Whether overlord certainly names the one pane that runs the session; a conversation links to
+its receiver's pane only then. -/
+def Receiver.certain (known : Receiver) : Bool :=
+  known == .busy || known == .question || known == .occupied || known == .ready
+
+theorem a_pane_is_certain_exactly_when_overlord_answered_with_one_pane_it_is_sure_of
+    (configured answered flying : Bool) (panes : List Pane) :
+    (receiver configured answered flying panes).certain = true ↔
+      configured = true ∧ answered = true ∧ ∃ pane, panes = [pane] ∧ pane.approximate = false := by
+  cases configured <;> cases answered <;> simp [receiver, Receiver.certain]
+  cases panes with
+  | nil => simp
+  | cons pane rest =>
+    obtain ⟨idle, approximate, asked⟩ := pane
+    cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
+
+/-- An unseen attempt of this age in seconds still keeps its session to itself. -/
+def inFlight (age : Nat) : Bool := decide (age < 30)
+
+/-- Whether a session has an attempt in flight, from the ages of its unseen attempts. -/
+def occupied (unseen : List Nat) : Bool := !unseen.all fun age => !inFlight age
+
+theorem a_session_is_occupied_exactly_while_an_unseen_attempt_is_in_flight (unseen : List Nat) :
+    occupied unseen = true ↔ ∃ age ∈ unseen, age < 30 := by simp [occupied, inFlight]
+
+/-- The seconds overlord has to answer a request to type. -/
+def answerLimit : Nat := 10
+
+/-- A refusal is read within the answer limit, so the attempt it takes back is still in flight and
+no other attempt of its session was recorded since. -/
+theorem a_refusal_is_read_while_its_attempt_is_in_flight (age : Nat) (answered : age ≤ answerLimit) :
+    inFlight age = true := by simp [inFlight, answerLimit] at *; omega
+
+def sendable (known : Receiver) (owed : Bool) : Bool := known == .ready && owed
+
+/-- Unread commander input takes precedence over a reminder sharing its delivery fence. -/
+def nudgeDue (owed unread changed : Bool) (age : Nat) : Bool := owed && !unread && (changed || 180 ≤ age)
+
+theorem nudge_requires_owed_and_read (owed unread changed : Bool) (age : Nat)
+    (due : nudgeDue owed unread changed age) : owed ∧ ¬ unread := by simp [nudgeDue] at *; exact due.1
+
+theorem input_is_sent_exactly_to_a_ready_receiver_of_a_due_conversation
+    (known : Receiver) (owed : Bool) :
+    sendable known owed = true ↔ known = .ready ∧ owed = true := by simp [sendable]
+
+/-- An attempt counts as seen when a pane that certainly runs its session shows a request naming
+it. -/
+def seen (matched approximate named : Bool) : Bool := matched && !approximate && named
+
+/-- The bytes of one typed text. -/
+def limit : Nat := 12288
+/-- The most messages one typed text holds. -/
+def most : Nat := 50
+
+/-- The bytes left for messages under a heading of that size. -/
+def budget (heading : Nat) : Nat := limit - heading
+
+/-- A message this large cannot be typed even alone and is replaced by a line naming it. -/
+def oversize (heading size : Nat) : Bool := decide (budget heading < size)
+
+/-- How many of the oldest unread messages leave together, from their sizes as typed. -/
+def batch (left room : Nat) : List Nat → Nat
+  | [] => 0
+  | size :: rest =>
+    if decide (0 < room) && decide (size ≤ left) then batch (left - size) (room - 1) rest + 1 else 0
+
+def selected (heading : Nat) (sizes : List Nat) : Nat := batch (budget heading) most sizes
+
+theorem a_message_joins_exactly_while_room_and_bytes_last (sizes : List Nat) :
+    ∀ left room index, index < batch left room sizes ↔
+      index < room ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ left := by
+  induction sizes with
+  | nil => simp [batch]
+  | cons size rest ih =>
+    intro left room index
+    by_cases fits : 0 < room ∧ size ≤ left
+    · cases index with
+      | zero => simp [batch, fits]
+      | succ index => simp [batch, fits, ih]; omega
+    · have none : batch left room (size :: rest) = 0 := by simp [batch]; omega
+      simp [none]; omega
+
+theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
+    (heading index : Nat) (sizes : List Nat) :
+    index < selected heading sizes ↔
+      index < 50 ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ 12288 - heading :=
+  a_message_joins_exactly_while_room_and_bytes_last sizes _ _ index
+
+/-- A hook moment carries input only when no subagent raised it. -/
+def momentary (subagent : Bool) : Bool := !subagent
+
+/-- A claim, typed or by hook, is granted to the registered session with unread input and no
+attempt in flight. -/
+def granted (provider session : String) (unread flying : Bool) : Bool :=
+  runs provider session && unread && !flying
+
+theorem a_claim_is_granted_exactly_to_the_registered_session_with_unread_input_and_none_in_flight
+    (provider session : String) (unread flying : Bool) : granted provider session unread flying = true ↔
+      session = provider ∧ unread = true ∧ flying = false := by simp [granted, runs, and_assoc]
+
+/-- The bytes withheld from a text for a hook, whose adapter counts characters. -/
+def reserve (characters : Nat) : Nat := limit - characters
+
+theorem a_hook_text_stays_under_the_adapters_characters (characters heading : Nat)
+    (fits : heading ≤ characters) : heading + budget (heading + reserve characters) ≤ characters := by simp [budget, reserve, limit]; omega
+
+/-- What the page adds beside waiting input that a hook would carry (`owed`): the channel is off
+without a marker, and unproven until the session's hook has claimed once. -/
+def channelNote (owed marked proven : Bool) : String :=
+  if !owed || (marked && proven) then ""
+  else "Mid-turn channel is off: " ++
+    (if marked then "this session's hook has not claimed yet" else "the controller has no writable runtime directory")
+
+theorem the_page_says_the_channel_is_off_exactly_for_hook_input_without_a_marker_or_a_first_claim
+    (owed marked proven : Bool) : channelNote owed marked proven ≠ "" ↔
+      owed = true ∧ (marked = false ∨ proven = false) := by
+  cases owed <;> cases marked <;> cases proven <;> decide
+
+/-- How one message's delivery reads on the page. -/
+inductive Status where
+  | written | unassigned | waiting | sent | seen
+  deriving Repr, DecidableEq
+
+/-- A message is `written` while it is its author's draft; once the author sends it, it is posted
+with the workspace, and `acknowledged`, `sent` and `seen` speak of the delivery of its latest text
+to its receiver. The page says send only of the author's act and deliver only of the workspace's. -/
+def status (posted assigned acknowledged sent seen : Bool) : Status :=
+  if !posted then .written
+  else if !assigned then .unassigned
+  else if sent && !seen then .sent
+  else if seen || acknowledged then .seen
+  else .waiting
+
+theorem a_message_reads_as_sent_exactly_when_typed_for_its_receiver_and_not_seen
+    (posted assigned acknowledged sent seen : Bool) :
+    status posted assigned acknowledged sent seen = .sent ↔
+      posted = true ∧ assigned = true ∧ sent = true ∧ seen = false := by grind [AcDelivery.status]
+
+theorem a_message_reads_as_written_exactly_until_it_is_posted
+    (posted assigned acknowledged sent seen : Bool) :
+    status posted assigned acknowledged sent seen = .written ↔ posted = false := by grind [AcDelivery.status]
+
+def Status.name : Status → String
+  | .written => "written" | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
+
+/-- How a commander instruction stands for a returning main: valid, superseded by an
+explicit link, or uncertain when ordering or coverage is unknown or a later commander
+message exists without such a link. Nothing is guessed from text similarity. -/
+inductive Standing where
+  | valid | superseded | uncertain
+  deriving Repr, DecidableEq
+
+/-- Only an explicit decline recorded against the current text invalidates it. -/
+def invalidates (kind : String) (current : Bool) : Bool := kind == "declined" && current
+theorem invalidates_exactly (kind : String) (current : Bool) :
+    invalidates kind current = true ↔ kind = "declined" ∧ current = true := by simp [invalidates]
+
+/-- `superseded` is an explicit invalidation of this text.
+`later` is another commander message in the same conversation. Without the link the
+earlier instruction is uncertain, not valid. An answered outcome responds without
+invalidating. -/
+def standing (ordered covered superseded later : Bool) : Standing :=
+  if !ordered || !covered then .uncertain
+  else if superseded then .superseded
+  else if later then .uncertain
+  else .valid
+
+/-- Only a valid instruction is delivered as current. -/
+def delivered (s : Standing) : Bool := s == .valid
+
+theorem a_superseded_instruction_is_never_delivered : delivered .superseded = false := by decide
+
+theorem an_uncertain_instruction_is_never_guessed_as_valid : delivered .uncertain = false := by decide
+
+theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_later
+    (ordered covered superseded later : Bool) :
+    standing ordered covered superseded later = .valid ↔
+      ordered = true ∧ covered = true ∧ superseded = false ∧ later = false := by grind [AcDelivery.standing]
+
+def readable : String :=
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave, never a text the receiver acknowledged by hand. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. On a main route a new holder inherits main’s exact delivery receipts and responses. A receipt alone leaves a reply owed. Resolving a reply preserves the instruction. Typing, work completion and knowledge incorporation are distinct.\n"
+
+/-- The direct service can explicitly throttle. An adapter's HTTP success still needs
+a receipt before the event can be acknowledged. -/
+inductive PushOutcome where
+  | delivered | retry | rejected | uncertain
+  deriving Repr, DecidableEq
+
+def pushStatus (direct : Bool) (family status : Nat) : PushOutcome :=
+  if family == 2 then .delivered
+  else if direct && status == 429 then .retry
+  else if family == 4 then .rejected
+  else .uncertain
+
+theorem push_status_exact (direct : Bool) (n : Nat) :
+    (pushStatus direct (n / 100) n = .delivered ↔ 200 ≤ n ∧ n < 300) ∧
+    (pushStatus direct (n / 100) n = .retry ↔ direct = true ∧ n = 429) ∧
+    (pushStatus direct (n / 100) n = .rejected ↔ 400 ≤ n ∧ n < 500 ∧ ¬ (direct = true ∧ n = 429)) := by grind [AcDelivery.pushStatus]
+
+/-- One endpoint. Legacy adapters may report only sent. Compare each count directly
+so no machine-width sum can turn malformed evidence into permission to resend. -/
+def pushReceipt (sent rejected unknown skipped : Option Nat) : PushOutcome :=
+  if sent.any (· == 1) then .delivered
+  else if sent.any (· == 0) && unknown.any (· == 0) then
+    if rejected.any (· == 0) && skipped.any (· == 1) then .retry
+    else if rejected.any (· == 1) && skipped.any (· == 0) then .rejected
+    else .uncertain
+  else .uncertain
+
+theorem push_receipt_exact (s r u n : Option Nat) :
+    (pushReceipt s r u n = .delivered ↔ s = some 1) ∧
+    (pushReceipt s r u n = .retry ↔ s = some 0 ∧ r = some 0 ∧ u = some 0 ∧ n = some 1) ∧
+    (pushReceipt s r u n = .rejected ↔ s = some 0 ∧ r = some 1 ∧ u = some 0 ∧ n = some 0) := by
+  have eq (x : Option Nat) (k : Nat) : x.any (· == k) = true ↔ x = some k := by
+    cases x <;> simp
+  simp [pushReceipt, eq]
+  grind
+
+rust_module rules where
+  emit_type PushOutcome
+  emit_fn pushStatus
+  emit_fn pushReceipt
+  emit_fn needsReadReceipt
+  emit_fn due
+  emit_fn automated
+  emit_fn recipientEligible
+  emit_fn hookRetry
+  emit_fn notOwn
+  emit_fn sameRoute
+  emit_fn priorEvidence
+  emit_fn asMain
+  emit_fn mainRoute
+  emit_fn received
+  emit_fn incoming
+  emit_fn awaited
+  emit_fn retireNotice
+  emit_fn workerAuthored
+  emit_fn noticeKind
+  emit_fn selectedFor
+  emit_fn runs
+  emit_fn isIdle
+  emit_type Pane
+  emit_type Receiver "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn receiver
+  emit_fn down
+  emit_fn addressed
+  emit_fn Receiver.label
+  emit_fn Receiver.action
+  emit_fn Receiver.needsAction
+  emit_type Refusal "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn Refusal.of
+  emit_fn Refusal.action
+  emit_fn Receiver.blocked
+  emit_fn Receiver.actionFor
+  emit_fn Receiver.certain
+  emit_fn inFlight
+  emit_fn occupied
+  emit_fn answerLimit
+  emit_fn sendable
+  emit_fn nudgeDue
+  emit_fn seen
+  emit_fn outstanding
+  emit_fn correction
+  emit_fn acknowledged
+  emit_fn restored
+  emit_fn limit
+  emit_fn most
+  emit_fn budget
+  emit_fn oversize
+  emit_fn batch
+  emit_fn selected
+  emit_fn hooked
+  emit_fn pendingCommander
+  emit_fn momentary
+  emit_fn debtGate
+  emit_fn trackReplies
+  emit_fn replyHint
+  emit_fn granted
+  emit_fn reserve
+  emit_fn channelNote
+  emit_type Standing "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn invalidates
+  emit_fn standing
+  emit_fn delivered
+
+def rustSource : String :=
+  "// Generated from delivery/spec/Delivery.lean.\n" ++
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust
+
+def bools : List Bool := [false, true]
+
+def tsSource : String :=
+  "// Generated from delivery/spec/Delivery.lean.\n" ++
+  "export const inputStates = [" ++ String.intercalate ", " (bools.flatMap fun p => bools.flatMap fun a =>
+    bools.flatMap fun k => bools.flatMap fun s => bools.map fun n =>
+      "'" ++ (status p a k s n).name ++ "'") ++ "] as const;\n" ++
+  "export type InputState = typeof inputStates[number];\n" ++
+  "export const handed = 'Handed to the agent\\'s hook at';\n" ++
+  "export const inputLabels: Record<InputState, string> = { written: 'Written; not sent', unassigned: 'Posted; no receiver assigned', waiting: 'Waiting to deliver', sent: 'Delivered; not yet seen', seen: 'Seen by' };\n" ++
+  "export function inputState(posted: boolean, assigned: boolean, acknowledged: boolean, sent: boolean, seen: boolean): InputState {\n" ++
+  "  const index = Number(posted) * 16 + Number(assigned) * 8 + Number(acknowledged) * 4 + Number(sent) * 2 + Number(seen);\n" ++
+  "  return inputStates[index]!;\n}\n"
+
+def outputs : List (String × String) := [
+  ("crates/ac-delivery/src/delivery/generated.rs", rustSource),
+  ("web/src/input-status.generated.ts", tsSource)]
+
+end AcDelivery

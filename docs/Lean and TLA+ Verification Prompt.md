@@ -41,8 +41,8 @@ Independent intent review, changed-row inspection and a real boundary observatio
 For each claim name the running check or explicitly say it does not yet exist, and retain tests for uncovered boundaries.
 
 The delivered receipt example shows the current generation boundary.
-[Receipt.lean](../crates/ac-cli/src/workspace/spec/Delivery/Receipt.lean) generates only finite sample rows through `receipt-cases`; `received`, `main_route`, `incoming`, `same_route`, `prior_evidence` and `as_main` are translated into production Rust and registered as SQLite functions, while the list-level receipt SQL in `selection.rs` and `prior.rs` is handwritten and checked for correspondence.
-[Recipient.lean](../crates/ac-cli/src/workspace/spec/Delivery/Recipient.lean) defines those leaf predicates and [Delivery.lean](../crates/ac-cli/src/workspace/spec/Delivery.lean) emits them.
+[Receipt.lean](../crates/ac-delivery/src/delivery/spec/Delivery/Receipt.lean) generates only finite sample rows through `receipt-cases`; `received`, `main_route`, `incoming`, `same_route`, `prior_evidence` and `as_main` are translated into production Rust and registered as SQLite functions, while the list-level receipt SQL in `selection.rs` and `prior.rs` is handwritten and checked for correspondence.
+[Recipient.lean](../crates/ac-delivery/src/delivery/spec/Delivery/Recipient.lean) defines those leaf predicates and [Delivery.lean](../crates/ac-delivery/src/delivery/spec/Delivery.lean) emits them.
 The theorem covers arbitrary lists of the modeled kind, whereas the connected check observes production SQL in a real in-memory SQLite fixture over a finite List-sampler domain, not equivalence for arbitrary lists or real SQLite/query-planner and delivery behavior beyond those samples.
 [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>) owns the current sample counts, mutations, proof boundary and measurements.
 

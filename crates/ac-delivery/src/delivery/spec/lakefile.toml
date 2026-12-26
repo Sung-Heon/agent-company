@@ -1,0 +1,16 @@
+name = "ac_delivery_contract"
+version = "0.1.0"
+defaultTargets = ["deliveryspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcDelivery"
+roots = ["Delivery"]
+
+[[lean_exe]]
+name = "deliveryspec"
+root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../../ac-cli/spec"

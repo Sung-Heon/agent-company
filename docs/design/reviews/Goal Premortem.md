@@ -30,7 +30,7 @@ A report starts its own review interval. Only an assessment can establish accept
 Each report records the judge, the next check for main and any blocking commander question or explicit installation hold.
 The board and the scheduled observation read the same task, latest report, gate and queue snapshot through board::queue_steps, and the same recorded wait through board::recorded_wait, from every question and the task conversation's stored comments. The sample keeps only the status, publication flag and validated revision pair. Once a question is settled, a pending report carries the board’s next check with its final judge. The serial queue fixture compares both views while a report is parked. A saved head and base identify the version to recheck, and an ongoing publication calls for checking CI and external review.
 After the queue finishes, main checks the installed result and the judge. An explicit hold takes priority on the board and in the sample. A delayed notice refers main back to the current goal board because the same report may have finished installation since it was sampled.
-The sample does not tell main of that finish, because its notice belongs to the report, and `no_repeat` keeps a told report silent. The queue's own [installed-report notice](<../../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#main-handoff>) carries that change once when main judges the report. While that notice can still reach main, or once main has acknowledged it, a pending premortem notice for the same report is not typed.
+The sample does not tell main of that finish, because its notice belongs to the report, and `no_repeat` keeps a told report silent. The queue's own [installed-report notice](<../../../crates/ac-delivery/src/delivery/Delivery Contract.md#main-handoff>) carries that change once when main judges the report. While that notice can still reach main, or once main has acknowledged it, a pending premortem notice for the same report is not typed.
 A sample cannot authorize a merge, installation or acceptance.
 A notice links to a controller comment in the main conversation.
 Use its ID in delivery attempts and check the current report before intervening.
@@ -44,7 +44,7 @@ The latest comparison is visible until the next sample, with previous samples re
 The controller commits the sample, notice and next due together.
 A missed interval produces one current comparison.
 A missing route leaves the report for the next sample.
-The [delivery selection](../../../crates/ac-cli/src/workspace/delivery/store/selection.rs) checks the current sortie or report and holds again before claiming a pending notice.
+The [delivery selection](../../../crates/ac-delivery/src/delivery/store/selection.rs) checks the current sortie or report and holds again before claiming a pending notice.
 A hold preserves its key and a later report has its own key.
 The [schedule model](../../../crates/ac-cli/src/workspace/schedule/spec/Schedule.tla) checks notice identity across distinct runs, route availability, receipts and restarts.
 The [progress model](../../../crates/ac-cli/src/workspace/schedule/spec/Progress.tla) covers two observed assignment identities, pauses, replacement, report, restart and claim-time selection; it abstracts the elapsed time and does not establish delivery or intervention.

@@ -185,7 +185,7 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
     };
     let rules = [
         ("threads", "ac-threads/src/threads"),
-        ("delivery", "ac-cli/src/workspace/delivery"),
+        ("delivery", "ac-delivery/src/delivery"),
     ]
     .map(|(module, path)| items::Rule {
         spec: "journal".into(),
