@@ -190,7 +190,7 @@ fn pass_and_survey_date_a_pane_baseline_from_the_same_turn_and_claim_start() {
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(started))
         .unwrap();
-    crate::workspace::worker::loop_rows_tests::repository(dir.path());
+    crate::workspace::worker::test_child::repository(dir.path());
     let pane: crate::workspace::delivery::overlord::Pane =
         serde_json::from_value(serde_json::json!({
             "pane":"%1","state":"idle","state_approx":false,"pending_questions":0,

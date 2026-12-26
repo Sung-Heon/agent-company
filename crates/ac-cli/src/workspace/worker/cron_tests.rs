@@ -155,7 +155,7 @@ fn a_turn_ends_with_its_process_and_nothing_it_started_outlives_it() {
 fn evidence_stop(log: &Path, bound_ms: u64) -> impl FnMut(i32, u64) -> bool + use<> {
     let log = log.to_owned();
     let tree = log.with_file_name("repo");
-    super::loop_rows_tests::repository(log.parent().unwrap());
+    super::test_child::repository(log.parent().unwrap());
     let mut state = super::super::progress::State::begin("test");
     move |launcher, now| {
         let processes = super::super::progress::Processes::read();
@@ -226,8 +226,8 @@ fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
 
 #[test]
 fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
-    super::loop_rows_tests::in_a_child(|root| {
-        super::loop_rows_tests::repository(root);
+    super::test_child::in_a_child(|root| {
+        super::test_child::repository(root);
         let claim = crate::slots::claim(&root.join("repo"), "cron2-t:claude", "HEAD").unwrap();
         let log = root.join("log");
         fs::write(&log, "").unwrap();

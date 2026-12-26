@@ -75,8 +75,10 @@ pub(super) async fn usage(
         ));
     }
     blocking(move || {
+        let home = std::env::var_os("HOME").ok_or("no home")?;
         super::super::worker::usage::report(
             &app.root,
+            std::path::Path::new(&home),
             interval.hours,
             app.overlord.as_ref().map(|(base, _)| base.as_str()),
             super::super::landing::board::installs,
@@ -115,3 +117,7 @@ pub(super) async fn reach(
     })
     .await
 }
+
+#[cfg(test)]
+#[path = "usage_tests.rs"]
+mod usage_tests;

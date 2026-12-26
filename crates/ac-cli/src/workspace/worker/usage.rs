@@ -155,6 +155,7 @@ fn weekly(db: &Connection, since: u64, now: u64) -> Result<Vec<Value>> {
 
 pub(in crate::workspace) fn report(
     root: &Path,
+    home: &Path,
     hours: u64,
     base: Option<&str>,
     installs: outcomes::Installs,
@@ -163,28 +164,6 @@ pub(in crate::workspace) fn report(
         return Err("invalid interval".into());
     }
     let snapshot = base.and_then(|url| overlord::quotas(url).ok());
-    let home = std::env::var_os("HOME").ok_or("no home")?;
-    summarize_with(root, Path::new(&home), hours, snapshot.as_ref(), installs)
-}
-
-#[cfg(test)]
-fn summarize(root: &Path, home: &Path, hours: u64) -> Result<Value> {
-    summarize_with(
-        root,
-        home,
-        hours,
-        None,
-        crate::workspace::landing::board::installs,
-    )
-}
-
-fn summarize_with(
-    root: &Path,
-    home: &Path,
-    hours: u64,
-    snapshot: Option<&Value>,
-    installs: outcomes::Installs,
-) -> Result<Value> {
     // A cancelled HTTP request can still be indexing the very first batch.
     // Queue local reports behind it, without holding a lock during quota I/O.
     static REPORT: Mutex<()> = Mutex::new(());
@@ -206,7 +185,7 @@ fn summarize_with(
     let since = now - hours * 3_600_000;
     let coverage = logs::collect(&tx, root, home, now - 7 * DAY, refresh)?;
     if refresh {
-        if let Some(snapshot) = snapshot {
+        if let Some(snapshot) = &snapshot {
             record_samples(&tx, snapshot, now)?;
         }
         tx.execute("DELETE FROM events WHERE at < ?", [(now - 7 * DAY) as i64])?;

@@ -25,8 +25,6 @@ pub(super) mod holdings;
 mod launch;
 mod limit_peer;
 mod limit_recovery;
-#[cfg(test)]
-mod loop_rows_tests;
 mod lost_seat;
 pub(crate) mod machines;
 pub(crate) mod next;
@@ -36,6 +34,8 @@ pub(super) mod pi_setup;
 pub(crate) mod progress;
 pub(crate) mod reclaim;
 mod shortcut;
+#[cfg(all(test, target_os = "linux"))]
+mod slot_reuse_tests;
 mod sweep;
 use launch::{KEPT, begin, entry_config, record_fallback};
 pub(in crate::workspace) use reclaim::base;
@@ -50,6 +50,8 @@ pub(super) mod seat;
 pub(crate) mod seat_policy;
 pub(in crate::workspace) mod seat_settings;
 pub(crate) mod selection;
+#[cfg(test)]
+pub(in crate::workspace) mod test_child;
 mod trust_alert;
 pub(super) mod usage;
 mod window;

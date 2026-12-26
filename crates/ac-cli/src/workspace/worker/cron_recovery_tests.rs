@@ -286,7 +286,7 @@ fn helper(root: &Path, mode: &str) -> std::process::Output {
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    crate::workspace::worker::loop_rows_tests::repository(dir.path());
+    crate::workspace::worker::test_child::repository(dir.path());
     dir
 }
 

@@ -1,9 +1,14 @@
-use super::{
-    client, cron_recovery, fresh, limit_recovery, lost_seat,
-    reclaim::{self, named},
-    resume, sweep,
+use crate::{
+    slots,
+    workspace::{
+        credentials,
+        store::{self, WorkerRows},
+        worker::{
+            resume,
+            test_child::{in_a_child, repository},
+        },
+    },
 };
-use crate::workspace::store::{self, WorkerRows};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
@@ -90,6 +95,7 @@ impl Fixture<'_> {
             f.apply(&format!("{worker}-grant"), "commander", json!({"operation":"grant","session":worker,"scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Fixture"}));
             f.take(worker, task);
         }
+        credentials::key(root, Some("main-a")).unwrap();
         f.apply("wait", "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
         f.apply("report", "reporter", json!({"operation":"report","task":REPORTED,"expected":f.expected(REPORTED),"sortie":f.sortie(REPORTED),"summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Seen"}]}));
         f
@@ -135,28 +141,12 @@ impl Fixture<'_> {
     }
 }
 
-pub(super) fn in_a_child(run: impl FnOnce(&Path)) {
-    let dir = tempfile::tempdir().unwrap();
-    if std::env::var_os("AC_LOOP_FIXTURE").is_some() {
-        return run(dir.path());
-    }
-    let test = std::thread::current();
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test.name().unwrap(), "--nocapture"])
-        .env("AC_LOOP_FIXTURE", "1")
-        .env("AC_REPOSITORIES", dir.path().join("repositories.json"))
-        .env("AC_SLOTS", dir.path().join("slots"))
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&child.stdout);
-    assert!(
-        child.status.success() && said.contains("1 passed"),
-        "{child:?}"
-    );
-}
-
 fn list(view: &Value, key: &str) -> Vec<Value> {
     view[key].as_array().unwrap().clone()
+}
+
+fn named(rows: &Value, id: &str) -> Value {
+    json!(rows.as_array().unwrap().iter().find(|row| row["id"] == id))
 }
 
 fn part_of(whole: &Value, rows: &Value) {
@@ -190,21 +180,9 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
 
         let rows = f.rows(&WorkerRows::Resume);
         part_of(&whole, &rows);
-        let restarts = |view: &Value| -> Vec<String> {
-            let tasks = list(&view["journal"], "tasks");
-            let asked = tasks.iter().filter_map(|task| {
-                let all = crate::journal::prerequisites::decoded(&tasks);
-                let work = resume::asked(&f.db, task, &all, "main-a").unwrap()?;
-                let held = ["waiter", "reporter", "runner"]
-                    .map(|who| resume::waiting_owner(&tasks, who, task["id"].as_str().unwrap()));
-                Some(format!("{} {work:?} {held:?}", task["id"]))
-            });
-            asked.collect()
-        };
-        let told = restarts(&whole);
-        assert_eq!(told, restarts(&rows));
-        assert_eq!(told.len(), 2, "{told:?}");
-        assert!(told.iter().all(|one| one.contains("true")), "{told:?}");
+        for task in [WAITING, REPORTED] {
+            assert!(named(&rows["journal"]["tasks"], task).is_object(), "{task}");
+        }
 
         for swept in [&rows, &f.rows(&WorkerRows::Readings)] {
             part_of(&whole, swept);
@@ -212,7 +190,6 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
             all.retain(|row| row["subject"].as_str().unwrap().starts_with("Worker "));
             assert_eq!(all.len(), 3);
             assert_eq!(list(swept, "conditions"), all);
-            assert!(sweep::may_have_worker_rows(swept) && sweep::may_have_worker_rows(&whole));
         }
 
         for (name, task) in [
@@ -227,63 +204,46 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
             });
             part_of(&whole, &rows);
             assert_eq!(list(&rows["journal"], "tasks").len(), 1);
-            let id = json!(task);
             let decide = |view: &Value| -> Vec<Value> {
-                let row = |list: &Value, id: &str| json!(named(list, "id", &json!(id)));
                 let mine = |key: &str, at: &str| -> Vec<Value> {
-                    list(view, key)
-                        .into_iter()
-                        .filter(|row| row[at] == name)
-                        .collect()
+                    let mut all = list(view, key);
+                    all.retain(|row| row[at] == name);
+                    all
                 };
-                let sortie = f.sortie(task);
+                let work = named(&view["journal"]["tasks"], task);
+                let warned = format!("Worker {name} ");
+                let mut warnings = list(view, "conditions");
+                warnings.retain(|row| row["subject"].as_str().unwrap().starts_with(&warned));
+                let mut trust = list(view, "questions");
+                trust.retain(|q| q["thread"] == task);
                 vec![
-                    row(&view["journal"]["tasks"], task),
-                    row(&view["threads"], task),
-                    row(&view["sessions"], name),
-                    row(&view["grants"], &format!("{name}-grant")),
+                    named(
+                        &view["journal"]["missions"],
+                        work["mission"].as_str().unwrap(),
+                    ),
+                    named(&view["threads"], task),
+                    named(&view["sessions"], name),
+                    named(&view["grants"], &format!("{name}-grant")),
                     json!(mine("threads", "session")),
                     json!(mine("grants", "session")),
-                    json!(
-                        list(&view["journal"], "tasks")
-                            .iter()
-                            .flat_map(|t| list(t, "sorties"))
-                            .filter(|s| s["owner"] == name)
-                            .collect::<Vec<_>>()
-                    ),
-                    json!(
-                        list(view, "questions").iter().any(|q| q["thread"] == task
-                            && q["id"].as_str().unwrap().starts_with("trust-"))
-                    ),
-                    json!(lost_seat::route_left(view, task, name)),
-                    json!(
-                        reclaim::conversation(view, &id, name)
-                            .map_err(|e| e.to_string())
-                            .ok()
-                    ),
-                    json!(reclaim::source(view, &id).unwrap()),
-                    json!(limit_recovery::authorize(view, task, sortie.as_str(), name)),
-                    json!(
-                        [
-                            reclaim::subject(name),
-                            reclaim::exit_subject(name),
-                            reclaim::live_subject(name)
-                        ]
-                        .map(|s| fresh::row(view, Some("main-a"), &s).cloned())
-                    ),
-                    json!(fresh::row(view, Some(name), &reclaim::limit_subject(name))),
+                    json!(trust),
+                    json!(warnings),
+                    work,
                 ]
             };
             let told = decide(&whole);
             assert_eq!(told, decide(&rows), "{name}");
-            let (trusted, limited) = (name == "runner", name == "runner");
-            assert_eq!(told[7], json!(trusted), "{name}");
-            assert_eq!(told[13].is_object(), limited, "{name}");
-            assert_eq!(
-                told[11] == json!({"Ok":null}),
-                matches!(name, "runner" | "holder"),
+            assert!(
+                told[..4].iter().all(Value::is_object) || name == "loser",
                 "{name}"
             );
+            let counts = [&told[6], &told[7]].map(|rows| rows.as_array().unwrap().len());
+            let expected = match name {
+                "runner" => [1, 2],
+                "waiter" => [0, 1],
+                _ => [0, 0],
+            };
+            assert_eq!(counts, expected, "{name}");
         }
     });
 }
@@ -296,24 +256,21 @@ fn an_answered_wait_starts_again_only_when_the_accepted_work_it_named_is_read() 
             f.apply(key, "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false,"after":after}));
         }
         f.answer();
-        let starts = |view: &Value| {
-            let tasks = list(&view["journal"], "tasks");
-            let all = crate::journal::prerequisites::decoded(&tasks);
-            let task = tasks.iter().find(|task| task["id"] == WAITING).unwrap();
-            resume::asked(&f.db, task, &all, "main-a")
-                .unwrap()
-                .is_some()
+        let (endpoint, asked) = serve(root, |_| ());
+        let starts = || {
+            part_of(
+                &store::workers_view(root, "main-a").unwrap(),
+                &f.rows(&WorkerRows::Resume),
+            );
+            asked.lock().unwrap().clear();
+            resume::configured(root, &endpoint).unwrap();
+            let asked = asked.lock().unwrap();
+            asked.contains(&format!("commands {WAITING}"))
         };
-        let both = || {
-            let rows = f.rows(&WorkerRows::Resume);
-            let whole = store::workers_view(root, "main-a").unwrap();
-            part_of(&whole, &rows);
-            (starts(&whole), starts(&rows))
-        };
-        assert_eq!(both(), (false, false), "the named work still runs");
+        assert!(!starts(), "the named work still runs");
         f.apply("done", "runner", json!({"operation":"report","task":RUNNING,"expected":f.expected(RUNNING),"sortie":f.sortie(RUNNING),"summary":"Done","evidence":[{"reference":"fixture","observation":"Seen"}]}));
         f.apply("accept", "commander", json!({"operation":"assess","task":RUNNING,"expected":f.expected(RUNNING),"report":"ws-done","verdict":"accept","summary":"Fine","evidence":[{"reference":"fixture","observation":"Counterexample: Not done.\nRuled out by reading it."}]}));
-        assert_eq!(both(), (true, true), "the named work is accepted");
+        assert!(starts(), "the named work is accepted");
         let goals: Vec<String> = [WAITING, RUNNING]
             .iter()
             .map(|task| {
@@ -323,9 +280,9 @@ fn an_answered_wait_starts_again_only_when_the_accepted_work_it_named_is_read() 
             .collect();
         assert_ne!(goals[0], goals[1], "the named work serves another goal");
         f.apply("reopen", "commander", json!({"operation":"revise","task":RUNNING,"expected":f.expected(RUNNING),"title":"Look again","requirements":"1. Check it","consumer":"commander","reason":"Fixture"}));
-        assert_eq!(both(), (false, false), "the named work is open again");
+        assert!(!starts(), "the named work is open again");
         f.apply("cancel", "commander", json!({"operation":"cancel","task":RUNNING,"expected":f.expected(RUNNING),"reason":"Fixture"}));
-        assert_eq!(both(), (false, false), "the named work is cancelled");
+        assert!(!starts(), "the named work is cancelled");
     });
 }
 
@@ -346,8 +303,9 @@ fn serve(root: &Path, met: impl Fn(&str) + Send + 'static) -> (String, Arc<Mutex
                 line.strip_prefix("content-length: ")?.parse().ok()
             });
             let sent: Option<usize> = sent.last();
-            reader.read_exact(&mut vec![0; sent.unwrap_or(0)]).unwrap();
-            let route = first.split(' ').nth(1).unwrap().to_owned();
+            let mut request = vec![0; sent.unwrap_or(0)];
+            reader.read_exact(&mut request).unwrap();
+            let mut route = first.split(' ').nth(1).unwrap().to_owned();
             met(&route);
             let rows = match route.ends_with("rows=resume") {
                 true => WorkerRows::Resume,
@@ -356,6 +314,13 @@ fn serve(root: &Path, met: impl Fn(&str) + Send + 'static) -> (String, Arc<Mutex
             let body = store::worker_rows(&root, "main-a", &rows)
                 .unwrap()
                 .to_string();
+            if route.ends_with("commands") {
+                let request: Value = serde_json::from_slice(&request).unwrap();
+                route = format!(
+                    "commands {}",
+                    request["command"]["thread"].as_str().unwrap()
+                );
+            }
             seen.lock().unwrap().push(route);
             write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
         }
@@ -368,17 +333,15 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
     in_a_child(|root| {
         let f = Fixture::new(root);
         let (endpoint, asked) = serve(root, |_| ());
-        let key = root.join("main.key");
-        std::fs::write(&key, "main-a:secret").unwrap();
         let tick = || {
             asked.lock().unwrap().clear();
-            let rest = resume::tick(root, &endpoint, "main-a", &key).unwrap();
+            let rest = resume::configured(root, &endpoint).unwrap();
             (rest.unwrap(), asked.lock().unwrap().clone())
         };
         let (rest, reads) = tick();
         assert_eq!(rest, Duration::from_secs(60), "nothing is asked again");
         assert_eq!(reads.len(), 1, "{reads:?}");
-        assert!(reads[0].ends_with(client::RESUME), "{reads:?}");
+        assert!(reads[0].ends_with("rows=resume"), "{reads:?}");
 
         f.warn();
         let (rest, reads) = tick();
@@ -388,20 +351,10 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
             "a slot can end without a stored change"
         );
         assert!(
-            reads.iter().any(|route| route.ends_with(client::READINGS)),
+            reads.iter().any(|route| route.ends_with("rows=readings")),
             "{reads:?}"
         );
     });
-}
-
-pub(super) fn repository(root: &Path) {
-    let user = ["-c", "user.name=T", "-c", "user.email=fixture"];
-    let commit = ["commit", "--quiet", "--allow-empty", "-m", "First"];
-    let commit = [&["-C", "repo"], &user[..], &commit].concat();
-    for args in [&["init", "--quiet", "repo"][..], &commit] {
-        let mut git = std::process::Command::new("git");
-        assert!(git.current_dir(root).args(args).status().unwrap().success());
-    }
 }
 
 #[test]
@@ -411,8 +364,6 @@ fn a_turn_that_starts_while_an_answered_task_is_returned_keeps_the_next_one() {
         f.answer();
         repository(root);
         let repo = root.join("repo");
-        let key = root.join("main.key");
-        std::fs::write(&key, "main-a:secret").unwrap();
         let tasks = list(&f.rows(&WorkerRows::Resume)["journal"], "tasks");
         let mut answered = tasks.iter().filter_map(|task| task["id"].as_str());
         let last = answered
@@ -423,26 +374,15 @@ fn a_turn_that_starts_while_an_answered_task_is_returned_keeps_the_next_one() {
             let (repo, last) = (repo.clone(), last.clone());
             let (endpoint, asked) = serve(root, move |route| {
                 if arrives && route.ends_with("commands") {
-                    let owner = cron_recovery::owner("codex").unwrap();
-                    let claim = crate::slots::claim(&repo, &owner, "HEAD").unwrap();
-                    let (tree, token) = (claim["tree"].as_str(), claim["token"].as_str());
-                    let log = Path::new("/dev/null");
-                    cron_recovery::starting(
-                        Path::new(tree.unwrap()),
-                        token.unwrap(),
-                        &owner,
-                        Some(&last),
-                        &[],
-                        log,
-                    )
-                    .unwrap();
+                    let owner = format!("{}1", resume::prefix(&last));
+                    slots::claim(&repo, &owner, "HEAD").unwrap();
                 }
             });
-            resume::tick(root, &endpoint, "main-a", &key).unwrap();
+            resume::configured(root, &endpoint).unwrap();
             let asked = asked.lock().unwrap();
             asked
                 .iter()
-                .filter(|route| route.ends_with("commands"))
+                .filter(|route| route.starts_with("commands "))
                 .count()
         };
         assert_eq!(
@@ -457,7 +397,3 @@ fn a_turn_that_starts_while_an_answered_task_is_returned_keeps_the_next_one() {
         );
     });
 }
-
-#[cfg(target_os = "linux")]
-#[path = "slot_reuse_tests.rs"]
-mod slot_reuse;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::workspace::worker::{
     generated::Progress,
-    loop_rows_tests::{in_a_child, repository},
+    test_child::{in_a_child, repository},
 };
 use std::{
     io::{BufRead, BufReader, Write},

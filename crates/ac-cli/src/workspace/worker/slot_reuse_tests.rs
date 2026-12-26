@@ -1,8 +1,8 @@
-use super::super::{
+use super::test_child::{in_a_child, repository};
+use super::{
     cron_recovery::{group_file, lock, owner, recover, spawned, starting, tasks_file},
     holdings, progress, slots,
 };
-use super::{in_a_child, repository};
 use serde_json::json;
 use std::{os::unix::process::CommandExt, path::Path};
 
