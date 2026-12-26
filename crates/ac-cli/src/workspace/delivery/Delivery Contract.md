@@ -228,7 +228,7 @@ It names no delivery, so a message that holds the reminder and nothing else is r
 
 What each main heard in its terminal while it held the role is copied, with the closing replies, into one conversation for each main as ordinary commander messages and answers.
 A tenure is read until a day after it ended, because its last words can arrive after the role moved; words said before or after a tenure are not copied.
-Words that no reply follows are delivered to the next main, whenever they were copied.
+Words that no reply follows are delivered to the next main; what follows is decided by when it was said, never by when it was copied.
 The server copies them on its own two-second pass, adding only what the conversation lacks; a screen read neither writes them nor waits for the log.
 A reply answers the message whose turn it closed.
 The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief and the home's open requests.

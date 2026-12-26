@@ -102,20 +102,34 @@ fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
         .collect()
 }
 
-pub(in crate::workspace) fn acknowledge_answered(
-    db: &Connection,
-    threads: &str,
-    at: &str,
-) -> Result<()> {
+const UNANSWERED: &str = "SELECT c.id,c.thread FROM workspace_comments c LEFT JOIN (
+        SELECT thread,max(recorded_at||printf('%012d',sequence)) AS spoken FROM workspace_comments
+        WHERE thread GLOB 'terminal-thread-*' AND actor NOT IN ('commander','controller') GROUP BY thread
+    ) reply ON reply.thread=c.thread
+    WHERE c.thread GLOB 'terminal-thread-*' AND c.id GLOB 'terminal-*' AND c.actor='commander'
+    AND c.recorded_at||printf('%012d',c.sequence)>coalesce(reply.spoken,'')";
+
+pub(in crate::workspace) fn acknowledge_answered(db: &Connection, at: &str) -> Result<()> {
     db.execute(
-        "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
-         SELECT t.session,c.id,?2,0 FROM workspace_threads t JOIN workspace_comments c ON c.thread=t.id
-         WHERE t.id GLOB ?1 AND t.session IS NOT NULL AND c.actor='commander' AND c.id GLOB 'terminal-*'
-         AND EXISTS(SELECT 1 FROM workspace_comments r
-                    WHERE r.thread=c.thread AND r.sequence>c.sequence AND r.actor<>'commander')",
-        [threads, at],
+        &format!(
+            "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
+             SELECT t.session,c.id,?1,0 FROM workspace_threads t JOIN workspace_comments c ON c.thread=t.id
+             WHERE t.id GLOB 'terminal-thread-*' AND t.session IS NOT NULL AND c.id GLOB 'terminal-*'
+             AND c.actor='commander' AND c.id NOT IN (SELECT id FROM ({UNANSWERED}))"
+        ),
+        [at],
     )?;
     Ok(())
+}
+
+pub(in crate::workspace) fn unanswered(db: &Connection) -> Result<Vec<String>> {
+    Ok(db
+        .prepare(&format!(
+            "SELECT DISTINCT thread FROM ({UNANSWERED}) WHERE id NOT IN (
+                 SELECT source FROM workspace_message_outcomes WHERE kind='resolved')"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<std::result::Result<_, _>>()?)
 }
 
 fn known(db: &Connection, id: &str) -> Result<bool> {
@@ -287,7 +301,7 @@ fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Res
             write(&tx, session, event)?;
         }
         if let Some(last) = events.last() {
-            acknowledge_answered(&tx, &conversation(session), &last.time)?;
+            acknowledge_answered(&tx, &last.time)?;
         }
         tx.commit()?;
     }

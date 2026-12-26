@@ -10,21 +10,27 @@ use std::{
 const A: &str = "fixture-worker-a";
 const TERMINAL: &str = "terminal-thread-worker-a";
 
-fn typed(session: &str, uuid: &str, second: u8, text: &str) -> Value {
+fn spoken(later: i64) -> String {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let sql = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now',(?1/1000.0)||' seconds')";
+    db.query_row(sql, [later], |row| row.get(0)).unwrap()
+}
+
+fn typed(session: &str, uuid: &str, later: i64, text: &str) -> Value {
     json!({
         "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
         "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
         "message": {"role": "user", "content": text}, "origin": {"kind": "human"},
-        "turnOrigin": "human", "uuid": uuid, "timestamp": format!("2099-01-01T00:00:{second:02}.000Z"),
+        "turnOrigin": "human", "uuid": uuid, "timestamp": spoken(later),
         "userType": "external", "entrypoint": "cli", "cwd": "/work/project",
         "sessionId": session, "version": "2.1.337", "gitBranch": "main"
     })
 }
 
-fn reply(uuid: &str, second: u8, text: &str) -> Value {
+fn reply(uuid: &str, later: i64, text: &str) -> Value {
     json!({
         "type": "assistant", "isSidechain": false, "uuid": uuid, "sessionId": A,
-        "timestamp": format!("2099-01-01T00:00:{second:02}.000Z"),
+        "timestamp": spoken(later),
         "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}
     })
 }
@@ -224,7 +230,10 @@ fn last_words_reach_the_next_main(copied_before_the_move: bool) {
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.apply("bind-a-again", "worker-a", binding(2, "worker-a"));
     rows[3]["timestamp"] = json!(seated("bind-a-again"));
+    rows[4]["timestamp"] = json!("2099-01-01T00:00:00.000Z");
     w.apply("bind-b-again", "worker-b", binding(3, "worker-b"));
+    import(&w, "main", &rows[3..]);
+    copied(&w, "And in the second tenure.");
     import(&w, "main", &rows);
     copied(&w, "Then start the next one.");
     let view = copied(&w, "And in the second tenure.");
@@ -241,6 +250,7 @@ fn last_words_reach_the_next_main(copied_before_the_move: bool) {
     assert!(!unread("Is the queue clear?"), "{}", view["delivery"]);
     assert!(unread("Then start the next one."), "{}", view["delivery"]);
     assert!(unread("And in the second tenure."), "{}", view["delivery"]);
+    assert!(!folds(&w, TERMINAL), "the last words have no answer");
 }
 
 #[test]

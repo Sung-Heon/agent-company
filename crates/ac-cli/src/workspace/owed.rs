@@ -96,6 +96,7 @@ pub fn waiting(db: &Connection, asked: &[QuestionView]) -> Result<HashSet<String
     let mut waiting: HashSet<String> = owed(db, None, true, true)?
         .into_iter()
         .map(|owed| owed.thread)
+        .chain(super::store::terminal::unanswered(db)?)
         .collect();
     let open = asked.iter().filter(|q| q.current && q.answer.is_none());
     waiting.extend(open.map(|q| q.question.thread.clone()));
@@ -147,7 +148,7 @@ fn owed(
          AND {}",
         threads::MESSAGE
     ))?;
-    let mut rows = messages.query(params![only, peers, commander, every])?;
+    let mut rows = messages.query(params![only, peers, commander])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get(6)?;
         let assigned: Option<String> = row.get(7)?;
