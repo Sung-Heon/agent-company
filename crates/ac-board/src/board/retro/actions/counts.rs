@@ -28,7 +28,7 @@ fn sides(evidence: &str) -> Option<[(u64, u64, &str); 2]> {
     (!unit.contains(|c: char| c.is_ascii_digit())).then_some([before, side(after)?])
 }
 
-pub fn reading(evidence: &str) -> Result<(), &'static str> {
+pub(crate) fn reading(evidence: &str) -> Result<(), &'static str> {
     let Some([(before, chances, _), (after, later, rest)]) = sides(evidence) else {
         return Err("횟수를 읽지 못함");
     };

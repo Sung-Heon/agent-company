@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 /// Elapsed time from `since` to `observed` as Xd Yh / Xh Ym / Xm.
-pub fn waited(since: &Value, observed: &Value) -> String {
+pub(crate) fn waited(since: &Value, observed: &Value) -> String {
     let stamps = (
         super::task_time::seconds(since.as_str().unwrap_or("")),
         super::task_time::seconds(observed.as_str().unwrap_or("")),
@@ -24,7 +24,7 @@ pub fn waited(since: &Value, observed: &Value) -> String {
 }
 
 /// One bucket per non-terminal task from its newest delivered report.
-pub fn push_gate_lines(lines: &mut Vec<String>, open: &[&Value], done: &str, cap: usize) {
+pub(crate) fn push_gate_lines(lines: &mut Vec<String>, open: &[&Value], done: &str, cap: usize) {
     let mut p = 0;
     let mut f = 0;
     let mut n = 0;

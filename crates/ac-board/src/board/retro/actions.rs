@@ -23,7 +23,7 @@ const AFTER_ACCEPTANCE_AND_LINK: &str = "r.created_at > max(?2, COALESCE(
         AND i.thread IN (SELECT thread FROM workspace_retros)), ?2))";
 
 #[derive(Clone)]
-pub struct Record {
+pub(crate) struct Record {
     pub effect: Effect,
     pub evidence: String,
     at: String,
@@ -154,7 +154,7 @@ fn effect_of(
     Ok(Some((effect, Some(r.clone()))))
 }
 
-pub fn effect_label(effect: Effect) -> &'static str {
+pub(crate) fn effect_label(effect: Effect) -> &'static str {
     match effect {
         Effect::Recurred => "재발",
         Effect::NotYet => "비교 기회 없음",
@@ -255,7 +255,11 @@ fn last_listed(db: &Connection, task: &str) -> Result<Option<String>> {
     .map_err(Into::into)
 }
 
-pub fn summary(db: &Connection, tasks: &[Task], index: &mut serde_json::Value) -> Result<String> {
+pub(crate) fn summary(
+    db: &Connection,
+    tasks: &[Task],
+    index: &mut serde_json::Value,
+) -> Result<String> {
     let mut query = db.prepare(
         "SELECT json_extract(i.document,'$.object'), t.session
          FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread

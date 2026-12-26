@@ -1,7 +1,7 @@
 use super::{TEXT_CAP, Value, array, drill, item_lines, len, text};
 use crate::board::time::waited;
 
-pub fn append(lines: &mut Vec<String>, view: &Value) {
+pub(crate) fn append(lines: &mut Vec<String>, view: &Value) {
     // `decisions` is viewer-scoped, so raw question states ride beside it:
     // zero decisions with open questions is lawfully possible and visible.
     let questions = array(&view["questions"]);

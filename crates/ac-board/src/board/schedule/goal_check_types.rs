@@ -57,4 +57,4 @@ pub struct GoalCheck {
     pub items: Vec<CheckItem>,
 }
 
-pub const LATE_AFTER: u64 = 1800;
+pub(crate) const LATE_AFTER: u64 = 1800;

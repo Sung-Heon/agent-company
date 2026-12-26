@@ -131,7 +131,7 @@ fn rows<'a>(sample: &'a Value, goal: &str) -> Vec<&'a Value> {
     out
 }
 
-pub fn read_goal(
+pub(crate) fn read_goal(
     db: &Connection,
     sample: Option<&Value>,
     goal: &str,

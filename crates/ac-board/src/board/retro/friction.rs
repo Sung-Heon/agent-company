@@ -2,7 +2,7 @@ use super::{Checkpoints, Connection, Result, in_window};
 
 /// Only the first comment per task and cause counts. After the first window,
 /// the body posted in the same transaction separates runs even within a second.
-pub fn lines(db: &Connection, start: &str, end: &str) -> Result<Vec<super::Item>> {
+pub(crate) fn lines(db: &Connection, start: &str, end: &str) -> Result<Vec<super::Item>> {
     let boundary = Checkpoints::read(db)?.comment;
     let mut query = db.prepare(
         "SELECT substr(t.target_key,6), c.id, c.body, c.recorded_at, c.sequence

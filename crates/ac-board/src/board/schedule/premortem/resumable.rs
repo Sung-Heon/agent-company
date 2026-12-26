@@ -11,7 +11,11 @@ fn event(wait: &str) -> String {
     format!("resume-{}", crate::storage::digest(wait.as_bytes()))
 }
 
-pub fn untaken(released: bool, start: Option<&crate::board::StartHold>, since: &str) -> String {
+pub(crate) fn untaken(
+    released: bool,
+    start: Option<&crate::board::StartHold>,
+    since: &str,
+) -> String {
     match start {
         _ if released => format!("is released by accepted prerequisites, untaken since {since}"),
         Some(start) => format!(
@@ -22,7 +26,7 @@ pub fn untaken(released: bool, start: Option<&crate::board::StartHold>, since: &
     }
 }
 
-pub fn pickup<'a>(
+pub(crate) fn pickup<'a>(
     task: &'a Task,
     wait: Option<&'a Report>,
     tasks: &'a [Task],
@@ -36,7 +40,7 @@ fn unchanged(old: &Value, now: &Value) -> bool {
     super::generated::same_observation(old["phase"] == now["phase"], old["report"] == now["report"])
 }
 
-pub fn released<'a>(task: &'a Task, tasks: &[Task]) -> Option<&'a Report> {
+pub(crate) fn released<'a>(task: &'a Task, tasks: &[Task]) -> Option<&'a Report> {
     prerequisites::current_wait(task)
         .filter(|_| prerequisites::released(task, prerequisites::among(tasks)))
 }
@@ -55,7 +59,7 @@ fn since<'a>(task: &'a Task, wait: &'a Report, tasks: &'a [Task]) -> &'a str {
         })
 }
 
-pub fn live<C>(
+pub(crate) fn live<C>(
     db: &Connection,
     threads: &[Thread<C>],
     (questions, wait): (&mut Option<Vec<QuestionView>>, board::ReportWait),

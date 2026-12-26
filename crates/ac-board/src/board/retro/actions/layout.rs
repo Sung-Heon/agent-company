@@ -3,10 +3,10 @@ use crate::board::generated::Effect;
 use crate::journal::Verdict;
 use crate::journal::types::Task;
 
-pub const ROW_LIMIT: usize = 384;
-pub const ACCEPTED_SLICE: usize = 768;
-pub const UNFINISHED_SLICE: usize = 384;
-pub const BODY_BUDGET: usize = 2048;
+pub(crate) const ROW_LIMIT: usize = 384;
+pub(crate) const ACCEPTED_SLICE: usize = 768;
+pub(crate) const UNFINISHED_SLICE: usize = 384;
+pub(crate) const BODY_BUDGET: usize = 2048;
 
 fn prefix_bytes(value: &str, max: usize) -> String {
     let mut out = String::new();
@@ -30,7 +30,7 @@ fn cut_bytes(value: &str, max: usize) -> String {
     format!("{}{ELLIPSIS}", prefix_bytes(value, max - ELLIPSIS.len()))
 }
 
-pub fn compact_accepted(effect: Effect, record: &Option<Record>, budget: usize) -> String {
+pub(crate) fn compact_accepted(effect: Effect, record: &Option<Record>, budget: usize) -> String {
     let label = record.as_ref().map_or_else(
         || effect_label(effect).to_owned(),
         |r| claimed_label(effect, r),
@@ -54,14 +54,14 @@ pub fn compact_accepted(effect: Effect, record: &Option<Record>, budget: usize) 
     format!("{prefix}{evidence} ({actor})")
 }
 
-pub fn compact_row(task: &str, title: &str, phase: &str) -> String {
+pub(crate) fn compact_row(task: &str, title: &str, phase: &str) -> String {
     let prefix = format!("\n- {task} · ");
     let suffix = format!(" · {phase}");
     let room = ROW_LIMIT.saturating_sub(prefix.len() + suffix.len());
     format!("{prefix}{}{suffix}", cut_bytes(title, room))
 }
 
-pub fn accepted_row(
+pub(crate) fn accepted_row(
     task: &Task,
     title: &str,
     owner: &str,
@@ -75,7 +75,7 @@ pub fn accepted_row(
         .unwrap_or_else(|| compact_accepted_row(&task.id, title, effect, record))
 }
 
-pub fn compact_accepted_row(
+pub(crate) fn compact_accepted_row(
     task: &str,
     title: &str,
     effect: Effect,
@@ -117,7 +117,7 @@ fn full_row(
     (line.len() <= ROW_LIMIT).then_some(line)
 }
 
-pub fn open_row(
+pub(crate) fn open_row(
     task: &Task,
     title: &str,
     owner: &str,
@@ -130,7 +130,7 @@ pub fn open_row(
         .unwrap_or_else(|| compact_row(&task.id, title, phase))
 }
 
-pub struct Row {
+pub(crate) struct Row {
     pub id: String,
     pub line: String,
     pub accepted_at: String,
@@ -139,7 +139,7 @@ pub struct Row {
     pub last_listed: Option<String>,
 }
 
-pub fn take_rows(
+pub(crate) fn take_rows(
     candidates: Vec<Row>,
     cap: usize,
     chosen: &mut Vec<Row>,
@@ -157,7 +157,7 @@ pub fn take_rows(
     used
 }
 
-pub fn add_leftover(
+pub(crate) fn add_leftover(
     mut rows: Vec<Row>,
     chosen: &mut Vec<Row>,
     total_budget: usize,

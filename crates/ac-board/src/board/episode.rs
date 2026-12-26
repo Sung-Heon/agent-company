@@ -56,12 +56,16 @@ impl Episode {
         })
     }
 
-    pub fn current(db: &Connection, task: &str, sortie: &str) -> Result<Option<String>> {
+    pub(crate) fn current(db: &Connection, task: &str, sortie: &str) -> Result<Option<String>> {
         let last = Self::last(db, task, sortie)?;
         Ok((last.stage == Some(Idle::Alert)).then(|| idle_key(sortie, last.finished, Idle::Alert)))
     }
 
-    pub fn notice(db: &Connection, task: &str, sortie: &str) -> Result<Option<(String, u64)>> {
+    pub(crate) fn notice(
+        db: &Connection,
+        task: &str,
+        sortie: &str,
+    ) -> Result<Option<(String, u64)>> {
         let Some((key, finished, stage)) = Self::latest(db, task, sortie)? else {
             return Ok(None);
         };

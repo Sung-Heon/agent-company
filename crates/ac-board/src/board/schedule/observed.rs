@@ -7,7 +7,7 @@ use crate::journal::{Journal, types::Task};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-pub fn work(
+pub(crate) fn work(
     db: &Connection,
     journal: &Journal,
     (threads, questions): (&[Thread], &[QuestionView]),
@@ -42,11 +42,11 @@ pub fn work(
     }
     Ok((goals, Facts { hints, reviewers }))
 }
-pub struct Facts {
+pub(crate) struct Facts {
     pub hints: Value,
     reviewers: HashMap<String, String>,
 }
-pub fn observation(
+pub(crate) fn observation(
     task: &Task,
     work: &board::GoalWork,
     threads: &[Thread],
@@ -69,7 +69,7 @@ pub fn observation(
         "landing":landing,"reviewer":facts.reviewers.get(&task.id)
     })
 }
-pub fn holds(stored: &Value, now: &Value, sampled_landing: Option<&Value>) -> bool {
+pub(crate) fn holds(stored: &Value, now: &Value, sampled_landing: Option<&Value>) -> bool {
     let (Some(stored), Some(now)) = (stored.as_object(), now.as_object()) else {
         return false;
     };

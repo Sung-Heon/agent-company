@@ -21,15 +21,15 @@ use std::{path::Path, time::Duration};
 use summary::Item;
 
 /// The default KST clock hour of the first daily retro.
-pub const DEFAULT_HOUR: u64 = 9;
+pub(crate) const DEFAULT_HOUR: u64 = 9;
 /// The default KST clock minute.
-pub const DEFAULT_MINUTE: u64 = 0;
+pub(crate) const DEFAULT_MINUTE: u64 = 0;
 /// The default period in hours, one daily window.
-pub const DEFAULT_PERIOD: u64 = 24;
+pub(crate) const DEFAULT_PERIOD: u64 = 24;
 /// The smallest period in hours, one hour.
-pub const MIN_PERIOD: u64 = 1;
+pub(crate) const MIN_PERIOD: u64 = 1;
 /// The largest period in hours, one week.
-pub const MAX_PERIOD: u64 = 168;
+pub(crate) const MAX_PERIOD: u64 = 168;
 const HOUR_KEY: &str = "retro_hour_kst";
 const MINUTE_KEY: &str = "retro_minute_kst";
 const PERIOD_KEY: &str = "retro_period_hours";
@@ -40,7 +40,7 @@ const COMMENT_CURSOR: &str = "retro_comment_sequence";
 
 /// The stored retro schedule: a KST clock time and a period in hours.
 #[derive(Debug, Clone)]
-pub struct Settings {
+pub(crate) struct Settings {
     pub hour: u64,
     pub minute: u64,
     pub period_hours: u64,
@@ -58,7 +58,7 @@ fn setting(db: &Connection, key: &str, default: u64) -> Result<u64> {
 }
 
 /// The stored schedule, or the defaults when nothing is stored yet.
-pub fn settings(db: &Connection) -> Result<Settings> {
+pub(crate) fn settings(db: &Connection) -> Result<Settings> {
     Ok(Settings {
         hour: setting(db, HOUR_KEY, DEFAULT_HOUR)?,
         minute: setting(db, MINUTE_KEY, DEFAULT_MINUTE)?,
@@ -352,7 +352,7 @@ fn retro_id(window_end: &str) -> String {
     format!("retro-{}", window_end.replace(['-', ':', 'T', 'Z'], ""))
 }
 
-pub fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+pub(crate) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
     post_indexed(db, key, thread, body, at, None)
 }
 

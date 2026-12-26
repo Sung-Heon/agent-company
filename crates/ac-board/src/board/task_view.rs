@@ -129,7 +129,7 @@ pub fn questions<C>(
     Ok(questions)
 }
 
-pub fn owed_replies(history: &mut history::History, thread_ids: Option<&[String]>) {
+pub(crate) fn owed_replies(history: &mut history::History, thread_ids: Option<&[String]>) {
     if let Some(ids) = thread_ids {
         history
             .owed_replies
@@ -146,7 +146,7 @@ pub fn delivery(view: &mut crate::board::delivery::Projection, thread_ids: &[Str
 
 /// A task read rebuilds only its own opening words; sibling work opened from the same
 /// conversation would otherwise reconstruct every older source it saw.
-pub fn history_sources(interpretations: &[Value], task: Option<&str>) -> Vec<Value> {
+pub(crate) fn history_sources(interpretations: &[Value], task: Option<&str>) -> Vec<Value> {
     let keep = |row: &&Value| task.is_none_or(|t| row["kind"] != "work" || row["object"] == t);
     interpretations.iter().filter(keep).cloned().collect()
 }
@@ -157,7 +157,7 @@ pub struct CommentFacts {
     pub opened_by_commander: bool,
 }
 
-pub type Facts = std::collections::HashMap<String, CommentFacts>;
+pub(crate) type Facts = std::collections::HashMap<String, CommentFacts>;
 
 pub struct Said {
     pub facts: Facts,
@@ -166,7 +166,13 @@ pub struct Said {
 }
 
 impl Said {
-    pub fn ordinary(&self, viewer: Option<&str>, thread: &str, actor: &str, id: &str) -> bool {
+    pub(crate) fn ordinary(
+        &self,
+        viewer: Option<&str>,
+        thread: &str,
+        actor: &str,
+        id: &str,
+    ) -> bool {
         let row = self.facts.get(thread);
         !self.landing.contains(id)
             && !is_dropped(

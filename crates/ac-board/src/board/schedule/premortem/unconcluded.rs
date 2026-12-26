@@ -2,14 +2,14 @@ use super::{Connection, Result, Value, json, retro};
 use crate::board::Goal;
 use crate::journal::outcomes;
 
-pub const PREFIX: &str = "outcome-";
+pub(crate) const PREFIX: &str = "outcome-";
 
 fn event(mission: &str, work_key: &str) -> String {
     let basis = json!([mission, work_key]).to_string();
     format!("{PREFIX}{}", crate::storage::digest(basis.as_bytes()))
 }
 
-pub fn sample(
+pub(crate) fn sample(
     db: &Connection,
     goal: &Goal,
     revision: u64,
@@ -41,7 +41,7 @@ pub fn sample(
     ))
 }
 
-pub fn live(db: &Connection, sample: Option<&Value>, found: &str) -> Result<bool> {
+pub(crate) fn live(db: &Connection, sample: Option<&Value>, found: &str) -> Result<bool> {
     let Some(mission) = sample.and_then(|s| s["unconcluded"][found]["goal"].as_str()) else {
         return Ok(false);
     };

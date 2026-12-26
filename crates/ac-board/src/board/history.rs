@@ -20,7 +20,7 @@ pub struct History {
     pub terminal: Option<terminal::Terminal>,
 }
 
-pub fn read(
+pub(crate) fn read(
     tx: &Connection,
     session: Option<&str>,
     threads: &[Thread],
@@ -131,7 +131,7 @@ pub fn of_task(
     Ok(history)
 }
 
-pub fn readers(tx: &Connection, thread: &str) -> Result<Vec<Reader>> {
+pub(crate) fn readers(tx: &Connection, thread: &str) -> Result<Vec<Reader>> {
     let mut statement = tx.prepare(
         "SELECT a.session,c.id,a.amendment,
                 coalesce((SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id),0)

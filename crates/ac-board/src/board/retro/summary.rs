@@ -1,9 +1,9 @@
 use super::{Connection, Result};
 use serde_json::{Value, json};
 
-pub struct Item(pub String, pub Value);
+pub(crate) struct Item(pub String, pub Value);
 
-pub fn exchange(db: &Connection) -> Result<String> {
+pub(crate) fn exchange(db: &Connection) -> Result<String> {
     let readings = super::super::readings::all(db)?;
     let line = match readings
         .iter()
@@ -20,7 +20,7 @@ pub fn exchange(db: &Connection) -> Result<String> {
     ))
 }
 
-pub fn details(
+pub(crate) fn details(
     mut body: String,
     sections: [(&str, &str, &[Item]); 5],
     footer: &str,

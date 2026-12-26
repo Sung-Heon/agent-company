@@ -7,7 +7,7 @@ fn number(value: &Value) -> String {
         .map_or_else(|| "기록 없음".to_owned(), |n| n.to_string())
 }
 
-pub fn append(lines: &mut Vec<String>, stalled: &Value) {
+pub(crate) fn append(lines: &mut Vec<String>, stalled: &Value) {
     if stalled["main_missing"].as_bool() == Some(true) {
         lines.push("stalled main missing (the company lead has no active receiver)".into());
     }

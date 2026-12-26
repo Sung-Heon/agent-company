@@ -207,7 +207,7 @@ pub struct PendingAnswer {
 }
 
 impl PendingAnswer {
-    pub fn of(question: &crate::board::types::Question) -> Self {
+    pub(crate) fn of(question: &crate::board::types::Question) -> Self {
         Self {
             who: question.respondent.clone(),
             thread: question.thread.clone(),

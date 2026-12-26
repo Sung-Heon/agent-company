@@ -80,14 +80,14 @@ pub struct Judged {
 }
 
 /// The `work` interpretations and the journal's tasks, read once per snapshot.
-pub struct Index<'a> {
+pub(crate) struct Index<'a> {
     pairs: Vec<(String, String)>,
     records: HashMap<(&'a str, &'a str), &'a Value>,
     tasks: HashMap<&'a str, &'a Task>,
 }
 
 impl<'a> Index<'a> {
-    pub fn new(interpretations: &'a [Value], journal: &'a Journal) -> Self {
+    pub(crate) fn new(interpretations: &'a [Value], journal: &'a Journal) -> Self {
         let mut pairs = vec![];
         let mut records = HashMap::new();
         for record in interpretations.iter().filter(|i| i["kind"] == "work") {
@@ -109,7 +109,7 @@ impl<'a> Index<'a> {
     /// The tasks `work` made from `thread`, by Lean `named` over the `work` pairs alone. Lean
     /// `concerned` is not used: it widens to every task of a named mission, which would show a
     /// sibling task of the same goal that this conversation never produced.
-    pub fn of(&self, thread: &str, goals: &HashMap<&String, &GoalWork>) -> Vec<Derived> {
+    pub(crate) fn of(&self, thread: &str, goals: &HashMap<&String, &GoalWork>) -> Vec<Derived> {
         generated::named(thread, &None, &[], &self.pairs)
             .iter()
             .filter_map(|id| {

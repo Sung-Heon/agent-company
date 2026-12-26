@@ -1,14 +1,14 @@
 use super::{COMMENT_CURSOR, JOURNAL_CURSOR, REQUEST_CURSOR, Result, store};
 use rusqlite::{Connection, OptionalExtension};
 
-pub struct Checkpoints {
+pub(crate) struct Checkpoints {
     pub journal: Option<i64>,
     pub request: Option<i64>,
     pub comment: Option<i64>,
 }
 
 impl Checkpoints {
-    pub fn read(db: &Connection) -> Result<Self> {
+    pub(crate) fn read(db: &Connection) -> Result<Self> {
         let cursor = |key: &str| -> Result<Option<i64>> {
             Ok(db
                 .query_row(
@@ -37,12 +37,12 @@ impl Checkpoints {
         })
     }
 
-    pub fn legacy(&self) -> bool {
+    pub(crate) fn legacy(&self) -> bool {
         self.journal.is_none() || self.request.is_none() || self.comment.is_none()
     }
 }
 
-pub fn save_cursors(tx: &Connection) -> Result<()> {
+pub(crate) fn save_cursors(tx: &Connection) -> Result<()> {
     for (key, table) in [
         (JOURNAL_CURSOR, "journal"),
         (REQUEST_CURSOR, "workspace_requests"),

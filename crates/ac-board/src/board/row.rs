@@ -7,7 +7,7 @@ use crate::board::{
 use crate::journal::types::{GateStatus, Outcome};
 
 /// What each question asks about: its conversation's target, the work it affects and its state.
-pub type Ask = (Option<String>, Vec<String>, Asking);
+pub(crate) type Ask = (Option<String>, Vec<String>, Asking);
 
 pub fn asks<C>(threads: &[Thread<C>], questions: &[QuestionView]) -> Vec<Ask> {
     questions

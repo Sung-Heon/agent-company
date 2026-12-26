@@ -197,7 +197,7 @@ fn comments_where(tx: &Connection, wanted: &str, ids: &[&str]) -> Result<Vec<Com
     Ok(comments)
 }
 
-pub struct SelectedPreview {
+pub(crate) struct SelectedPreview {
     pub comments: Vec<Comment>,
     pub selected: Option<String>,
     pub comment_cursor: Option<i64>,
@@ -208,7 +208,7 @@ pub struct SelectedPreview {
 const SELECTED_BUDGET: i64 = 64 * 1024;
 const UNSENT_BUDGET: i64 = 16 * SELECTED_BUDGET;
 
-pub fn preview(
+pub(crate) fn preview(
     tx: &Connection,
     threads: &[Thread],
     screen: Screen<'_>,

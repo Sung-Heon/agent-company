@@ -8,15 +8,15 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
 /// The default open-goal WIP limit of a store that never stored one.
-pub const DEFAULT_LIMIT: u64 = 5;
+pub(crate) const DEFAULT_LIMIT: u64 = 5;
 /// The smallest limit the commander may set.
-pub const MIN_LIMIT: u64 = 1;
+pub(crate) const MIN_LIMIT: u64 = 1;
 /// The largest limit the commander may set.
-pub const MAX_LIMIT: u64 = 100;
+pub(crate) const MAX_LIMIT: u64 = 100;
 const KEY: &str = "max_open_goals";
 
 /// The stored open-goal WIP limit, or the default when no row is stored yet.
-pub fn limit(db: &Connection) -> Result<u64> {
+pub(crate) fn limit(db: &Connection) -> Result<u64> {
     let stored: Option<i64> = db
         .query_row(
             "SELECT value FROM workspace_settings WHERE key=?1",
@@ -28,7 +28,7 @@ pub fn limit(db: &Connection) -> Result<u64> {
 }
 
 /// Open goals counted from the journal: a mission whose work is not closed is open.
-pub fn open_count(db: &Connection) -> Result<u64> {
+pub(crate) fn open_count(db: &Connection) -> Result<u64> {
     Ok(open_goals(db)?.0)
 }
 

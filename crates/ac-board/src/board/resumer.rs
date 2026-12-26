@@ -10,7 +10,7 @@ use crate::journal::{
 use std::collections::{HashMap, HashSet};
 
 impl super::GoalWork {
-    pub fn with_wait_step(mut self, task: &Task, journal: &Journal) -> Self {
+    pub(crate) fn with_wait_step(mut self, task: &Task, journal: &Journal) -> Self {
         if !self.undecided
             && let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
         {

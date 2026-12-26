@@ -17,7 +17,7 @@ mod resumable;
 mod unconcluded;
 pub use recorded::{Latest, failure, latest, latest_attempt};
 
-pub const DEVICE: &str = "goal-premortem";
+pub(crate) const DEVICE: &str = "goal-premortem";
 
 fn pickup(task: &str, revision: u64, generation: u64) -> String {
     let basis = json!([task, revision, generation]);
@@ -53,7 +53,7 @@ fn pickup_age_counts_only_complete_seconds() {
     assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
 }
 
-pub fn pause<C>(
+pub(crate) fn pause<C>(
     db: &Connection,
     threads: &[Thread<C>],
     (questions, wait): (&[QuestionView], ReportWait),
@@ -69,7 +69,7 @@ pub fn pause<C>(
     wait(db, questions, task, report)
 }
 
-pub fn sample(
+pub(crate) fn sample(
     db: &Connection,
     root: &Path,
     now: u64,
