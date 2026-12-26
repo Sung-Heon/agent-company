@@ -5,7 +5,7 @@ use super::{latest_verify, successful_steps};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub(super) const SUITES: [(&str, u64); 4] = [("formal", 1), ("rust", 6), ("web", 5), ("docs", 1)];
+pub(super) const SUITES: [(&str, u64); 4] = [("formal", 1), ("rust", 5), ("web", 5), ("docs", 1)];
 
 pub(super) fn parts() -> Value {
     let listed = SUITES.map(|(name, parts)| (name.to_owned(), json!(Vec::from_iter(1..=parts))));

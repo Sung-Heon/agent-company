@@ -129,7 +129,7 @@ jobs:
     if: needs.plan.outputs.execute == 'true' && needs.plan.outputs.profile != 'docs-only'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    # Each part builds the tests and runs its share of every test binary.
+    # The last part checks the terminal server; the others share every test binary.
     strategy:
       fail-fast: false
       matrix:
