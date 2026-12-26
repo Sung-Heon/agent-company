@@ -413,7 +413,7 @@ pub fn record() -> Result {
 
 fn deletions(mut caches: Vec<Value>, closed: impl Fn(u64) -> bool) -> Result<Vec<(u64, String)>> {
     caches.sort_by(|a, b| b["created_at"].as_str().cmp(&a["created_at"].as_str()));
-    let (mut lean, mut verify) = (0, 0);
+    let (mut lean, mut deps) = (0, 0);
     let mut ids = Vec::new();
     for row in caches {
         let reference = row["ref"].as_str().ok_or("Invalid cache ref")?;
@@ -429,12 +429,12 @@ fn deletions(mut caches: Vec<Value>, closed: impl Fn(u64) -> bool) -> Result<Vec
             .and_then(|s| s.strip_suffix("/merge"))
             .and_then(|n| n.parse().ok());
         let is_lean = key.starts_with("lean-");
-        let is_verify = key.starts_with("verify-");
-        let newer = if is_lean { &mut lean } else { &mut verify };
-        if prune_cache(main, is_lean, is_verify, pull.is_some_and(&closed), *newer) {
+        let is_deps = key.starts_with("rust-deps-");
+        let newer = if is_lean { &mut lean } else { &mut deps };
+        if prune_cache(main, is_lean, is_deps, pull.is_some_and(&closed), *newer) {
             ids.push((id, format!("{id} {key} {reference} {bytes} bytes")));
         }
-        if main && (is_lean || is_verify) {
+        if main && (is_lean || is_deps) {
             *newer += 1;
         }
     }

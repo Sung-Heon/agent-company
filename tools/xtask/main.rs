@@ -446,6 +446,7 @@ fn dispatch(args: &[&str]) -> Result {
             pins::ci_pnpm()?;
             phase("Web dependency install", prepare::web)
         }
+        ["ci-deps"] => run(test_command(false, &[])?.arg("--no-run")),
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => rust_parts::verify(),
         ["ci-static"] => phase("Rust format", format_rust)
