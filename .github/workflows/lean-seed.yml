@@ -59,3 +59,22 @@ jobs:
             crates/*/src/**/spec/.lake
             crates/ac-cli/spec/.lake
           key: ${{ steps.setup.outputs.lean_cache_primary_key }}
+
+  rust-deps-seed:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.ref == 'refs/heads/main'
+    concurrency: rust-deps-seed
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/rust-deps
+        with:
+          seed: 'true'

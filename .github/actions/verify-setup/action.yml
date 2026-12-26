@@ -3,7 +3,7 @@ description: Restore the shared Cargo and Lean caches, and set up Node when aske
 
 inputs:
   tool-cache:
-    description: Select the Cargo downloads or none.
+    description: Select the Cargo downloads and compiled third-party crates, or none.
     required: false
     default: 'none'
   lookup-only:
@@ -26,12 +26,6 @@ outputs:
   cargo_sources_primary_key:
     description: The shared Docs and Web download key, for the Docs save step.
     value: ${{ steps.cargo-sources.outputs.cache-primary-key }}
-  rust_deps_hit:
-    description: Whether the compiled third-party crates hit their exact key.
-    value: ${{ steps.rust-deps.outputs.cache-hit }}
-  rust_deps_primary_key:
-    description: The compiled third-party crates key, for the save step.
-    value: ${{ steps.rust-deps.outputs.cache-primary-key }}
   lean_cache_hit:
     description: Whether the Lean cache restore hit the exact key.
     value: ${{ steps.lean.outputs.cache-hit }}
@@ -49,11 +43,7 @@ runs:
         path: ${{ env.CARGO_SOURCE_CACHE_PATHS }}
         key: cargo-source-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'tools/Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
     - if: inputs.tool-cache == 'cargo-sources' && inputs.lookup-only != 'true'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      id: rust-deps
-      with:
-        path: ${{ env.RUST_DEPS_CACHE_PATHS }}
-        key: rust-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml') }}
+      uses: ./.github/actions/rust-deps
     - if: inputs.lean == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: lean

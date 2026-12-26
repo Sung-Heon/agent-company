@@ -53,8 +53,8 @@ theorem verify_reuse_iff (sameTree environmentClean clean notForced : Bool) :
     verifyReuse sameTree environmentClean clean notForced = true ↔
       sameTree = true ∧ environmentClean = true ∧ clean = true ∧ notForced = true := by simp [verifyReuse, and_assoc]
 
-def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
-  closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))
+def pruneCache (main lean single closedPull : Bool) (newer : Nat) : Bool :=
+  closedPull || (main && ((lean && 2 ≤ newer) || (single && 1 ≤ newer)))
 
 def sourceAllowed (rust formal installShell svelte : Bool) : Bool :=
   rust || formal || installShell || svelte

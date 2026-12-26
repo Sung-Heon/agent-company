@@ -14,9 +14,6 @@ env:
   CARGO_SOURCE_CACHE_PATHS: |
     ~/.cargo/registry/cache
     ~/.cargo/registry/index
-  RUST_DEPS_CACHE_PATHS: |
-    target/debug/build/*
-    !target/debug/build/ac-*
 
 # Prerequirement: the pull_request run already verified the exact merged
 # tree, so a main push for that same tree is skipped by the plan job. A push
@@ -143,8 +140,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - id: setup
-        uses: ./.github/actions/verify-setup
+      - uses: ./.github/actions/verify-setup
         with:
           tool-cache: 'cargo-sources'
           lean: 'true'
@@ -168,12 +164,6 @@ jobs:
         env:
           RUST_TEST_THREADS: 8
           CI_PART: ${{ matrix.part }}
-      - name: Save the compiled third-party crates (on a miss)
-        if: matrix.part == 1 && steps.setup.outputs.rust_deps_hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ env.RUST_DEPS_CACHE_PATHS }}
-          key: ${{ steps.setup.outputs.rust_deps_primary_key }}
       - name: Save the tracer (main only, on a miss)
         if: github.ref == 'refs/heads/main' && matrix.part == 1 && steps.tracer.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

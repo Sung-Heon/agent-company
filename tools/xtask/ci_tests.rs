@@ -416,7 +416,15 @@ pub fn cases() -> Result {
     jobs["docs"]["result"] = json!("failure");
     assert!(require(&jobs).is_err());
     let caches = [
-        "lean-c", "lean-b", "lean-a", "verify-b", "verify-a", "other", "pr", "pr", "pr",
+        "lean-c",
+        "lean-b",
+        "lean-a",
+        "rust-deps-b",
+        "rust-deps-a",
+        "other",
+        "pr",
+        "pr",
+        "pr",
     ]
     .iter()
     .enumerate()

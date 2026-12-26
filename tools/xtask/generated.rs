@@ -67,8 +67,8 @@ pub fn verify_reuse(same_tree: bool, environment_clean: bool, clean: bool, not_f
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn prune_cache(main: bool, lean: bool, verify: bool, closed_pull: bool, newer: u64) -> bool {
-    closed_pull || (main && ((lean && (2 <= newer)) || (verify && (1 <= newer))))
+pub fn prune_cache(main: bool, lean: bool, single: bool, closed_pull: bool, newer: u64) -> bool {
+    closed_pull || (main && ((lean && (2 <= newer)) || (single && (1 <= newer))))
 }
 
 #[cfg(test)]
