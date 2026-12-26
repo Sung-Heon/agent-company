@@ -1,8 +1,8 @@
 use super::{history, snapshot, task_view};
 use crate::journal;
 use crate::workspace::{
-    Result, authority, board, conversation, delivery, lifecycle, mcp, officer, promises,
-    repositories, threads, types::*, wiki, wip, worker,
+    Result, authority, board, conversation, delivery, landing::notice, lifecycle, mcp, officer,
+    promises, repositories, threads, types::*, wiki, wip, worker,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -128,10 +128,15 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             threads: &only,
             history: true,
         };
-        let pending =
-            delivery::pending_for(tx, None, &every, Some(within), false, false, |_, _| {
-                Ok(None)
-            })?;
+        let pending = delivery::pending_for(
+            tx,
+            None,
+            (&every, notice::refresh),
+            Some(within),
+            false,
+            false,
+            |_, _| Ok(None),
+        )?;
         let known = (every.as_slice(), questions.as_slice());
         stopped(tx, root, &mut goals, known, &journal, &interpretations)?;
 

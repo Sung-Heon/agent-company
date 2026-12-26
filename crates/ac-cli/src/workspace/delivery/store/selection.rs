@@ -1,28 +1,32 @@
 use super::{
-    Connection, Pending, Result, generated, main_history, pending_for, threads, ws_generated,
+    Connection, Pending, Refresh, Result, generated, main_history, pending_for, threads,
+    ws_generated,
 };
-use crate::workspace::landing::external;
 
 // Only the board displays due_at. Claim reads the hold and age in its own transaction.
 pub(in crate::workspace::delivery) fn pending(
     db: &Connection,
     session: Option<&str>,
+    refresh: Refresh,
 ) -> Result<Vec<Pending>> {
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, session, &routes, None, false, false, |_, _| Ok(None))
+    let every = (routes.as_slice(), refresh);
+    pending_for(db, session, every, None, false, false, |_, _| Ok(None))
 }
 
 pub(in crate::workspace::delivery) fn marker_rows(
     db: &Connection,
     scope: &super::super::Mark,
+    refresh: Refresh,
 ) -> Result<Vec<Pending>> {
-    if matches!(scope, super::super::Mark::Dispatch) {
-        return pending(db, None);
-    }
     // Refresh writes the main marker unconditionally. Only commander input can
     // require a worker marker (refresh_preserves_the_hook).
+    let commander_only = !matches!(scope, super::super::Mark::Dispatch);
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, None, &routes, None, true, false, |_, _| Ok(None))
+    let every = (routes.as_slice(), refresh);
+    pending_for(db, None, every, None, commander_only, false, |_, _| {
+        Ok(None)
+    })
 }
 
 // An answer to a question that a session asked while it was bound main, for the current main.
@@ -183,20 +187,6 @@ pub(super) fn rules(
          WHERE report IS NOT NULL AND json_extract(source,'$.kind')='landing_review'
          AND json_type(source,'$.record.main')='true'",
     )?;
-    db.create_scalar_function(
-        "answered_review",
-        4,
-        FunctionFlags::SQLITE_DETERMINISTIC,
-        |c| {
-            Ok(external::answered(
-                &c.get::<String>(0)?,
-                &c.get::<String>(1)?,
-                &c.get::<String>(2)?,
-                c.get(3)?,
-            ))
-        },
-    )?;
-    #[rustfmt::skip] db.create_scalar_function("review_subject",1,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(external::subject(&c.get::<String>(0)?)))?;
     // Use the same occurrence key and author as duty accounting. This view stays live
     // even when a clock tick ends an occurrence without appending a request.
     db.execute_batch(&format!(
@@ -247,14 +237,10 @@ pub(in crate::workspace) fn selected_ids(
     db: &Connection,
     thread: &str,
     session: &str,
+    refresh: Refresh,
 ) -> Vec<String> {
-    super::pending(db, Some(session)).unwrap();
-    db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))
-        .unwrap()
-        .query_map([thread, session], |r| r.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
+    super::pending(db, Some(session), refresh).unwrap();
+    receipt_fact_selected_ids(db, thread, session).unwrap()
 }
 
 /// Run the production unread selection for one thread and receiver after the

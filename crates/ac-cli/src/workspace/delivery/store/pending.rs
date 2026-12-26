@@ -1,7 +1,7 @@
 use super::{Connection, ENGINE, Result, UNREAD, prior, rules, threads};
 use crate::workspace::delivery::{
     generated,
-    types::{Pending, PendingMessage, Projection},
+    types::{Pending, PendingMessage, Projection, Refresh, told},
 };
 use rusqlite::params;
 use std::collections::HashSet;
@@ -61,7 +61,7 @@ pub(in crate::workspace) struct Within<'a> {
 pub(in crate::workspace) fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
-    every: &[crate::workspace::types::Thread<C>],
+    (every, refresh): (&[crate::workspace::types::Thread<C>], Refresh<C>),
     only: Option<Within<'_>>,
     markers_only: bool,
     detail: bool,
@@ -70,9 +70,7 @@ pub(in crate::workspace) fn pending_for<C>(
     let reach = only.filter(|only| !only.history).map(|only| only.threads);
     rules(db, reach)?;
     prior::refresh(db, reach)?;
-    crate::workspace::landing::notice::refresh(db, every)?;
-    crate::workspace::landing::notice::refresh_assessments(db, every)?;
-    crate::workspace::schedule::premortem::refresh(db, every)?;
+    refresh(db, every)?;
     pending_refreshed(db, session, every, only, markers_only, detail, deadline)
 }
 
@@ -153,7 +151,7 @@ pub fn stopped_refreshed<C>(
     for owner in owners {
         let session = Some(*owner);
         let mut seen = super::receivers_of(db, session)?;
-        seen.retain(|seen| crate::workspace::board::told(seen).is_some());
+        seen.retain(|seen| told(seen).is_some());
         if !seen.is_empty() {
             let when = |thread: &str, id: &str| due(db, thread, id);
             let own = pending_refreshed(db, session, every, None, false, false, when)?;

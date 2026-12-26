@@ -1,4 +1,7 @@
-use super::{Mark, generated, store as attempts, types::Channel};
+use super::{
+    Mark, generated, store as attempts,
+    types::{Channel, Checks, Refresh},
+};
 use crate::workspace::reply_config;
 use crate::{
     journal::store::validate_key,
@@ -47,10 +50,11 @@ pub(in crate::workspace) fn mark(
     root: &Path,
     endpoint: &str,
     scope: Mark,
+    refresh: Refresh,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
     let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
-    for row in attempts::marker_rows(db, &scope)? {
+    for row in attempts::marker_rows(db, &scope, refresh)? {
         let held = waiting.entry(row.session).or_default();
         *held = generated::pending_commander(*held, !row.commander.is_empty());
     }
@@ -97,14 +101,21 @@ pub(in crate::workspace) fn mark(
     Ok((waiting, marked))
 }
 
-pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
+pub fn hand(root: &Path, actor: &str, provider: &str, checks: Checks) -> Result<Value> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let adapter = ac_agents::agent(&store::load_session(&db, actor)?.engine);
     let limit = adapter.and_then(|agent| agent.limit());
     let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
     let known = generated::Receiver::Ready;
     let channel = Channel::Hook(limit);
-    let text = attempts::claim(&mut db, root, (actor, provider, None), known, channel)?;
+    let text = attempts::claim(
+        &mut db,
+        root,
+        (actor, provider, None),
+        known,
+        channel,
+        checks,
+    )?;
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 

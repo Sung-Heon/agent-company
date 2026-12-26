@@ -1,6 +1,6 @@
 use super::{Observation, Selection, SnapshotKind, View, project, tag};
 use crate::storage;
-use crate::workspace::{Result, delivery, store::schema, types::*};
+use crate::workspace::{Result, delivery, landing::notice, store::schema, types::*};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::{collections::HashSet, path::Path};
@@ -33,7 +33,8 @@ pub(super) fn deliver(
             owners: &owners,
             history: *history,
         });
-        delivery::project(db, None, &every, only, detail).map_err(|e| e.to_string())
+        delivery::project(db, None, &every, only, detail, notice::refresh)
+            .map_err(|e| e.to_string())
     };
     let Some(db) = beside else {
         return Box::new(move |db| Ok(project(db)?));

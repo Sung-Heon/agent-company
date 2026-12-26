@@ -196,7 +196,7 @@ pub fn home(
                     || work
                         .why
                         .as_deref()
-                        .is_some_and(|w| w.starts_with(super::stops::UNKNOWN)));
+                        .is_some_and(|w| w.starts_with(crate::workspace::delivery::UNKNOWN)));
             if work.undecided {
                 undecided += 1;
             } else if work.held || (work.phase == Phase::Ready && work.start.is_some() && !unread) {
@@ -234,7 +234,9 @@ pub fn home(
             } else if starts("Queue blocked ·") || starts("Not in the landing queue ·") {
                 "queue_blocked"
             } else if unread && !work.held {
-                reason = reason.strip_prefix(super::stops::UNKNOWN).unwrap_or(reason);
+                reason = reason
+                    .strip_prefix(crate::workspace::delivery::UNKNOWN)
+                    .unwrap_or(reason);
                 "unread"
             } else if work.held || work.start.is_some() {
                 "on_hold"
@@ -245,7 +247,7 @@ pub fn home(
             } else if reported && !reviewers.contains_key(&work.task) {
                 reason = super::stops::NO_REVIEWER;
                 "waiting"
-            } else if let Some(unread) = reason.strip_prefix(super::stops::UNKNOWN) {
+            } else if let Some(unread) = reason.strip_prefix(crate::workspace::delivery::UNKNOWN) {
                 reason = unread;
                 "unknown"
             } else if work.why.is_some() {

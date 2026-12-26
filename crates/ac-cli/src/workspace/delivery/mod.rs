@@ -22,7 +22,7 @@ pub(super) use store::{Backlog, check_report, hosts::reach::reach, main_history}
 pub use store::{Only, held, of_session, project, started, stopped_refreshed, tick};
 pub(super) use store::{Within, pending_for};
 pub(super) use types::Pending;
-pub use types::{Observation, Projection};
+pub use types::{Checks, Projection, UNKNOWN, told};
 pub const RULES: &str = generated::RULES;
 
 #[cfg(test)]

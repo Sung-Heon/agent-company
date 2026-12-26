@@ -30,9 +30,6 @@ impl Fixture {
         db.execute_batch(
             r#"
             PRAGMA foreign_keys = ON;
-            CREATE TEMP TABLE live_installs(id TEXT PRIMARY KEY) WITHOUT ROWID;
-            CREATE TEMP TABLE live_premortems(id TEXT PRIMARY KEY) WITHOUT ROWID;
-            CREATE TEMP TABLE live_assessments(id TEXT PRIMARY KEY) WITHOUT ROWID;
             INSERT INTO missions(id,document) VALUES ('m-fact','{}');
             INSERT INTO workspace_sessions(id,document) VALUES
                 ('old1','{"engine":"fixture","provider_session":"p-old1"}'),
@@ -47,6 +44,7 @@ impl Fixture {
             "#,
         )
         .unwrap();
+        crate::workspace::landing::notice::refresh::<()>(&db, &[]).unwrap();
         let request = |operation: &str, session: Option<&str>| {
             let mut command = json!({"operation": operation});
             if let Some(session) = session {

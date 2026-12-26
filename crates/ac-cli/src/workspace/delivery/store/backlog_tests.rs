@@ -56,7 +56,7 @@ fn a_send_that_takes_a_withdrawn_sends_row_moves_the_stamp() {
 fn a_reused_selection_rests_only_for_the_time_left_before_the_full_check() {
     let (root, _) = store();
     let db = crate::storage::read_database(&root.path().join("journal.sqlite3")).unwrap();
-    let backlog = Backlog::default();
+    let backlog = Backlog::new(crate::workspace::server::CHECKS);
     let read = || {
         backlog
             .read(&db, root.path(), "http://fixture")
@@ -64,7 +64,7 @@ fn a_reused_selection_rests_only_for_the_time_left_before_the_full_check() {
             .recheck
     };
     let age = |seconds| {
-        backlog.0.lock().unwrap().as_mut().unwrap().1 =
+        backlog.last.lock().unwrap().as_mut().unwrap().1 =
             Instant::now() - Duration::from_secs(seconds);
     };
     assert_eq!(read(), FULL_CHECK);

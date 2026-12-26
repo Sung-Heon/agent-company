@@ -1,8 +1,10 @@
 use super::{
     Result,
-    delivery::Mark,
+    delivery::{Checks, Mark},
+    landing::notice,
     store,
     types::{ClientRequest, Request},
+    worker::machines::retire,
 };
 use crate::storage;
 use axum::{
@@ -64,6 +66,11 @@ pub(super) struct App {
     views: views::Views,
     response_perf: response_perf::Monitor,
 }
+
+pub(super) const CHECKS: Checks = Checks {
+    refresh: notice::refresh,
+    retired: retire::silent,
+};
 
 #[derive(Clone)]
 pub(super) struct Actor(pub(super) String);
@@ -359,7 +366,7 @@ async fn command(
 
 fn refresh_markers(root: &Path, endpoint: &str, scope: Mark) -> Result<()> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope)?;
+    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope, CHECKS.refresh)?;
     if super::lifecycle::main_session(&db)?.is_some() && !marked {
         return Err("The main session's hook marker could not be written".into());
     }
@@ -372,7 +379,7 @@ async fn hook_claim(
     Json(claim): Json<Value>,
 ) -> ApiResult {
     let session = claim["session"].as_str().unwrap_or_default().to_owned();
-    blocking(move || super::delivery::hand(&app.root, &actor.0, &session)).await
+    blocking(move || super::delivery::hand(&app.root, &actor.0, &session, CHECKS)).await
 }
 
 async fn hook_replies(

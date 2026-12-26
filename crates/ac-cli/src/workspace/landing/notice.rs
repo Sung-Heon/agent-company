@@ -1,11 +1,15 @@
 //! A parked integration may need main even after the review request was delivered.
-use super::{Result, Work, external::Receipt, manual, repair, serial, supervisor};
+use super::{
+    Result, Work,
+    external::{self, Receipt},
+    manual, repair, serial, supervisor,
+};
 use crate::{
     slots::line,
     storage,
     workspace::{conversation, lifecycle, store, types::Thread},
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, functions::FunctionFlags};
 use serde_json::{Value, json};
 use std::cell::OnceCell;
 
@@ -89,9 +93,29 @@ pub(super) fn tell(
     )
 }
 
+pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
+    db.create_scalar_function(
+        "answered_review",
+        4,
+        FunctionFlags::SQLITE_DETERMINISTIC,
+        |c| {
+            Ok(external::answered(
+                &c.get::<String>(0)?,
+                &c.get::<String>(1)?,
+                &c.get::<String>(2)?,
+                c.get(3)?,
+            ))
+        },
+    )?;
+    #[rustfmt::skip] db.create_scalar_function("review_subject",1,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(external::subject(&c.get::<String>(0)?)))?;
+    refresh_installs(db, threads)?;
+    refresh_assessments(db, threads)?;
+    crate::workspace::schedule::premortem::refresh(db, threads)
+}
+
 // As for ended duty posts, suppress obsolete notices before reserving delivery.
 // Read the questions and comments in the claim transaction, without a recursive show.
-pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
+fn refresh_installs<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_installs(id TEXT PRIMARY KEY) WITHOUT ROWID;
         DELETE FROM live_installs;",
@@ -204,10 +228,7 @@ pub(super) fn installed(
 /// (`GoalWork::assessing`). The row is never queued here, since only installed (`done`) rows are
 /// read: Board `an_installed_report_is_assessed_as_unqueued` proves a done queue step leaves the
 /// assessment unchanged, and the delivery test checks that the Board's queue reads `done` so.
-pub(in crate::workspace) fn refresh_assessments<C>(
-    db: &Connection,
-    threads: &[Thread<C>],
-) -> Result<()> {
+fn refresh_assessments<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
     use crate::workspace::board;
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_assessments(id TEXT PRIMARY KEY) WITHOUT ROWID;

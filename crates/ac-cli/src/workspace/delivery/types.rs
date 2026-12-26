@@ -1,5 +1,29 @@
 use super::generated::{Receiver, Refusal};
+use crate::workspace::{Result, types::Thread};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub type Refresh<C = ()> = fn(&Connection, &[Thread<C>]) -> Result<()>;
+
+#[derive(Clone, Copy)]
+pub struct Checks {
+    pub refresh: Refresh,
+    pub retired: fn(&Connection, &Path, &str) -> Result<bool>,
+}
+
+pub const UNKNOWN: &str = "Unknown · ";
+
+pub fn told(seen: &Observation) -> Option<String> {
+    match seen.receiver {
+        Receiver::Question => Some("its terminal has a question open".to_owned()),
+        Receiver::Unanswered => Some(format!(
+            "{UNKNOWN}Overlord did not answer, so whether it still runs cannot be read"
+        )),
+        Receiver::Ambiguous => Some(seen.label.trim_start_matches("Waiting: ").to_owned()),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub struct Message {

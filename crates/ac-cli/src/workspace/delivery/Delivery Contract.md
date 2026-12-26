@@ -142,6 +142,7 @@ There `ac` refuses any moment a subagent raised and otherwise makes one authenti
 For reply checks the controller remembers only the last empty answer keyed by authenticated actor, provider session, peer support and data version.
 A change, restart or missing version forces a fresh read, nonempty answers are always freshly read, and input claims never use the shortcut.
 A claim is granted inside the transaction recording attempt and acknowledgements, only to the registered provider session with unread input and no attempt in flight.
+The [server](../server.rs) must pass the notice refresh and the retired-worker check, and both run inside that transaction.
 Racing hooks get text once and hook and typed send never both go.
 
 The hook text is the typed text of commander messages alone under a first line stating who posted it, where and when, within adapter limit.

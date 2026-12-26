@@ -1,4 +1,4 @@
-use super::{Delivery, Result, WATCHED, hook};
+use super::{Checks, Delivery, Result, WATCHED, hook};
 use crate::journal;
 use rusqlite::{Connection, OptionalExtension};
 use std::{
@@ -51,13 +51,20 @@ pub(super) struct Selected {
     pub(super) recheck: Duration,
 }
 
-#[derive(Default)]
-pub(in crate::workspace) struct Backlog(Mutex<Option<(Vec<String>, Instant, Selected)>>);
+pub(in crate::workspace) struct Backlog {
+    pub(super) checks: Checks,
+    last: Mutex<Option<(Vec<String>, Instant, Selected)>>,
+}
 
 impl Backlog {
+    pub(in crate::workspace) fn new(checks: Checks) -> Self {
+        let last = Mutex::default();
+        Self { checks, last }
+    }
+
     pub(super) fn read(&self, db: &Connection, root: &Path, endpoint: &str) -> Result<Selected> {
         let mut last = self
-            .0
+            .last
             .lock()
             .map_err(|_| "Delivery selection lock failed")?;
         let now = stamp(db)?;
@@ -76,7 +83,13 @@ impl Backlog {
             && crate::workspace::owed::all(db)?
                 .iter()
                 .any(|owed| Some(&owed.session) == main.as_ref());
-        let (waiting, marked) = hook::mark(db, root, endpoint, super::super::Mark::Dispatch)?;
+        let (waiting, marked) = hook::mark(
+            db,
+            root,
+            endpoint,
+            super::super::Mark::Dispatch,
+            self.checks.refresh,
+        )?;
         let unwritten = !marked && waiting.values().any(|needs_hook| *needs_hook);
         let selected = Selected {
             main,
