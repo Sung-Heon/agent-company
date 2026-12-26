@@ -402,6 +402,7 @@ const loading = 'Loading the rest of this conversation…', failed = 'Not all of
 /** Alpha with two pieces of work and Beta with one; each other conversation has more messages than a folded one keeps. */
 async function company() {
   const f = new Fixture();
+  f.hurried = 1000;
   await f.start();
   const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Make first use work.', session: 'fixture-codex' })).result.thread as string;
   await f.enroll();

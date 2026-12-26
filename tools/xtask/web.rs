@@ -225,7 +225,7 @@ pub(super) fn spec_checks(
             .filter(|(id, _)| id.starts_with(&format!("{spec}:")))
             .map(|(_, count)| *count)
             .sum();
-        let parts = tests.div_ceil(14);
+        let parts = tests.div_ceil(10);
         for part in 1..=parts {
             checks.push(Check {
                 name: format!("playwright {spec} {part}/{parts}"),

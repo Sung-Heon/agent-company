@@ -148,6 +148,14 @@ fn serve(stream: TcpStream, state: &Arc<Mutex<ApiState>>) -> std::io::Result<()>
     reader.read_exact(&mut body)?;
     let body = String::from_utf8_lossy(&body).to_string();
     let authorization = headers.get("authorization").cloned().unwrap_or_default();
+    if path == "/api/v2/tailnet/-/acl" {
+        let accepted = authorization == "Bearer fixture-token";
+        state.lock().unwrap().auth_headers.push(authorization);
+        if !accepted {
+            reply(stream, 401, r#"{"message":"unauthorized"}"#, "");
+            return Ok(());
+        }
+    }
     match (method, path) {
         ("POST", "/api/v2/oauth/token") => {
             state.lock().unwrap().oauth_forms.push(body.clone());
@@ -165,15 +173,6 @@ fn serve(stream: TcpStream, state: &Arc<Mutex<ApiState>>) -> std::io::Result<()>
             }
         }
         ("GET", "/api/v2/tailnet/-/acl") => {
-            state
-                .lock()
-                .unwrap()
-                .auth_headers
-                .push(authorization.clone());
-            if authorization != "Bearer fixture-token" {
-                reply(stream, 401, r#"{"message":"unauthorized"}"#, "");
-                return Ok(());
-            }
             let (policy, etag) = {
                 let state = state.lock().unwrap();
                 (state.policy.clone(), state.etag.clone())
@@ -186,15 +185,6 @@ fn serve(stream: TcpStream, state: &Arc<Mutex<ApiState>>) -> std::io::Result<()>
             );
         }
         ("POST", "/api/v2/tailnet/-/acl") => {
-            state
-                .lock()
-                .unwrap()
-                .auth_headers
-                .push(authorization.clone());
-            if authorization != "Bearer fixture-token" {
-                reply(stream, 401, r#"{"message":"unauthorized"}"#, "");
-                return Ok(());
-            }
             let if_match = headers.get("if-match").cloned().unwrap_or_default();
             let mut state = state.lock().unwrap();
             if if_match != state.etag {

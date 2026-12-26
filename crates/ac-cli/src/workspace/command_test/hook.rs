@@ -155,6 +155,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let foreign = format!("{}\n/other/credentials/worker-a.key\nmain\n", w.endpoint);
     std::fs::write(&other, &foreign).unwrap();
     std::fs::write(folder.join("stale"), named).unwrap();
+    sql(&w, EXPIRE);
     until("its own markers removed", || {
         (!marker.exists() && !folder.join("stale").exists()).then_some(())
     });
@@ -166,7 +167,6 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let side = json!({"operation":"open","title":"Side","body":"second","requirements":"Handed.","session":"worker-a","consumer":"commander"});
     let side = w.apply("side", "commander", side)["result"]["object"].clone();
     until("a marker", || marker.exists().then_some(()));
-    sql(&w, EXPIRE);
     let second = handed(&w);
     let chosen = second.contains(side.as_str().unwrap()) && second.contains("> second\n");
     assert!(

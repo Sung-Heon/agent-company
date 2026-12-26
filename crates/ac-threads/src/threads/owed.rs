@@ -135,6 +135,7 @@ fn owed(
 ) -> Result<Vec<OwedReply>> {
     super::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
+    let connections = super::connection::live(db)?;
     let peers = only.is_none_or(|only| main.as_deref() == Some(only));
     let mut owed = Vec::new();
     // Gather the peer requests once across all routes, including peers on threads
@@ -142,7 +143,7 @@ fn owed(
     let mut messages = db.prepare(MESSAGES)?;
     let mut replies = db.prepare(&format!(
         "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
-         WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
+         WHERE c.thread=?1 AND (responder(?3,c.main_author,c.actor=?2) OR c.id GLOB 'terminal-reply-*' OR ?4 AND c.main_author)
          AND json_extract(r.request,'$.command.reply_digest') IS NULL
          AND json_extract(r.request,'$.command.request_reply') IS NOT 1
          AND {}",
@@ -172,7 +173,10 @@ fn owed(
         let comment: String = row.get(2)?;
         let digest: String = row.get(3)?;
         let reply_order: i64 = if !peer {
-            replies.query_row(params![thread, session, follows_main], |r| r.get(0))?
+            let connected = connections.contains_key(&thread);
+            replies.query_row(params![thread, session, follows_main, connected], |r| {
+                r.get(0)
+            })?
         } else {
             db.prepare_cached(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o CROSS JOIN workspace_requests r ON r.key=o.id

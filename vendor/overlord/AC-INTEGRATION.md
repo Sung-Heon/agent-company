@@ -32,6 +32,8 @@ On a phone a Hide keyboard button fills the empty strip under the terminal's vir
 The paste key reads the clipboard on touchend or click with this frame focused, and sends the text as one paste; upstream reads on pointerup, which a framed terminal and Safari refuse, and types each line break as Enter.
 iOS refuses that read inside a frame. The paste box then opens without the system keyboard, which would cover it, and takes the paste by a long press; upstream's box raises the keyboard and has a second Paste button.
 On a phone the same strip holds a second paste key, because the one in the number row shows only after a slide.
+The terminal module exports a promise for its renderer; upstream awaits it at the top of the module, and Safari can hand such a module to a second importer before its classes exist.
+The `module` setting in `tsconfig.json` refuses a top-level await for that reason.
 
 The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a limiting named quota visible without hovering.
 Overlord leaves this quota option off by default.

@@ -31,6 +31,7 @@ use tower_http::{
 mod clock;
 #[cfg(test)]
 mod compare_tests;
+mod connect;
 mod drafts;
 mod first;
 pub(super) mod headers;
@@ -164,13 +165,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
     let login_page = (!terminals.is_empty()).then_some(terminals);
-    let login_seconds = std::env::var("AC_LOGIN_TICK_SECONDS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(5);
     every(
         "logins",
-        login_seconds,
+        5,
         state.clone(),
         "resolve login decisions",
         move |store| login::tick(store, login_base.as_deref(), login_page.as_deref()),
@@ -194,10 +191,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         2,
         state.clone(),
         "keep what main heard in its terminal",
-        |store| {
-            super::terminal::sync::run(store, super::recorded_deliveries)?;
-            Ok(None)
-        },
+        |store| super::terminal::sync::run(store, super::recorded_deliveries),
     );
     push::start(state.clone());
     let resume_endpoint = local.clone();
@@ -221,6 +215,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .merge(response_perf::routes(&state))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/reach", get(sidebar::reach))
+        .route("/connect", get(connect::choices).post(connect::connect))
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(state::worker_facts))

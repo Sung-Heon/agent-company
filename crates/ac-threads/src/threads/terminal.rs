@@ -17,11 +17,9 @@ pub use reach::Reach;
 #[path = "terminal_sync.rs"]
 pub mod sync;
 pub use sync::{acknowledge_answered, conversation, unanswered};
-pub(crate) const THREADS: &str = "terminal-thread-";
+pub const THREADS: &str = "terminal-thread-";
 
-pub fn copied(thread: &str, comment: &str) -> bool {
-    thread.starts_with(THREADS) && comment.starts_with("terminal-")
-}
+pub const COPIED: &str = "terminal-";
 
 #[derive(Serialize, Debug)]
 pub struct TerminalStatement {

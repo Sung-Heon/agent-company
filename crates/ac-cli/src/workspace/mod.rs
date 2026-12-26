@@ -54,8 +54,8 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 use ac_agents::{Result, copy, provider};
 use ac_delivery::delivery;
 use ac_threads::threads::{
-    self, amendments, authority, conversation, credentials, drafts, duty, generated, images,
-    lifecycle, main_history, messages, owed, promise_generated, promise_outcomes, promises,
+    self, amendments, authority, connection, conversation, credentials, drafts, duty, generated,
+    images, lifecycle, main_history, messages, owed, promise_generated, promise_outcomes, promises,
     readings, relay, reply_config, repositories, session_list, task_time, terminal, types,
     uncertain, verdict_delivery, wiki, work_sources,
 };

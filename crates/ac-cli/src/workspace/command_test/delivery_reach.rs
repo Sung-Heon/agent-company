@@ -58,7 +58,7 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     assert!(mine["problem"].is_null(), "a pane ac types into has no problem: {mine}");
     let vague = row(&reading, "fixture", "%2");
     assert_eq!((&vague["sessions"], &vague["input"], &vague["receiver"]), (&json!(["automat"]), &json!(false), &json!("approximate")));
-    assert!(vague["problem"].as_str().unwrap().contains("without reopening"), "{vague}");
+    assert!(vague["problem"].as_str().unwrap().contains("only approximately"), "{vague}");
     let stranger = row(&reading, "fixture", "%7");
     assert_eq!((&stranger["sessions"], &stranger["input"]), (&json!([]), &json!(false)));
     assert!(stranger["missing"][0].as_str().unwrap().contains("thread-b"), "{stranger}");

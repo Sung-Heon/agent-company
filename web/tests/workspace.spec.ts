@@ -67,7 +67,7 @@ test('ordinary text and images become distinct post-its, source-linked work and 
 
 test('a lost text receipt replays once after reload and drafts survive disconnect and context changes', async ({ page }) => {
   test.setTimeout(60000);
-  const f = new Fixture(); const submissions: unknown[] = [];
+  const f = new Fixture(); const submissions: unknown[] = []; f.hurried = 1000;
   page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') submissions.push(request.postDataJSON()); });
   try {
     await f.start(); await f.connect(page);

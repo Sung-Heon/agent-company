@@ -261,6 +261,7 @@ pub fn threads(
         .collect();
     let commander = sources.actor == Some("commander");
     let latest = fold::latest_sequences(db)?;
+    let connections = crate::workspace::connection::live(db)?;
     threads
         .into_iter()
         .map(|thread| {
@@ -348,6 +349,7 @@ pub fn threads(
                 latest_sequence: latest.get(&thread.id).copied().unwrap_or(0),
                 done,
                 interpretation,
+                connected: connections.contains_key(&thread.id),
                 derived: made.of(&thread.id, &by_task),
                 thread,
             })

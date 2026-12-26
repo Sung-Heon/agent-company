@@ -56,6 +56,11 @@ impl Workspace {
             .unwrap()["basis"]["task"]["expected"]
             .clone()
     }
+    pub(super) fn restart_with(&mut self, file: &str, value: &str) {
+        self.stop();
+        std::fs::write(self.directory.path().join(file), value).unwrap();
+        self.start();
+    }
     pub(super) fn start(&mut self) {
         std::fs::create_dir_all(&self.store).unwrap();
         std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
@@ -68,6 +73,7 @@ impl Workspace {
         let mut fixture_bin = None;
         terminal_admission_fixture::configure(&mut server, self.directory.path());
         server.env("AC_COMMANDER_LOGIN", super::identity::login("commander"));
+        server.env("AC_PASS_MILLIS", "250");
         // A board reads the controller's slot record; a fixture never reads the machine's
         // own, nor the slots a peer fixture keeps under `slots`. Seat fixtures set their own.
         server.env("AC_SLOTS", root.join("controller-slots"));
@@ -100,8 +106,8 @@ impl Workspace {
         }
         let wait = std::fs::read_to_string(root.join("view-wait"));
         server.env("AC_VIEW_WAIT_MS", wait.as_deref().unwrap_or("30000"));
-        if root.join("login-fast").exists() {
-            server.env("AC_LOGIN_TICK_SECONDS", "1");
+        if let Ok(millis) = std::fs::read_to_string(root.join("full-check")) {
+            server.env("AC_FULL_CHECK_MILLIS", millis);
         }
         let settings = root.join("builtin-landing");
         if let Ok(changed) = std::fs::read_to_string(&settings) {
@@ -119,7 +125,6 @@ impl Workspace {
             server.env("AC_SLOT_COUNT", "5");
             server.env("GIT_CONFIG_GLOBAL", "/dev/null");
             server.env("SERIAL_FIXTURE", root);
-            server.env("AC_LANDING_PASS_MILLIS", "500");
             self.arrival_fixture(&mut server);
             server.env_remove("AC_LANDING_LANES");
             if !root.join("lanes").exists() {

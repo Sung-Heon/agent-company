@@ -87,6 +87,12 @@ export const nextPoll = (page: Page) => page.clock.fastForward(3000);
 // Synthetic board changes use the same refresh as the three-second poll.
 export const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 
+export const hurry = (page: Page, from: number) => page.addInitScript(from => {
+  const every = window.setInterval;
+  const sooner = (run: TimerHandler, ms = 0, ...rest: unknown[]) => every(run, ms < from || `${run}`.includes('.check()') ? ms : ms / 5, ...rest);
+  if (every.name === sooner.name || `${every}`.includes('native code')) window.setInterval = sooner as typeof every;
+}, from);
+
 const fixtureSessions = { 'fixture-codex': 'codex', 'fixture-claude': 'claude' } as const;
 export type FixtureSession = keyof typeof fixtureSessions;
 type Resolved<T> = T extends PromiseLike<unknown> ? never : T extends object ? { [K in keyof T]: Resolved<T[K]> } : T;
@@ -98,6 +104,7 @@ export class Fixture {
   token = '';
   private stopServer: (() => Promise<void>) | null = null;
   serial = 0;
+  hurried = 3000;
   commanderLogin: string | undefined;
   /** How long a read waits before it takes a kept, older answer; 0 always takes one that may be given. */
   viewWait = '30000';
@@ -214,6 +221,7 @@ export class Fixture {
       route.fulfill({ json: { html: '<h2>Shared edges and surfaces</h2>' } }));
   }
   async connect(page: Page) {
+    await hurry(page, this.hurried);
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -222,6 +230,7 @@ export class Fixture {
   async openAuthenticated(page: Page, path = '/agent-company/', local: Record<string, string> = {}) {
     const destination = new URL(path, this.origin);
     if (destination.origin !== this.origin) throw new Error('Workspace fixture navigation must stay on its own origin');
+    await hurry(page, this.hurried);
     const setup = this.origin + '/__workspace_fixture__';
     await page.route(setup, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }), { times: 1 });
     await page.goto(setup);

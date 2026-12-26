@@ -7,7 +7,7 @@ use super::{
 use crate::{
     journal, storage,
     threads::{
-        self, generated as ws_generated, images, main_history, session_list,
+        self, connection, generated as ws_generated, images, main_history, session_list,
         types::{ConversationBasis, Thread},
     },
 };
@@ -182,13 +182,18 @@ pub(super) fn claim(
     known: Receiver,
     channel: Channel<'_>,
     checks: &Checks,
-) -> Result<Option<(String, String)>> {
+) -> Result<Option<(String, String, connection::Typing)>> {
     let limit = match channel {
         Channel::Hook(n) => Some(n),
         Channel::Pane(_) => None,
     };
     let tx = journal::store::begin(db)?;
     let session = session_list::load_session(&tx, id)?;
+    let connected = connection::live(&tx)?.values().any(|one| one == id);
+    let typing = connected.then(connection::typing).flatten();
+    if connected && (limit.is_some() || typing.is_none()) {
+        return Ok(None);
+    }
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
     let mut due = vec![];
     for pending in pending(&tx, Some(&session.id), View::Count, &checks.notices)? {
@@ -239,7 +244,7 @@ pub(super) fn claim(
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
     let commander = kind == "main" && rows.iter().any(|r| r.actor == "commander");
-    let reply = render::reply(&thread, commander);
+    let reply = render::reply(&thread, commander, connected);
     let mut blocks = vec![];
     for row in &rows {
         blocks.push(render::block(
@@ -287,7 +292,7 @@ pub(super) fn claim(
     }
     tx.commit()?;
     fs::File::open(root)?.sync_all()?;
-    Ok(Some((id, text)))
+    Ok(Some((id, text, typing)))
 }
 /// The number of the text `session` is recorded as holding of a message, if any.
 pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
@@ -387,7 +392,7 @@ fn serve(
     };
     let (mut refused, mut refusal) = (vec![], None);
     if let Some((host, pane)) = target
-        && let Some((id, text)) = claim(
+        && let Some((id, text, _typing)) = claim(
             db,
             root,
             (

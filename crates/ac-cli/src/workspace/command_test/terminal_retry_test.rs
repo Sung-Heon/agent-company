@@ -8,9 +8,7 @@ use std::{
 fn a_failed_import_and_a_new_statement_each_wait_for_the_interval_and_then_reach_a_poll() {
     let (mut w, home) = watched();
     let directory = w.directory.path().to_owned();
-    w.stop();
-    fs::write(directory.join("terminal-admission-enabled"), "").unwrap();
-    w.start();
+    w.restart_with("terminal-admission-enabled", "");
     let a = home.join("a.jsonl");
     let mut rows = vec![typed(A, "a-1", 1, "First to A.")];
     log(&a, &rows);
