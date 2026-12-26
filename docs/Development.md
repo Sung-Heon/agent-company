@@ -71,7 +71,7 @@ After a repair, run the affected checks again.
 | You changed | Run |
 |---|---|
 | Markdown | `cargo xtask format-docs`, then `cargo xtask docs-verify` |
-| One domain under `crates/*/src` | `cargo xtask test DOMAIN`, such as `slots` or `workspace/duty` |
+| One domain under `crates/*/src` | `cargo xtask test DOMAIN`, such as `slots` or `threads/duty` |
 | A Lean contract | `cargo xtask generate`, then `cargo xtask test DOMAIN` |
 | A TLA+ model | `cargo xtask model-check` |
 | How a screen looks | Its area in the [design atlas](<design/Workspace Visual Language.md>) at desktop and phone width |
@@ -102,7 +102,7 @@ A pass on the second run does not explain the first.
 
 ### Source rules
 
-- Product code has nine layers: base, docs, sessions, journal, records, delivery, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base, `crates/ac-docs` is docs, `crates/ac-sessions` is sessions and `crates/ac-journal` is journal, so the compiler refuses a wrong reference there; `crates/ac-cli` still holds the other five.
+- Product code has ten layers: base, docs, sessions, journal, threads, records, delivery, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base, `crates/ac-docs` is docs, `crates/ac-sessions` is sessions, `crates/ac-journal` is journal and `crates/ac-threads` is threads, so the compiler refuses a wrong reference there; `crates/ac-cli` still holds the other five.
 - A handwritten Rust, Lean or web source file has at most 500 lines, or no more than it had at the merge base.
 - A change adds or rewords no explanatory comment. Put the reason in the contract beside the code. The [document contract](<../crates/ac-docs/src/docs/Document Contract.md>) says what is read.
 - `generated.rs` and `spec/generated/` come from Lean and are never edited by hand.

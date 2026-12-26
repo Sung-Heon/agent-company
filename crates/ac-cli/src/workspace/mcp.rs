@@ -1,5 +1,5 @@
 //! A bridge over stdio or HTTP. The operator chooses the thread and session outside the protocol.
-use super::{Result, client};
+use super::{Result, client, relay};
 #[path = "mcp_http.rs"]
 pub(super) mod http;
 use serde_json::{Map, Value, json};
@@ -50,7 +50,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "propose_goal",
         description: "Leave a goal suggestion for review without opening work. Reuse the same key on retry.",
-        fields: &["key", "title", "intent"],
+        fields: relay::GOAL,
     },
     Tool {
         name: "suggest_answer",
@@ -62,107 +62,8 @@ const TOOLS: &[Tool] = &[
 const RELAY: Tool = Tool {
     name: "record_statement",
     description: "Request a reply to one unverified original user message from the configured conversation. Supply role=user, provider-qualified conversation, stable original event, opaque revision and exact text. For an edit also supply previous_revision from the source. Never infer order from labels or arrival time. Never forward bot replies, quotations or guesses. Missing IDs, failed calls and unsent messages are unconfirmed.",
-    fields: &["conversation", "event", "revision", "text", "role"],
+    fields: relay::STATEMENT,
 };
-
-pub(super) const LABEL: &str = "Unverified user quote relayed by a session";
-
-fn statement_id(args: &Value) -> Value {
-    json!([args["conversation"], args["event"], args["revision"]])
-}
-
-fn request_key(thread: &str, tool: &str, identity: Value) -> Result<String> {
-    let digest = crate::storage::digest(&serde_json::to_vec(&json!([thread, tool, identity]))?);
-    Ok(format!("mcp-{digest}"))
-}
-
-pub(super) const GOAL_LABEL: &str = "Session goal proposal";
-
-pub(super) fn goal_proposal(thread: &str, key: &str, body: &str) -> Option<Value> {
-    let (label, raw) = body.split_once('\n')?;
-    if label != GOAL_LABEL || !key.starts_with("mcp-") {
-        return None;
-    }
-    let tool = TOOLS.iter().find(|tool| tool.name == "propose_goal")?;
-    let args: Value = serde_json::from_str(raw).ok()?;
-    (tool.valid(&args) && request_key(thread, tool.name, args["key"].clone()).ok()? == key)
-        .then(|| json!({"title":args["title"],"intent":args["intent"]}))
-}
-
-fn metadata(header: &str) -> Option<Value> {
-    let (label, json) = header.split_once('\n')?;
-    if label != LABEL {
-        return None;
-    }
-    serde_json::from_str(json).ok()
-}
-
-pub(super) fn relay(thread: &str, key: &str, body: &str) -> Option<Value> {
-    let (header, text) = body.split_once("\n\n")?;
-    let mut args = metadata(header)?;
-    args.as_object_mut()?.insert("text".into(), json!(text));
-    (RELAY.valid(&args)
-        && args["role"] == "user"
-        && request_key(thread, RELAY.name, statement_id(&args)).ok()? == key)
-        .then_some(args)
-}
-
-fn same_event(a: &Value, b: &Value) -> bool {
-    a["conversation"] == b["conversation"] && a["event"] == b["event"]
-}
-
-pub(super) fn check_first(
-    db: &rusqlite::Connection,
-    thread: &str,
-    key: &str,
-    body: &str,
-) -> Result<()> {
-    let Some(incoming) = relay(thread, key, body) else {
-        return Ok(());
-    };
-    if incoming.get("previous_revision").is_some() {
-        return Err("An edit must amend its original relay".into());
-    }
-    let mut statement = db.prepare(
-        "SELECT substr(body,1,instr(body,char(10)||char(10))-1) FROM workspace_comments
-         WHERE id GLOB 'mcp-*' AND json_extract(source,'$.record.relay')=1",
-    )?;
-    let mut rows = statement.query([])?;
-    while let Some(row) = rows.next()? {
-        let prior = metadata(row.get_ref(0)?.as_str()?).ok_or("Unreadable relay identity")?;
-        if same_event(&prior, &incoming) {
-            return Err("Another revision needs the current previous_revision".into());
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn check_edit(
-    db: &rusqlite::Connection,
-    thread: &str,
-    comment: &str,
-    key: &str,
-    body: &str,
-) -> Result<bool> {
-    use rusqlite::OptionalExtension;
-    let original: Option<String> = db.query_row(
-        "SELECT body FROM workspace_comments WHERE id=?1 AND thread=?2 AND json_extract(source,'$.record.relay')=1",
-        [comment,thread], |row| row.get(0),
-    ).optional()?;
-    let Some(original) = original else {
-        return Ok(false);
-    };
-    let prior = match super::amendments::latest(db, comment)? {
-        Some(edit) => relay(thread, &edit.id, &edit.body),
-        None => relay(thread, comment, &original),
-    }
-    .ok_or("Unreadable current revision")?;
-    let next = relay(thread, key, body).ok_or("A relay edit needs a valid source and revision")?;
-    if !same_event(&prior, &next) || next["previous_revision"] != prior["revision"] {
-        return Err("This edit does not follow the current revision of this relay".into());
-    }
-    Ok(true)
-}
 
 pub(super) fn tool_names(read: bool) -> Vec<&'static str> {
     TOOLS
@@ -173,22 +74,6 @@ pub(super) fn tool_names(read: bool) -> Vec<&'static str> {
 }
 
 impl Tool {
-    fn valid(&self, args: &Value) -> bool {
-        let previous = args.get("previous_revision");
-        if let Some(value) = previous
-            && (!self.fields.contains(&"role")
-                || value.as_str().is_none_or(|s| s.trim().is_empty())
-                || value == &args["revision"])
-        {
-            return false;
-        }
-        args.as_object().map(Map::len) == Some(self.fields.len() + usize::from(previous.is_some()))
-            && self
-                .fields
-                .iter()
-                .all(|&field| args[field].as_str().is_some_and(|s| !s.trim().is_empty()))
-    }
-
     fn reads(&self) -> bool {
         self.fields.is_empty()
     }
@@ -264,7 +149,7 @@ impl Bridge<'_> {
         let args = params.get("arguments").unwrap_or(&empty);
         let dedicated = self.conversation.filter(|_| tool.name == RELAY.name);
         let full = self.board && tool.name == "status" && args == &json!({"board":"full"});
-        if (!full && !tool.valid(args))
+        if (!full && !relay::valid(tool.fields, args))
             || dedicated.is_some_and(|id| args["conversation"] != id || args["role"] != "user")
         {
             return Err("Expected exactly the declared nonblank string arguments".into());
@@ -350,8 +235,8 @@ impl Bridge<'_> {
                         .collect::<Vec<_>>()
                 ));
             }
-            "record_statement" => (statement_id(args), LABEL),
-            "propose_goal" => (args["key"].clone(), GOAL_LABEL),
+            "record_statement" => (relay::statement_id(args), relay::LABEL),
+            "propose_goal" => (args["key"].clone(), relay::GOAL_LABEL),
             "suggest_answer" => {
                 if !related("questions").any(|q| q["id"] == args["question"]) {
                     return Err("Unknown question in connected thread".into());
@@ -360,12 +245,13 @@ impl Bridge<'_> {
             }
             _ => return Err("Unknown tool".into()),
         };
-        let key = request_key(self.thread, tool.name, identity)?;
+        let key = relay::request_key(self.thread, tool.name, identity)?;
         let mut command = json!({"operation":"comment", "thread":self.thread});
         if dedicated.is_some() {
             let mut metadata = json!({"conversation":args["conversation"], "event":args["event"],
                 "revision":args["revision"], "role":args["role"]});
-            let mut originals = related("comments").filter(|row| same_event(&row["relay"], args));
+            let mut originals =
+                related("comments").filter(|row| relay::same_event(&row["relay"], args));
             let existing = originals.next();
             if originals.next().is_some() {
                 return Err("Ambiguous relay identity".into());

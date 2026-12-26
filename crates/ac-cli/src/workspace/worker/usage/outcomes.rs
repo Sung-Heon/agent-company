@@ -1,7 +1,7 @@
 //! Acceptance dates come from the journal. A completed landing confirms
 //! installation of that report, but does not date it or classify a user benefit.
 use super::{Connection, Path, Result, Value, json, rules, storage};
-use crate::workspace::{landing::oid, task_time::timestamp};
+use crate::{journal::oid, workspace::task_time::timestamp};
 use std::collections::HashMap;
 
 pub(super) fn read(root: &Path, since: u64, now: u64) -> Result<Vec<Value>> {

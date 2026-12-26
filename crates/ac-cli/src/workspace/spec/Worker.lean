@@ -253,7 +253,7 @@ rust_module rules where
   emit_type ExitRefusal
   emit_fn exitRefusal
   emit_fn peerStand
-  emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_foreign Idle as Idle
   emit_fn advance
   emit_fn firstStage
   emit_fn idleTime
@@ -270,6 +270,6 @@ rust_module rules where
   emit_fn Standing.act
   emit_fn Standing.says
 
-def rustSource : String := "// Generated from workspace/spec/Worker.lean.\n" ++ "use crate::journal::generated::{bump, limit};\n" ++ rules.rust
+def rustSource : String := "// Generated from workspace/spec/Worker.lean.\n" ++ "use crate::journal::generated::{bump, limit};\nuse crate::workspace::types::Idle;\n" ++ rules.rust
 
 end AcWorker

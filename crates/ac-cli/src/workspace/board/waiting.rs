@@ -188,7 +188,7 @@ pub(in crate::workspace) fn queue_steps(
     if (!enabled && evidence.is_none()) || !db.table_exists(None, "landing_progress")? {
         return Ok(());
     }
-    let installed = installed.filter(|s| landing::oid(s));
+    let installed = installed.filter(|s| crate::journal::oid(s));
     let checks = db.table_exists(None, "landing_checks")?;
     let mut query = db.prepare(if checks {
         "SELECT p.status, c.snapshot FROM landing_progress p
@@ -249,7 +249,7 @@ pub(in crate::workspace) fn queue_steps(
             };
             row.standing = format!("Not in the landing queue · the report has no {missing}");
         }
-        let base = check["base"].as_str().filter(|s| landing::oid(s));
+        let base = check["base"].as_str().filter(|s| crate::journal::oid(s));
         if let (Some(hints), Some(status)) = (evidence.as_deref_mut(), status.as_deref()) {
             let mut hint = serde_json::json!({"status":status});
             if status == "active" && check.is_object() {
@@ -257,9 +257,10 @@ pub(in crate::workspace) fn queue_steps(
                 if screen_unavailable(&check).is_some() {
                     hint["screen"] = check["screens"].clone();
                 }
-                if let (Some(base), Some(head)) =
-                    (base, check["head"].as_str().filter(|s| landing::oid(s)))
-                {
+                if let (Some(base), Some(head)) = (
+                    base,
+                    check["head"].as_str().filter(|s| crate::journal::oid(s)),
+                ) {
                     hint["base"] = base.into();
                     hint["head"] = head.into();
                 }
@@ -448,7 +449,7 @@ pub fn pulse<C>(
         // Only questions visible to this reader. Their own questions already have decision cards.
         let pending_answers = questions
             .iter()
-            .filter(|q| q.state == generated::Asking::Waiting)
+            .filter(|q| q.state == crate::workspace::generated::Asking::Waiting)
             .filter_map(|q| {
                 let question = &q.question;
                 let thread = threads.iter().find(|t| t.id == question.thread)?;
@@ -457,7 +458,10 @@ pub fn pulse<C>(
                 goal.work
                     .iter()
                     .any(|w| {
-                        w.undecided && generated::undecided(&w.task, &target, &affects, q.state)
+                        w.undecided
+                            && crate::workspace::generated::undecided(
+                                &w.task, &target, &affects, q.state,
+                            )
                     })
                     .then(|| super::PendingAnswer::of(question))
             })

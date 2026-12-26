@@ -1,10 +1,11 @@
-use super::{Goal, generated::Asking};
+use super::Goal;
 use crate::journal::{
     Journal,
     generated::Phase,
     prerequisites::{self, By},
     types::{Outcome, Task},
 };
+use crate::workspace::generated::Asking;
 use crate::workspace::{threads::own_task, types::Thread};
 use std::collections::{HashMap, HashSet};
 
@@ -110,7 +111,7 @@ pub(super) fn deciding<'a, C>(
         threads.iter().any(|t| {
             let target = super::object(&t.target);
             t.id == q.question.thread
-                && super::generated::undecided(task, &target, &affects, q.state)
+                && crate::workspace::generated::undecided(task, &target, &affects, q.state)
         })
     });
     about.min_by_key(|q| q.state == Asking::Stale)

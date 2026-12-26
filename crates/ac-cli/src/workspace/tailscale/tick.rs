@@ -2,7 +2,7 @@ use super::{
     AclEffect, Effect, PlanRecord, PlanStatus, Result, SetupEffect, VAULT_RECIPE, api, policy,
     repair_hint,
 };
-use crate::workspace::{board::generated::Asking, conversation, store};
+use crate::workspace::{conversation, generated::Asking, session_list};
 use rusqlite::OptionalExtension;
 use std::{env, path::Path, time::Duration};
 
@@ -481,7 +481,7 @@ fn decide(candidate: &Candidate) -> Result<Option<Action>> {
 pub fn tick(root: &Path) -> Result<Option<Duration>> {
     {
         let db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
-        store::schema(&db)?;
+        session_list::schema(&db)?;
     }
     let pending = candidates(root)?;
     if pending.is_empty() {

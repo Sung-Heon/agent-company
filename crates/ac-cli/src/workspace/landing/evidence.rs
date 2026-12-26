@@ -28,7 +28,7 @@ fn main_state(db: &Connection) -> Result<(u64, Value)> {
 }
 
 pub(super) fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Result<Value> {
-    store::schema(db)?;
+    crate::workspace::session_list::schema(db)?;
     let (main_quiet_ms, main_decisions) = main_state(db)?;
     let mut threads = threads::all(db)?;
     // A question in another conversation can still hold this report. Answers,

@@ -17,7 +17,7 @@ pub(super) fn tick(
     let Some(main) = workspace::lifecycle::main_session(&tx)? else {
         return Ok(());
     };
-    let session = workspace::store::load_session(&tx, &main)?;
+    let session = workspace::session_list::load_session(&tx, &main)?;
     let owed: Vec<_> = workspace::owed::all(&tx)?
         .into_iter()
         .filter(|o| o.session == main)

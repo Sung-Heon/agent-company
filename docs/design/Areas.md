@@ -48,8 +48,8 @@ Dropped because he asked for disjoint areas, and the legacy's first lists withou
 | A goal names exactly one area that the list holds, and work takes its goal's area | Lean | | |
 | Which area an item belongs to: the first question, in the list's order, that is answered yes | Handwritten | The answer is a judgement about meaning by main or the commander, not a function of records. | None; a wrong placement is corrected by naming its current request key. |
 
-[Goal placement](../../crates/ac-cli/src/workspace/repositories/placement.rs) records the choice and its reason in the existing workspace request history. The goal and task revisions stay intact.
-The [repository rules](../../crates/ac-cli/src/workspace/spec/Repository.lean) check a unique area ID and require the commander or current main and the latest placement key. The controller passes the repository-qualified keys to Lean's `areaOf`.
+[Goal placement](../../crates/ac-threads/src/threads/repositories/placement.rs) records the choice and its reason in the existing workspace request history. The goal and task revisions stay intact.
+The [repository rules](../../crates/ac-threads/src/threads/spec/Repository.lean) check a unique area ID and require the commander or current main and the latest placement key. The controller passes the repository-qualified keys to Lean's `areaOf`.
 The [process test](../../crates/ac-cli/src/workspace/command_test/idle.rs) exercises two repositories with the same area ID, a stale correction after the original area returns, replay, restart and a missing or ambiguous entry.
 
 ## Recommendation

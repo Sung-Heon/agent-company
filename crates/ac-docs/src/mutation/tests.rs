@@ -184,17 +184,14 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
         (ok, body)
     };
     let rules = [
-        ("workspace", "workspace"),
-        ("delivery", "workspace/delivery"),
+        ("threads", "ac-threads/src/threads"),
+        ("delivery", "ac-cli/src/workspace/delivery"),
     ]
     .map(|(module, path)| items::Rule {
         spec: "journal".into(),
         module: module.into(),
         rule: "granted".into(),
-        file: format!(
-            "{}/../ac-cli/src/{path}/generated.rs",
-            env!("CARGO_MANIFEST_DIR")
-        ),
+        file: format!("{}/../{path}/generated.rs", env!("CARGO_MANIFEST_DIR")),
         test: String::new(),
     });
     let both: Vec<_> = items::build(&rules, None)

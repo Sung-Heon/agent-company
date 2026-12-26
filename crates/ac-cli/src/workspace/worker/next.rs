@@ -77,8 +77,8 @@ fn pending_question<'a, C>(
             .find(|t| t.id == q.question.thread)
             .and_then(|t| object(&t.target));
         let affects: Vec<String> = q.question.affects.iter().filter_map(object).collect();
-        board_generated::undecided(task, &target, &affects, q.state)
-            && q.state != crate::workspace::board::generated::Asking::Answered
+        crate::workspace::generated::undecided(task, &target, &affects, q.state)
+            && q.state != crate::workspace::generated::Asking::Answered
     })
 }
 

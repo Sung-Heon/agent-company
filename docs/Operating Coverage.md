@@ -23,7 +23,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Standing conditions and who was told | [Standing conditions](<../crates/ac-cli/src/workspace/Workspace Contract.md#standing-conditions>) | A condition nobody owns waits on the board, unless its check sets `notify_main_if_unowned`: then main is told while it reads attention or unknown. |
 | Schedules, goal checks and the daily retro | [Daily retro](<../web/Workspace.md#daily-retro>), [goal premortem](<design/reviews/Goal Premortem.md>) | Reconcile each external trigger separately. |
 | Promises, decisions and notifications | [Promises](<../web/Workspace.md#promises-and-outcomes>), [workspace guide](../web/Workspace.md) | Only its owner can resolve it by hand, or the live main if the owner made it as main; a bound outcome closes it automatically. |
-| Boards, conversations and wiki | [Workspace guide](../web/Workspace.md), [wiki contract](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) | The wider provider lifecycle of conversations is unqualified. |
+| Boards, conversations and wiki | [Workspace guide](../web/Workspace.md), [wiki contract](<../crates/ac-threads/src/threads/wiki/Wiki Contract.md>) | The wider provider lifecycle of conversations is unqualified. |
 | Connected chat clients | [Remote conversation entry](<../web/Workspace.md#remote-conversation-entry>) | A relayed quote does not prove who wrote it. |
 | Formal issues | [Issue contract](<../crates/ac-docs/src/issues/Issue Contract.md>) | Edits made on GitHub bypass admission. |
 | Review, CI, merge and installation of ac | [Landing](Landing.md) | The serial queue serves the ac repository only. |

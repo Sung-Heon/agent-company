@@ -1,5 +1,6 @@
 // Generated from workspace/spec/Worker.lean.
 use crate::journal::generated::{bump, limit};
+use crate::workspace::types::Idle;
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn cron_quiet(live: bool, unknown: bool) -> bool {
@@ -275,15 +276,6 @@ pub fn peer_stand(f: &Facts, retiring: bool) -> Standing {
     } else {
         stand(f)
     }
-}
-
-/// Each exact completion can age into one alert. Resumption or a limit closes it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Idle {
-    Observed,
-    Alert,
-    Closed,
 }
 
 #[rustfmt::skip]

@@ -137,7 +137,7 @@ pub(super) fn pending(store: &Path) -> Option<Condition> {
     let (since, revision) = marker
         .trim()
         .split_once(' ')
-        .filter(|(_, revision)| super::landing::oid(revision))
+        .filter(|(_, revision)| crate::journal::oid(revision))
         .unwrap_or(("", "unknown revision"));
     Some(Condition {
         session: "installer".into(),

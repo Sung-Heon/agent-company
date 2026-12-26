@@ -1,7 +1,8 @@
 use crate::journal::{Command as JournalCommand, types::Task};
 use crate::workspace::{
-    Result, board, conversation, threads,
+    Result, authority, board, conversation, lifecycle, threads,
     types::{Command, Request},
+    worker::selection::company_work,
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
@@ -27,11 +28,46 @@ pub(super) fn resume_pickup(
     }
     Ok(Some(
         assigned == Some(request.actor.as_str())
-            || crate::workspace::worker::selection::company_work(
-                &crate::workspace::authority::grants(db)?,
-                &request.actor,
-            ),
+            || company_work(&authority::grants(db)?, &request.actor),
     ))
+}
+
+pub(super) fn company_main_pickup(
+    db: &Connection,
+    request: &Request,
+    assigned: Option<&str>,
+) -> Result<bool> {
+    if !matches!(request.command, Command::Take { .. }) {
+        return Ok(false);
+    }
+    let Some(main) = lifecycle::main_session(db)? else {
+        return Ok(false);
+    };
+    let Some(thread) = request.command.thread() else {
+        return Ok(false);
+    };
+    let main_route: bool = db.query_row(
+        "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+        [thread],
+        |row| row.get(0),
+    )?;
+    Ok(main_route
+        && assigned == Some(main.as_str())
+        && assigned != Some(&request.actor)
+        && company_work(&authority::grants(db)?, &request.actor))
+}
+
+pub(super) fn company_route_return(
+    db: &Connection,
+    request: &Request,
+    assigned: Option<&str>,
+) -> Result<bool> {
+    let Command::ReturnThread { session, .. } = &request.command else {
+        return Ok(false);
+    };
+    Ok(session == &request.actor
+        && assigned == Some(request.actor.as_str())
+        && company_work(&authority::grants(db)?, &request.actor))
 }
 
 pub(super) fn hold_report(db: &Connection, task: &str) -> Result<()> {
@@ -48,9 +84,12 @@ pub(super) fn hold_report(db: &Connection, task: &str) -> Result<()> {
 fn refuse_undecided(db: &Connection, task: &str) -> Result<()> {
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
-    let undecided = board::row::asks(&threads, &questions)
-        .iter()
-        .any(|(target, affects, state)| board::generated::undecided(task, target, affects, *state));
+    let undecided =
+        board::row::asks(&threads, &questions)
+            .iter()
+            .any(|(target, affects, state)| {
+                crate::workspace::generated::undecided(task, target, affects, *state)
+            });
     if undecided {
         return Err(format!(
             "A current question about {task} needs its answer before the wait resumes"

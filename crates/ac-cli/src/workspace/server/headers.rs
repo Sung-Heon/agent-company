@@ -1,5 +1,6 @@
 use super::{Body, HeaderValue, HttpRequest, Next, Path, Response, State, StatusCode};
-use axum::response::IntoResponse;
+use crate::workspace::{credentials, generated};
+use axum::{http::HeaderMap, response::IntoResponse};
 
 pub(super) fn policy_for(
     assets: &Path,
@@ -103,6 +104,31 @@ pub(super) async fn page(
         axum::response::Html(index).into_response()
     } else {
         axum::http::StatusCode::NOT_FOUND.into_response()
+    }
+}
+
+pub(in crate::workspace) fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+}
+
+pub(in crate::workspace) fn acting(
+    root: &Path,
+    headers: &HeaderMap,
+    actor: &str,
+    acting: Option<&str>,
+) -> super::Result<()> {
+    let proof = headers.get("acting-authorization");
+    let proof = match proof.and_then(|value| value.to_str().ok()) {
+        Some(value) => credentials::authenticate(root, value)?,
+        None => None,
+    };
+    let proved = acting.is_some() && proof.as_deref() == acting;
+    match generated::acting_stands(actor == "administration", acting.is_some(), proved) {
+        true => Ok(()),
+        false => Err("A request by the administration key names its acting session and carries that session's own credential; no other request names one".into()),
     }
 }
 

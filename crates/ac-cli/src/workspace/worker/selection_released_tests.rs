@@ -146,7 +146,7 @@ fn a_new_word_from_anyone_else_continues_an_unheld_prose_wait() {
                 sequence: 1,
                 body: String::new(),
             }),
-            mark: crate::workspace::board::generated::Mark::Covered,
+            mark: crate::workspace::generated::Mark::Covered,
             main_at_write: false,
         }
     };

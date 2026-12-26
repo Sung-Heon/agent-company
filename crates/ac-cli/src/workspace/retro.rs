@@ -11,7 +11,7 @@ mod summary;
 use super::{
     Result,
     board::generated::{retro_due, retro_interval},
-    operations,
+    messages,
     types::{Command, Request, Target},
 };
 use crate::journal::types::Task;
@@ -94,7 +94,7 @@ pub fn execute(db: &Connection, request: &Request) -> Result<serde_json::Value> 
     if !(MIN_PERIOD..=MAX_PERIOD).contains(period_hours) {
         return Err(format!("Retro period must be {MIN_PERIOD} to {MAX_PERIOD} hours").into());
     }
-    operations::nonblank(reason, "Retro reason")?;
+    messages::nonblank(reason, "Retro reason")?;
     store(db, HOUR_KEY, *hour)?;
     store(db, MINUTE_KEY, *minute)?;
     store(db, PERIOD_KEY, *period_hours)?;
@@ -111,8 +111,24 @@ pub fn thread_ids(db: &Connection) -> Result<Vec<String>> {
     Ok(ids)
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct RetroLatest {
+    pub id: String,
+    pub thread: String,
+    pub window_start: String,
+    pub window_end: String,
+    pub next_proposal: String,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct Retro {
+    pub time_kst: String,
+    pub period_hours: u64,
+    pub latest: Option<RetroLatest>,
+}
+
 /// The snapshot view of the schedule and the boldest retro so far.
-pub fn view(db: &Connection) -> Result<super::types::Retro> {
+pub fn view(db: &Connection) -> Result<Retro> {
     let s = settings(db)?;
     let latest: Option<(String, String, String, String, String)> = db
         .query_row(
@@ -121,18 +137,16 @@ pub fn view(db: &Connection) -> Result<super::types::Retro> {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )
         .optional()?;
-    Ok(super::types::Retro {
+    Ok(Retro {
         time_kst: format!("{:02}:{:02}", s.hour, s.minute),
         period_hours: s.period_hours,
-        latest: latest.map(
-            |(id, thread, start, end, proposal)| super::types::RetroLatest {
-                id,
-                thread,
-                window_start: start,
-                window_end: end,
-                next_proposal: proposal,
-            },
-        ),
+        latest: latest.map(|(id, thread, start, end, proposal)| RetroLatest {
+            id,
+            thread,
+            window_start: start,
+            window_end: end,
+            next_proposal: proposal,
+        }),
     })
 }
 
@@ -369,13 +383,13 @@ fn post_indexed(
             report: None,
         },
     };
-    operations::append_anchored(
+    messages::append_anchored(
         db,
         &request,
         thread,
         body,
         &[],
-        omitted.map(operations::Anchor::Retro),
+        omitted.map(messages::Anchor::Retro),
         at,
     )?;
     Ok(())

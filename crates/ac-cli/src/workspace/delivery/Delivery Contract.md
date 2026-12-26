@@ -34,7 +34,7 @@ The queue records one main-only notice keyed by task and report.
 The notice is included only while report is current and installed, main is its consumer and the Board's `assessing` holds, so a question or recorded wait blocks it.
 The scan uses the Board's own row, and a three-hour premortem notice names the same action but is not typed while this notice is deliverable or acknowledged.
 
-The [recipient rules](../spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order rebuilt each read.
+The [recipient rules](../spec/Delivery/Recipient.lean) use [binding history](../../../../ac-threads/src/threads/main_history.sql) in request order rebuilt each read.
 Main's hook always asks the server to claim its input.
 A skip from a published negative could hide a commander message committed between the read and the publication.
 Another session's hook reads its own marker first, so a session with no marker starts no request.

@@ -1,7 +1,10 @@
 //! One task's Board row, built the same way for the Board's goals and the installed-report notice.
-use super::{GoalCondition, GoalWork, StartHold, generated, generated::Asking, object, repository};
+use super::{GoalCondition, GoalWork, StartHold, generated, object, repository};
 use crate::journal::types::{GateStatus, Outcome};
-use crate::workspace::types::{QuestionView, Thread};
+use crate::workspace::{
+    generated::Asking,
+    types::{QuestionView, Thread},
+};
 
 /// What each question asks about: its conversation's target, the work it affects and its state.
 pub(in crate::workspace) type Ask = (Option<String>, Vec<String>, Asking);
@@ -29,7 +32,7 @@ pub(in crate::workspace) fn work_row<C>(
     let asked = |yours: bool| {
         asks.iter().any(|(target, affects, state)| {
             (!yours || *state == Asking::Yours)
-                && generated::undecided(&task.id, target, affects, *state)
+                && crate::workspace::generated::undecided(&task.id, target, affects, *state)
         })
     };
     let undecided = asked(false);

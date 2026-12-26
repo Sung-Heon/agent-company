@@ -225,7 +225,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     assert_eq!(next[0].commander, ["new"]);
     // A revocation ends a tenure and never starts one for its actor.
     db.execute_batch(r#"INSERT INTO workspace_requests(key, request, receipt) VALUES ('revoke-m2', '{"actor":"commander","command":{"operation":"revoke_commission","commission":"m2"}}', '{}');"#).unwrap();
-    super::main_history::ensure(&db).unwrap();
+    crate::workspace::main_history::ensure(&db).unwrap();
     let holders: String = db
         .query_row(
             "SELECT group_concat(session) FROM (SELECT session FROM main_binds ORDER BY sequence)",

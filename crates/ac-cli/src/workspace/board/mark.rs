@@ -1,6 +1,8 @@
-use super::generated::{self, Mark};
 use super::{Comment, Frame, Wiki};
-use crate::workspace::store::ScreenProgress;
+use crate::workspace::{
+    generated::{self, Mark},
+    store::ScreenProgress,
+};
 use std::collections::HashMap;
 
 fn is_notice(kind: &str) -> bool {

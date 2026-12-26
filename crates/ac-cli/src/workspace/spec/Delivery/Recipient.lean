@@ -98,11 +98,6 @@ def incoming (duty ownPost receipt : Bool) : Bool := !(duty && (ownPost || recei
 theorem incoming_exactly (duty ownPost receipt : Bool) :
     incoming duty ownPost receipt = true ↔ duty = false ∨ (ownPost = false ∧ receipt = false) := by simp [AcDelivery.incoming]
 
-/-- Replies and resolutions belong to the holder at the time of the response. -/
-def responder (followsMain bound assigned : Bool) : Bool := if followsMain then bound else assigned
-theorem responder_exactly (followsMain bound assigned : Bool) :
-    responder followsMain bound assigned = true ↔ (followsMain = true ∧ bound = true) ∨ (followsMain = false ∧ assigned = true) := by grind [AcDelivery.responder]
-
 /-- Worker is a registered non-main non-automated comment; main is write-time. -/
 def workerAuthored (session main : Bool) (engine : String) : Bool := session && !main && !automated engine
 theorem worker_authored_exactly (session main : Bool) (engine : String) : workerAuthored session main engine = true ↔ session = true ∧ main = false ∧ automated engine = false := by grind [AcDelivery.automated, AcDelivery.workerAuthored]

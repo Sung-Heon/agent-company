@@ -1,7 +1,7 @@
 pub mod decisions;
 pub mod workspace;
 
-use ac_agents::{frontmatter, host_output, storage};
+use ac_agents::{host_output, storage};
 use ac_journal::journal;
 use ac_sessions::{conversations, slots};
 

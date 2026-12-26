@@ -2,8 +2,9 @@ use super::{
     Result,
     delivery::{Checks, Mark},
     landing::notice,
-    store,
+    session_list, store,
     types::{ClientRequest, Request},
+    uncertain,
     worker::machines::retire,
 };
 use crate::storage;
@@ -33,7 +34,7 @@ mod clock;
 mod compare_tests;
 mod drafts;
 mod first;
-mod headers;
+pub(super) mod headers;
 pub(super) mod identity;
 mod images;
 pub use identity::same_origin;
@@ -195,7 +196,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         state.clone(),
         "keep what main heard in its terminal",
         |store| {
-            super::store::terminal::sync(store)?;
+            super::terminal::sync::run(store)?;
             Ok(None)
         },
     );
@@ -297,7 +298,7 @@ async fn authenticate(
     mut request: HttpRequest<Body>,
     next: Next,
 ) -> Response {
-    let bearer = super::credentials::bearer(request.headers());
+    let bearer = headers::bearer(request.headers());
     let refused =
         |status: StatusCode, error: &str| (status, Json(json!({"error":error}))).into_response();
     let known = bearer.map(|token| super::credentials::authenticate(&app.root, token));
@@ -353,7 +354,7 @@ async fn command(
     Json(input): Json<ClientRequest>,
 ) -> ApiResult {
     blocking(move || {
-        super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
+        headers::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
         let patrol = headers.get("ac-origin").is_some_and(|v| v == "patrol");
         let receipt = store::apply_from(
             &app.root,
@@ -367,7 +368,7 @@ async fn command(
             patrol.then_some("patrol"),
         )?;
         let local = format!("http://{}/agent-company", app.address);
-        refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| store::ReceiptUncertain(
+        refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| uncertain::ReceiptUncertain(
             format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
         Ok(receipt)
     })
@@ -432,7 +433,7 @@ async fn question_context(
         crate::journal::store::validate_key(&thread)?;
         let mut db = storage::read_database(&app.root.join("journal.sqlite3"))?;
         let tx = db.transaction()?;
-        store::schema(&tx)?;
+        session_list::schema(&tx)?;
         let basis = super::threads::basis(&tx, &thread)?;
         // Any earlier unanswered, unwithdrawn question has a successor.
         let id = latest_question(&tx, &thread)?;
@@ -447,7 +448,7 @@ async fn question_context(
 
 pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {
     (
-        if e.is::<store::ReceiptUncertain>()
+        if e.is::<uncertain::ReceiptUncertain>()
             || matches!(
                 e.downcast_ref::<rusqlite::Error>()
                     .and_then(rusqlite::Error::sqlite_error_code),

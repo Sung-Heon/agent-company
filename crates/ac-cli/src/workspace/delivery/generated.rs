@@ -190,17 +190,6 @@ pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: 
     (!amended && !requested) && ((ended_duty || (verdict && finished)) || moot)
 }
 
-/// Replies and resolutions belong to the holder at the time of the response.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn responder(follows_main: bool, bound: bool, assigned: bool) -> bool {
-    if follows_main {
-        bound
-    } else {
-        assigned
-    }
-}
-
 /// Worker is a registered non-main non-automated comment; main is write-time.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -846,7 +835,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "incoming" => incoming(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "awaited" => awaited(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "retire_notice" => retire_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "responder" => responder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "worker_authored" => worker_authored(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "notice_kind" => notice_kind(&<String>::read(&args[0])).show(),
         "selected_for" => selected_for(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<String>::read(&args[6])).show(),

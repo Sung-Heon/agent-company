@@ -1,7 +1,5 @@
 import Board.Retro
 import Board.Work
-import Board.Questions
-import Board.Reviews
 import Emit
 import Lean
 import Translate
@@ -195,13 +193,6 @@ structure Thread where
   /-- Unread input awaits the conversation's receiver. -/
   pending : Bool
 
-/-- Whether a completed conversation owes its conclusion wiki: completed and not published. -/
-def wikiOutstanding (completed published : Bool) : Bool := completed && !published
-/-- Whether a new proposal is needed: outstanding without a current proposal; this only hides the action. -/
-def needsNewProposal (outstanding proposed : Bool) : Bool := outstanding && !proposed
-theorem an_outstanding_wiki_is_cleared_by_publication (completed : Bool) : wikiOutstanding completed true = false := by simp [wikiOutstanding]
-theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by simp [AcBoard.needsNewProposal]
-
 def assessing (consumer questionOpen held queued : Bool) (phase : Phase) : Bool :=
   consumer && turnNext held queued (pulseTurn false questionOpen phase) phase == .assess
 
@@ -266,9 +257,6 @@ theorem new_input_outranks_what_the_earlier_interpretation_asked (t : Thread)
     (quiet : t.asked = false ∧ t.assessing = false ∧ t.outdated = false) :
     status t = .newInput := by simp [status, framed, changed, quiet]
 
-/-- The words an owed wiki is listed with. -/
-def wikiOwedLabel (owner : String) (proposed : Bool) : String := "Wiki owed · owner: " ++ owner ++ (if proposed then " · proposal exists" else " · proposal needed")
-
 /-- The name a standing is reported under. -/
 def Status.name : Status → String
   | .yourDecision => "your_decision" | .yourAssessment => "your_assessment"
@@ -288,30 +276,6 @@ def Status.label (spoken : Bool) : Status → String
   | .conversation => "Conversation"
   | .work phase => (if spoken then "Work · " else "") ++ phaseLabel phase
 
-/-- How a message stands against what has been adopted and interpreted so far. -/
-inductive Mark where
-  | uncovered | recent | covered
-  deriving Repr, DecidableEq
-
-/-- `adopted` and `interpreted` count the messages the adopted knowledge and the latest
-interpretation read; `index` is the message's place in its conversation from zero. -/
-def mark (adopted interpreted : Option Nat) (index : Nat) : Mark :=
-  if adopted.any (· ≤ index) then .uncovered
-  else if interpreted.any (· ≤ index) then .recent
-  else .covered
-
-theorem a_message_is_uncovered_exactly_from_the_count_adoption_read (adopted interpreted : Option Nat)
-    (index : Nat) :
-    mark adopted interpreted index = .uncovered ↔ ∃ count, adopted = some count ∧ count ≤ index := by
-  cases adopted <;> cases interpreted <;> simp [mark] <;> (repeat' split) <;> simp_all <;> omega
-
-theorem a_message_is_recent_exactly_within_adoption_and_from_the_count_interpreted
-    (adopted interpreted : Option Nat) (index : Nat) :
-    mark adopted interpreted index = .recent ↔
-      (∀ count, adopted = some count → index < count) ∧
-        ∃ count, interpreted = some count ∧ count ≤ index := by
-  cases adopted <;> cases interpreted <;> simp [mark] <;> (repeat' split) <;> simp_all <;> omega
-
 inductive Level where
   | ok | attention | unknown
   deriving Repr, DecidableEq
@@ -322,18 +286,6 @@ def urgency : Level → Nat
 
 theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
-
-/-- Whether a comment may name a report: only when it names one, that report exists, and it
-belongs to the same work the comment's conversation is about. An unbound comment is allowed. -/
-def reportBound (hasReport found sameWork : Bool) : Bool :=
-  !hasReport || (found && sameWork)
-
-theorem an_unbound_comment_is_always_allowed (found sameWork : Bool) :
-    reportBound false found sameWork = true := by simp [reportBound]
-
-theorem a_named_report_binds_exactly_with_an_existing_same_work_report
-    (found sameWork : Bool) :
-    reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
 
 /-- Which takeable work goes first: work the commander spoke about after its latest report and the
 latest change of its requirements or consumer, then work returning from a report or rejection, then
@@ -370,22 +322,11 @@ rust_module rules where
   emit_fn named
   emit_fn touches
   emit_fn concerned
-  emit_type Asking "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn asking
-  emit_fn decides
   emit_fn goalOf
   emit_fn boardOf
   emit_fn areaOf
   emit_type Square "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn conditionSquare
-  emit_fn unsettled
-  emit_fn successor
-  emit_fn canWithdraw
-  emit_type Replacement
-  emit_fn replacement
-  emit_fn reviewAnswers
-  emit_fn possibleAnswer
-  emit_fn undecided
   emit_fn met
   emit_fn dropped
   emit_fn untouched
@@ -409,26 +350,15 @@ rust_module rules where
   emit_fn datesAcceptance
   emit_type Status
   emit_type Thread
-  emit_fn wikiOutstanding
-  emit_fn needsNewProposal
   emit_fn assessing
   emit_fn status
   emit_fn needsMe
   emit_fn alsoNeedsMe
   emit_fn phaseLabel
-  emit_fn wikiOwedLabel
   emit_fn workLabel
   emit_fn Status.name
   emit_fn Status.label
-  emit_type Mark "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn mark
   emit_fn urgency
-  emit_fn reportBound
-  emit_type ReviewStatus "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn findingUnresolved
-  emit_fn reviewBlocking
-  emit_fn reviewCovered
-  emit_fn reviewStatus
   emit_fn offerable
   emit_fn idleSeconds
   emit_fn selectionRank

@@ -110,4 +110,16 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
         page["decisions"]
     );
     assert_eq!(now["questions"][1]["about"]["id"], "adoption");
+    for (thread, read) in [("", false), (task, true)] {
+        let screen = ureq::get(format!("{}/api/state", w.endpoint))
+            .header("Authorization", w.authorization("commander"))
+            .header("AC-View", "board")
+            .header("AC-Refresh", "1")
+            .header("AC-Thread", thread)
+            .call();
+        let screen: Value = screen.unwrap().body_mut().read_json().unwrap();
+        let page = &screen["wiki"]["publications"][0];
+        assert_eq!(page["id"], "adoption");
+        assert_eq!(page["html"].is_string(), read, "{thread}");
+    }
 }

@@ -7,7 +7,7 @@
 //! shown with the input time and unknown authorship and relevance.
 //! Fail-open: any missing link is `unknown` with a cause, never a fence.
 
-use super::{Result, client, task_time};
+use super::{Result, client, task_time::seconds};
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::{
@@ -247,7 +247,7 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
     let (mut origin, work_source) = super::task_origin::derive(&view, task);
     let resolved = resolve(&view, task);
     let provider = resolved["provider_session"].as_str();
-    let opened = task_time::task_unix(&view, task);
+    let opened = task_unix(&view, task);
     let (nearest, terminal) = match (provider, opened) {
         (None, _) => {
             let unknown = json!({"state": "unknown", "reason": resolved["reason"], "cause": resolved["cause"]});
@@ -295,6 +295,46 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
 }
 
 const SCOPE: &str = "origin says what is known about the commander's words at creation and where later input is; work_source holds the verified creation-time commander messages of a work whatever is known about the terminal; nearest_captured_input is only the nearest captured prompt before the task opened, of unknown authorship and relevance.";
+
+/// The time the task opened, as unix seconds. Prefers the work interpretation
+/// `recorded_at`, then the journal's first revision `recorded_at`, then the
+/// earliest comment on the task thread. `None` means no usable time; callers
+/// must surface `task_time_missing` and never fall back to now.
+fn task_unix(view: &Value, task: &str) -> Option<i64> {
+    if let Some(interp) = view["interpretations"].as_array()
+        && let Some(found) = interp
+            .iter()
+            .find(|i| i["kind"].as_str() == Some("work") && i["object"].as_str() == Some(task))
+        && let Some(text) = found["recorded_at"].as_str()
+        && let Some(unix) = seconds(text)
+    {
+        return Some(unix);
+    }
+    if let Some(tasks) = view["journal"]["tasks"].as_array()
+        && let Some(found) = tasks.iter().find(|t| t["id"].as_str() == Some(task))
+        && let Some(rev) = found["revisions"].as_array().and_then(|r| r.first())
+        && let Some(text) = rev["recorded_at"].as_str()
+        && let Some(unix) = seconds(text)
+    {
+        return Some(unix);
+    }
+    if let Some(comments) = view["comments"].as_array() {
+        let mut earliest: Option<i64> = None;
+        for c in comments
+            .iter()
+            .filter(|c| c["thread"].as_str() == Some(task))
+        {
+            if let Some(text) = c["recorded_at"].as_str()
+                && let Some(unix) = seconds(text)
+                && earliest.is_none_or(|e: i64| unix < e)
+            {
+                earliest = Some(unix);
+            }
+        }
+        return earliest;
+    }
+    None
+}
 
 #[cfg(test)]
 #[path = "task_sources_tests.rs"]
