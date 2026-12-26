@@ -137,3 +137,28 @@ fn a_turn_binding_is_written_only_beside_a_cron_marker_for_its_claim() {
         json!({"claim":"3.7","task":"task","sortie":"sortie"})
     );
 }
+
+#[test]
+fn a_refused_change_is_unmarked_and_an_accepted_take_binds_the_turn() {
+    crate::test_child::in_a_child(|root| {
+        let file = |name| PathBuf::from(std::env::var_os(name).unwrap());
+        let (tasks, binding) = (file(TASKS_ENV), file(MEMBER_ENV));
+        fs::write(binding.with_file_name(MARKER), r#"{"token":"3.7"}"#).unwrap();
+        let key = root.join("w.key");
+        fs::write(&key, "w:secret").unwrap();
+        let taken = json!({"result":{"key":"sortie"}}).to_string();
+        let (base, _) = crate::test_http::serve(vec![(422, "no".into()), (200, taken)]);
+        let endpoint = format!("{base}/agent-company");
+        let take = || {
+            let request = json!({"key":"k","command":{"operation":"take","task":"task"}});
+            apply(&endpoint, key.to_str().unwrap(), None, &request)
+        };
+        assert!(take().is_err());
+        assert_eq!(fs::read_to_string(&tasks).unwrap(), "-task\n+task\n");
+        assert!(!binding.exists(), "a refused take binds nothing");
+        take().unwrap();
+        assert_eq!(fs::read_to_string(&tasks).unwrap(), "-task\n+task\n-task\n");
+        let written: Value = serde_json::from_slice(&fs::read(&binding).unwrap()).unwrap();
+        assert_eq!(written["sortie"], "sortie");
+    });
+}

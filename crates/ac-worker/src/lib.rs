@@ -22,5 +22,9 @@ mod test_lean;
 mod test_child;
 
 #[cfg(test)]
+#[path = "testing/http.rs"]
+mod test_http;
+
+#[cfg(test)]
 #[path = "../../ac-agents/src/testing/process.rs"]
 pub mod test_process;

@@ -2,8 +2,6 @@ use super::*;
 use crate::test_child::{in_a_child, repository};
 use crate::worker::generated::Progress;
 use std::{
-    io::{BufRead, BufReader, Write},
-    net::TcpListener,
     path::Path,
     time::{Duration, SystemTime},
 };
@@ -13,26 +11,12 @@ const SHELL: u64 = 2_000_000_000;
 const DOWN: &str = "http://127.0.0.1:1";
 
 fn overlord(turn: u64) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
-        while lines.next().is_some_and(|line| !line.unwrap().is_empty()) {}
-        let body = serde_json::json!({"sessions":[{
-            "pane":"%1","state":"working","state_approx":false,"pending_questions":0,
-            "session_id":null,"latest_request":null,"agent":"claude",
-            "pid":SHELL,"started":7,"task":{"started_at":turn}
-        }]})
-        .to_string();
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-    });
-    base
+    let body = serde_json::json!({"sessions":[{
+        "pane":"%1","state":"working","state_approx":false,"pending_questions":0,
+        "session_id":null,"latest_request":null,"agent":"claude",
+        "pid":SHELL,"started":7,"task":{"started_at":turn}
+    }]});
+    crate::test_http::serve(vec![(200, body.to_string())]).0
 }
 
 fn read(base: &str, at: u64) -> (Member, Progress) {
@@ -106,5 +90,12 @@ fn an_overlord_outage_leaves_a_pane_member_unknown_until_the_next_reading() {
             (Progress::Candidate, true),
             "a listed pane whose turn stood still is still a stall candidate"
         );
+
+        let (token, tree) = (claim["token"].as_str().unwrap(), files.parent().unwrap());
+        let taken = Some("s1".to_owned());
+        let claim = pane_claim(token, tree, &files, &Value::Null, None, taken.clone());
+        observe(&claim, None, now + 70 * MIN).unwrap();
+        let (row, _) = read(&overlord(now + 71 * MIN), now + 72 * MIN);
+        assert_eq!(row.sortie, taken, "the worker pass recorded the take");
     });
 }

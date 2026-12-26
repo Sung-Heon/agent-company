@@ -195,7 +195,7 @@ fn signing_in_sets_the_account_and_keeps_the_pi_key_on_the_socket() {
     let credential = sign_in(
         &binding("pi"),
         Some(("OPENGATEWAY_API_KEY".into(), "socket-secret".into())),
-        (Some("deepseek/test"), None),
+        (Some("deepseek/test"), Some("2".into())),
         &mut pi_argv,
         &mut pi_cmd,
     )
@@ -214,6 +214,9 @@ fn signing_in_sets_the_account_and_keeps_the_pi_key_on_the_socket() {
     );
     assert!(pi_cmd.get_envs().any(|(name, value)| {
         name == "AC_WORKER_PI" && value == Some(std::ffi::OsStr::new("1"))
+    }));
+    assert!(pi_cmd.get_envs().any(|(name, value)| {
+        name == "AC_WORKER_CONCURRENCY_PI" && value == Some(std::ffi::OsStr::new("2"))
     }));
     let mut stream = UnixStream::connect(&credential.path).unwrap();
     let mut key = String::new();

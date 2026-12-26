@@ -307,4 +307,22 @@ mod tests {
         // Marker-like text inside the base never counts as the stamp.
         assert_eq!(stamped("left behind claim:ab12:2.7 later"), None);
     }
+
+    #[test]
+    fn a_conversation_someone_else_took_no_longer_holds_the_ended_worker() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join("w.key");
+        std::fs::write(&key, "w:secret").unwrap();
+        let routed =
+            |session: &str| json!({"threads":[{"id":"t","generation":3,"session":session}]});
+        let returned = |now: &str| {
+            let answers = vec![(422, "stale".into()), (200, routed(now).to_string())];
+            let (base, _) = crate::test_http::serve(answers);
+            let endpoint = format!("{base}/agent-company");
+            super::return_threads(&endpoint, &key, "w", &routed("w"))
+        };
+        returned("main").unwrap();
+        assert!(returned("w").is_err(), "a route still ours keeps the slot");
+    }
 }

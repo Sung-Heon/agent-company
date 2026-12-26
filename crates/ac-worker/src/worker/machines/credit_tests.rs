@@ -1,10 +1,6 @@
 use super::*;
+use crate::test_http::serve;
 use serde_json::json;
-use std::{
-    io::{Read, Write},
-    net::TcpListener,
-    sync::{Arc, Mutex},
-};
 
 fn body() -> String {
     json!({
@@ -19,41 +15,6 @@ fn body() -> String {
                 "as_of":"2026-11-12T04:10:00Z"},"extra":"private-canary"}
     })
     .to_string()
-}
-
-fn serve(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let seen = requests.clone();
-    std::thread::spawn(move || {
-        for (status, body) in responses {
-            let Ok((mut stream, _)) = listener.accept() else {
-                break;
-            };
-            let mut buffer = Vec::new();
-            let mut chunk = [0u8; 1024];
-            while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
-                let size = match stream.read(&mut chunk) {
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                    read => read.unwrap_or(0),
-                };
-                if size == 0 {
-                    break;
-                }
-                buffer.extend_from_slice(&chunk[..size]);
-            }
-            seen.lock()
-                .unwrap()
-                .push(String::from_utf8_lossy(&buffer).into_owned());
-            let response = format!(
-                "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-        }
-    });
-    (base, requests)
 }
 
 #[test]

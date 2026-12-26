@@ -214,3 +214,56 @@ impl Check<'_> {
         Ok(note)
     }
 }
+
+#[test]
+fn a_worker_nobody_watches_clears_the_limit_it_showed() {
+    crate::test_child::in_a_child(|root| {
+        crate::test_child::repository(root);
+        let claim = crate::slots::claim(&root.join("repo"), "w1", "HEAD").unwrap();
+        let tree = Path::new(claim["tree"].as_str().unwrap());
+        let files = super::slot_files::control(tree).unwrap();
+        std::fs::create_dir_all(&files).unwrap();
+        let saved = files.join("free-limit.json");
+        let shown = json!({"episode":"","state":"","reason":"","condition":true});
+        std::fs::write(&saved, shown.to_string()).unwrap();
+        let key = root.join("w1.key");
+        std::fs::write(&key, "w1:secret").unwrap();
+        let rows = json!({"conditions":[]}).to_string();
+        let (base, _) = crate::test_http::serve(vec![(200, rows)]);
+        let check = Check {
+            record: &Value::Null,
+            agent: None,
+            facts: &generated::Facts {
+                gone: true,
+                matching: false,
+                marked: false,
+                registered: false,
+                certain: false,
+                exited: false,
+                taken: false,
+                reported: false,
+                rested: false,
+                dirty: false,
+                assigned: false,
+                alive: false,
+            },
+            assigned: false,
+            registered: None,
+            sortie: None,
+            comments: &Value::Null,
+            last: None,
+            name: "w1",
+            token: claim["token"].as_str().unwrap(),
+            files: &files,
+            tree,
+        };
+        assert_eq!(
+            check
+                .sync("", &format!("{base}/agent-company"), &key)
+                .unwrap(),
+            None
+        );
+        let left: Value = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+        assert_eq!(left["condition"], false);
+    });
+}

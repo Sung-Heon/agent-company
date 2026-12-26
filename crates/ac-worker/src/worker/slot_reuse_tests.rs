@@ -1,7 +1,7 @@
 use super::{
     cron_recovery::{lock, owner, recover, spawned, starting},
     holdings, members, slots,
-    wake_files::{group_file, tasks_file},
+    wake_files::{bind, group_file, marker, member_file, progress_file, tasks_file},
 };
 use crate::test_child::{in_a_child, repository};
 use serde_json::json;
@@ -38,17 +38,21 @@ fn a_reused_slot_shows_only_its_present_claim() {
             spawned(tree, group).unwrap();
             std::fs::write(tasks_file(tree).unwrap(), "-noted\n").unwrap();
         };
-        let agent = || {
-            members::members("http://127.0.0.1:1", 1).unwrap()[0]
-                .agent
-                .clone()
-        };
+        let member = || members::members("http://127.0.0.1:1", 1).unwrap().remove(0);
         let some = |task: &str| Some(task.to_owned());
 
         let (tree, token) = claim(&cron);
         begin(&tree, &token, "old");
         assert_eq!(tasks(), [some("noted"), some("old")]);
-        assert!(agent().is_some());
+        bind(&member_file(&tree).unwrap(), "old", "s1").unwrap();
+        let binding = std::fs::read(member_file(&tree).unwrap()).unwrap();
+        let row = member();
+        assert!(row.agent.is_some());
+        assert_eq!(
+            (row.name, row.task, row.sortie),
+            (None, some("old"), some("s1")),
+            "a wake is known by its turn, not by its slot owner"
+        );
         slots::release(&token, true).unwrap();
         let (_, token) = claim("window");
         std::fs::create_dir_all(tree.join(".worker")).unwrap();
@@ -61,7 +65,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
         slots::release(&token, true).unwrap();
         let (_, token) = claim(&cron);
         assert_eq!(
-            (tasks(), agent()),
+            (tasks(), member().agent),
             (vec![None], None),
             "the next turn has not begun"
         );
@@ -77,13 +81,19 @@ fn a_reused_slot_shows_only_its_present_claim() {
         let (_, token) = claim(&cron);
         begin(&tree, &token, "next");
         assert_eq!(tasks(), [some("next"), some("noted")]);
+        std::fs::write(member_file(&tree).unwrap(), binding).unwrap();
+        let row = member();
+        assert_eq!((row.task, row.sortie), (None, None), "an older turn's take");
         turn.kill().unwrap();
         turn.wait().unwrap();
         assert_eq!(tasks(), [None], "an ended turn holds no task");
-        let group_file = group_file(&tree).unwrap();
-        std::fs::write(&group_file, "unreadable").unwrap();
+        let recorded = group_file(&tree).unwrap();
+        std::fs::write(&recorded, "unreadable").unwrap();
         assert_eq!(tasks(), [some("next"), some("noted")]);
-        std::fs::write(&group_file, group.to_string()).unwrap();
+        std::fs::write(&recorded, group.to_string()).unwrap();
         assert_eq!(recover().unwrap().released, [token]);
+        for file in [member_file, progress_file, tasks_file, marker, group_file] {
+            assert!(!file(&tree).unwrap().exists(), "{:?}", file(&tree));
+        }
     });
 }

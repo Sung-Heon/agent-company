@@ -286,4 +286,26 @@ mod tests {
             ["alpha"]
         );
     }
+
+    #[test]
+    fn an_unreadable_start_setting_is_an_error_and_never_its_default() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE workspace_settings(key TEXT PRIMARY KEY, value)")
+            .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let journal = crate::journal::Journal {
+            schema: "",
+            store: String::new(),
+            observed_at: String::new(),
+            missions: Vec::new(),
+            tasks: Vec::new(),
+            outcomes: Vec::new(),
+            entries: Vec::new(),
+        };
+        let seat = || super::super::machines::seat(root.path(), &db, &journal, &[], false);
+        assert!(!seat().unwrap().enabled);
+        db.execute_batch("INSERT INTO workspace_settings VALUES('seat_loop_enabled','yes')")
+            .unwrap();
+        assert!(seat().is_err());
+    }
 }

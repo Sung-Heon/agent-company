@@ -175,3 +175,17 @@ fn until_text(deadline: i64) -> String {
         })
         .unwrap_or_else(|_| deadline.to_string())
 }
+
+#[test]
+fn a_worker_with_a_slot_and_an_open_peer_start_is_one_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = "INSERT INTO peer_starts VALUES('w1','t1','peer','{}',0,5,NULL,'registered')";
+    let db = ledger::write(dir.path()).unwrap();
+    db.execute(start, []).unwrap();
+    let slot = |number: u64, owner: &str| serde_json::json!({"slot":number,"owner":owner,"tree":dir.path().join(owner).join("tree")});
+    let list = serde_json::json!({"slots":[slot(1, "w1"), slot(2, "w2")]});
+    let held = with_peers(dir.path(), &list).unwrap();
+    let held: Vec<_> = held.into_iter().map(|h| (h.owner, h.task)).collect();
+    let one = |owner: &str, task: Option<&str>| (owner.to_owned(), task.map(str::to_owned));
+    assert_eq!(held, [one("w2", None), one("w1", Some("t1"))]);
+}
