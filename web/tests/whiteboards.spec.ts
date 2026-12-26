@@ -240,6 +240,9 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
 });
 
 test.describe('access key form', () => {
+  const test = workspaceTest.extend({
+    page: async ({ page, workspace: _ }, use) => { await use(page); await page.unrouteAll({ behavior: 'ignoreErrors' }); },
+  });
   type Answer = (route: Route) => Promise<unknown>;
   const neverAnswers: Answer = () => new Promise(() => {});
   const refusedConnection: Answer = route => route.abort('connectionrefused');
@@ -256,251 +259,218 @@ test.describe('access key form', () => {
     return asked;
   }
 
+  async function driven(page: Page) {
+    await page.clock.install();
+    await page.addInitScript(() => { AbortSignal.timeout = ms => { const ends = new AbortController(); setTimeout(() => ends.abort(new DOMException('Timed out', 'TimeoutError')), ms); return ends.signal; }; });
+  }
+  const reach = (page: Page, asked: { count: number }, count: number) => expect.poll(async () => { if (asked.count < count) await page.clock.runFor(1000); return asked.count; }).toBe(count);
+
   const connecting = (page: Page) => page.getByText(/Connecting to the workspace…/);
   const board = (page: Page) => page.getByRole('textbox', { name: 'New request', exact: true });
   const key = (page: Page) => page.getByLabel('Access key', { exact: true });
 
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    test(`${size.width}px: an identity read that times out, is refused a connection or gets 502 is asked again without ever drawing the key form`, async ({ page }, info) => {
-      test.slow();
-      const f = new Fixture();
-      try {
-        await f.start();
-        await page.setViewportSize(size);
-        const form = await watchFormEverDrawn(page);
-        const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
-        const asked = await answers(page, '**/api/identity', [neverAnswers, refusedConnection, badGateway, offered]);
-        await page.goto(`${f.origin}/agent-company/`);
-        await expect(connecting(page)).toBeVisible({ timeout: 15000 });
-        await page.screenshot({ path: info.outputPath(`connecting-${size.width}.png`) });
-        await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
-        expect(asked.count).toBe(4);
-        expect(await form()).toBeNull();
-        await expect(connecting(page)).toHaveCount(0);
-      } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
+    test(`${size.width}px: an identity read that times out, is refused a connection or gets 502 is asked again without ever drawing the key form`, async ({ page, workspace: f }, info) => {
+      await driven(page);
+      await page.setViewportSize(size);
+      const form = await watchFormEverDrawn(page);
+      const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
+      const asked = await answers(page, '**/api/identity', [neverAnswers, refusedConnection, badGateway, offered]);
+      await page.goto(`${f.origin}/agent-company/`);
+      await reach(page, asked, 1); await page.clock.runFor(10000);
+      await expect(connecting(page)).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`connecting-${size.width}.png`) });
+      await reach(page, asked, 4);
+      await expect(page.locator('main.workspace')).toBeVisible();
+      expect(asked.count).toBe(4);
+      expect(await form()).toBeNull();
+      await expect(connecting(page)).toHaveCount(0);
     });
   }
 
-  test('an identity answer slower than five seconds still signs in on the first ask', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      const form = await watchFormEverDrawn(page);
-      const asked = await answers(page, '**/api/identity', [async route => { await new Promise(done => setTimeout(done, 7000)); await route.fulfill({ json: { credential: f.token } }); }]);
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
-      expect(asked.count).toBe(1);
-      expect(await form()).toBeNull();
-    } finally { await f.closeRouted(page); }
+  test('an identity answer slower than five seconds still signs in on the first ask', async ({ page, workspace: f }) => {
+    await driven(page);
+    const form = await watchFormEverDrawn(page), held = Promise.withResolvers<void>();
+    const asked = await answers(page, '**/api/identity', [async route => { await held.promise; await route.fulfill({ json: { credential: f.token } }); }]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await reach(page, asked, 1); await page.clock.runFor(7000); held.resolve();
+    await expect(page.locator('main.workspace')).toBeVisible();
+    expect(asked.count).toBe(1);
+    expect(await form()).toBeNull();
   });
 
-  test('a stored key survives a server that cannot read its own key file, and opens the page once it can', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      const file = join(f.store, 'commander.key');
-      const form = await watchFormEverDrawn(page);
-      await page.addInitScript(([name, value]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', 'yes'); sessionStorage.setItem(name!, value!); } }, [workspaceAccessKey, f.token]);
-      await rename(file, `${file}.away`);
-      await page.route('**/api/identity', route => route.abort('connectionrefused'));
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(page.getByText('Workspace unavailable (503).')).toHaveCount(1, { timeout: 25000 });
-      expect(await page.evaluate(name => sessionStorage.getItem(name), workspaceAccessKey)).toBe(f.token);
-      await rename(`${file}.away`, file);
-      await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
-      expect(await form()).toBeNull();
-    } finally { await f.closeRouted(page); }
+  test('a stored key survives a server that cannot read its own key file, and opens the page once it can', async ({ page, workspace: f }) => {
+    await driven(page);
+    const file = join(f.store, 'commander.key');
+    const form = await watchFormEverDrawn(page);
+    await page.addInitScript(([name, value]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', 'yes'); sessionStorage.setItem(name!, value!); } }, [workspaceAccessKey, f.token]);
+    await rename(file, `${file}.away`);
+    await page.route('**/api/identity', route => route.abort('connectionrefused'));
+    await page.goto(`${f.origin}/agent-company/`);
+    await tick(page, async () => await page.getByText('Workspace unavailable (503).').count() === 1);
+    expect(await page.evaluate(name => sessionStorage.getItem(name), workspaceAccessKey)).toBe(f.token);
+    await rename(`${file}.away`, file);
+    await tick(page, () => page.locator('main.workspace').isVisible());
+    expect(await form()).toBeNull();
   });
 
-  test('a stored key whose first board reads time out, are refused a connection or get 502 keeps connecting and opens without the key form', async ({ page }) => {
-    const f = new Fixture();
-    test.slow();
-      try {
-      await f.start();
-      await page.setViewportSize({ width: 390, height: 844 });
-      const form = await watchFormEverDrawn(page);
-      await page.addInitScript(([name, value]) => sessionStorage.setItem(name!, value!), [workspaceAccessKey, f.token]);
-      await answers(page, '**/api/state', [neverAnswers, refusedConnection, badGateway, route => route.continue()]);
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(connecting(page)).toBeVisible({ timeout: 15000 });
-      await expect(page.getByText('Workspace unavailable (502).')).toHaveCount(1);
-      await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
-      expect(await form()).toBeNull();
-    } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
+  test('a stored key whose first board reads time out, are refused a connection or get 502 keeps connecting and opens without the key form', async ({ page, workspace: f }) => {
+    await driven(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const form = await watchFormEverDrawn(page);
+    await page.addInitScript(([name, value]) => sessionStorage.setItem(name!, value!), [workspaceAccessKey, f.token]);
+    const asked = await answers(page, '**/api/state', [neverAnswers, refusedConnection, badGateway, route => route.continue()]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await reach(page, asked, 1); await page.clock.runFor(10000);
+    await expect(connecting(page)).toBeVisible();
+    await reach(page, asked, 3);
+    await expect(page.getByText('Workspace unavailable (502).')).toHaveCount(1);
+    await tick(page, () => page.locator('main.workspace').isVisible());
+    expect(await form()).toBeNull();
   });
 
-  test('a stored key the server rejects is replaced by the identity once it answers, without the key form', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      const form = await watchFormEverDrawn(page);
-      await page.addInitScript(([name, value]) => { if (!sessionStorage.getItem(name!)) sessionStorage.setItem(name!, value!); }, [workspaceAccessKey, '0'.repeat(64)]);
-      const asked = await answers(page, '**/api/identity', [badGateway, refusedConnection, route => route.fulfill({ json: { credential: f.token } })]);
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(connecting(page)).toBeVisible();
-      await expect(page.getByText('The access key was not accepted.')).toHaveCount(0);
-      await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
-      expect(asked.count).toBe(3);
-      expect(await form()).toBeNull();
-    } finally { await f.closeRouted(page); }
+  test('a stored key the server rejects is replaced by the identity once it answers, without the key form', async ({ page, workspace: f }) => {
+    await driven(page);
+    const form = await watchFormEverDrawn(page);
+    await page.addInitScript(([name, value]) => { if (!sessionStorage.getItem(name!)) sessionStorage.setItem(name!, value!); }, [workspaceAccessKey, '0'.repeat(64)]);
+    const asked = await answers(page, '**/api/identity', [badGateway, refusedConnection, route => route.fulfill({ json: { credential: f.token } })]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(connecting(page)).toBeVisible();
+    await expect(page.getByText('The access key was not accepted.')).toHaveCount(0);
+    await reach(page, asked, 3);
+    await expect(page.locator('main.workspace')).toBeVisible();
+    expect(asked.count).toBe(3);
+    expect(await form()).toBeNull();
   });
 
-  test('a key rejected while the board is shown can be re-asked with Reconnect', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      await page.clock.install();
-      const form = await watchFormEverDrawn(page);
-      const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
-      const asked = await answers(page, '**/api/identity', [offered, badGateway, offered]);
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(board(page)).toBeVisible();
-      await rejectOnce(page);
-      await page.clock.runFor(3000);
-      const notice = page.locator('[data-notice="workspace-disconnected"], [data-notice="workspace-error"]');
-      await expect.poll(() => asked.count).toBe(2);
-      await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
-      await expect(notice).toContainText('The workspace has not answered yet.');
-      await notice.getByRole('button', { name: 'Reconnect', exact: true }).click();
-      await expect(notice).toHaveCount(0);
-      expect(asked.count).toBe(3);
-      expect(await form()).toBeNull();
-    } finally { await f.closeRouted(page); }
+  test('a key rejected while the board is shown can be re-asked with Reconnect', async ({ page, workspace: f }) => {
+    await page.clock.install();
+    const form = await watchFormEverDrawn(page);
+    const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
+    const asked = await answers(page, '**/api/identity', [offered, badGateway, offered]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(board(page)).toBeVisible();
+    await rejectOnce(page);
+    await page.clock.runFor(3000);
+    const notice = page.locator('[data-notice="workspace-disconnected"], [data-notice="workspace-error"]');
+    await expect.poll(() => asked.count).toBe(2);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+    await expect(notice).toContainText('The workspace has not answered yet.');
+    await notice.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    expect(asked.count).toBe(3);
+    expect(await form()).toBeNull();
   });
 
   for (const status of [404, 403]) {
-    test(`an identity answered ${status} asks for a key and is not asked again`, async ({ page }) => {
-      const f = new Fixture();
-      try {
-        await f.start();
-        await page.clock.install();
-        const asked = await answers(page, '**/api/identity', [route => route.fulfill({ status, json: { error: 'No.' } })]);
-        await page.goto(`${f.origin}/agent-company/`);
-        await expect(key(page)).toBeVisible();
-        await page.clock.runFor(10000);
-        await expect(key(page)).toBeVisible();
-        expect(asked.count).toBe(1);
-      } finally { await f.closeRouted(page); }
+    test(`an identity answered ${status} asks for a key and is not asked again`, async ({ page, workspace: f }) => {
+      await page.clock.install();
+      const asked = await answers(page, '**/api/identity', [route => route.fulfill({ status, json: { error: 'No.' } })]);
+      await page.goto(`${f.origin}/agent-company/`);
+      await expect(key(page)).toBeVisible();
+      await page.clock.runFor(10000);
+      await expect(key(page)).toBeVisible();
+      expect(asked.count).toBe(1);
     });
   }
 
-  test('Disconnect stays disconnected although the identity would sign in', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      await page.clock.install();
-      const asked = await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } })]);
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(board(page)).toBeVisible();
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-      await expect(key(page)).toBeVisible();
-      await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await page.clock.runFor(10000);
-      await expect(key(page)).toBeVisible();
-      expect(asked.count).toBe(1);
-    } finally { await f.closeRouted(page); }
+  test('Disconnect stays disconnected although the identity would sign in', async ({ page, workspace: f }) => {
+    await page.clock.install();
+    const asked = await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } })]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(board(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await expect(key(page)).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.clock.runFor(10000);
+    await expect(key(page)).toBeVisible();
+    expect(asked.count).toBe(1);
   });
 
-  test('an identity reply that arrives after Disconnect does not sign back in', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      await page.clock.install();
-      const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
-      const held = Promise.withResolvers<void>();
-      const asked = await answers(page, '**/api/identity', [offered, async route => { await held.promise; await offered(route); }]);
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(board(page)).toBeVisible();
-      await rejectOnce(page);
-      await page.clock.runFor(3000);
-      await expect.poll(() => asked.count).toBe(2);
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-      const replied = page.waitForResponse('**/api/identity');
-      held.resolve();
-      await (await replied).finished();
-      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-      await page.clock.runFor(10000);
-      expect(await page.evaluate(name => sessionStorage.getItem(name), workspaceAccessKey)).toBeNull();
-      await expect(key(page)).toBeVisible();
-    } finally { await f.closeRouted(page); }
+  test('an identity reply that arrives after Disconnect does not sign back in', async ({ page, workspace: f }) => {
+    await page.clock.install();
+    const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
+    const held = Promise.withResolvers<void>();
+    const asked = await answers(page, '**/api/identity', [offered, async route => { await held.promise; await offered(route); }]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(board(page)).toBeVisible();
+    await rejectOnce(page);
+    await page.clock.runFor(3000);
+    await expect.poll(() => asked.count).toBe(2);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    const replied = page.waitForResponse('**/api/identity');
+    held.resolve();
+    await (await replied).finished();
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.clock.runFor(10000);
+    expect(await page.evaluate(name => sessionStorage.getItem(name), workspaceAccessKey)).toBeNull();
+    await expect(key(page)).toBeVisible();
   });
 
-  test('an offered credential the board keeps rejecting is asked again only on a wake', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      await page.clock.install();
-      const form = await watchFormEverDrawn(page);
-      const asked = await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } })]);
-      await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect.poll(() => asked.count).toBe(1);
-      await page.waitForTimeout(1000);
-      expect(asked.count).toBe(1);
-      await page.clock.runFor(3000);
-      await expect.poll(() => asked.count).toBe(2);
-      expect(await form()).toBeNull();
-    } finally { await f.closeRouted(page); }
+  test('an offered credential the board keeps rejecting is asked again only on a wake', async ({ page, workspace: f }) => {
+    await page.clock.install();
+    const form = await watchFormEverDrawn(page);
+    const asked = await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } })]);
+    await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect.poll(() => asked.count).toBe(1);
+    await page.waitForTimeout(1000);
+    expect(asked.count).toBe(1);
+    await page.clock.runFor(3000);
+    await expect.poll(() => asked.count).toBe(2);
+    expect(await form()).toBeNull();
   });
 
-  test('a key form over a board once shown offers no Reconnect that cannot act', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      await page.clock.install();
-      await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), route => route.fulfill({ status: 404 })]);
-      await page.goto(`${f.origin}/agent-company/`);
-      await expect(board(page)).toBeVisible();
-      await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
-      await page.clock.runFor(3000);
-      await expect(key(page)).toBeVisible();
-      await expect(page.locator('[data-notice="workspace-disconnected"]')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
-    } finally { await f.closeRouted(page); }
+  test('a key form over a board once shown offers no Reconnect that cannot act', async ({ page, workspace: f }) => {
+    await page.clock.install();
+    await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), route => route.fulfill({ status: 404 })]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(board(page)).toBeVisible();
+    await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
+    await page.clock.runFor(3000);
+    await expect(key(page)).toBeVisible();
+    await expect(page.locator('[data-notice="workspace-disconnected"]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
   });
 
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    test(`${size.width}px: a settings save that gets no answer says so on the settings screen and can be retried`, async ({ page }, info) => {
-      const f = new Fixture();
-      try {
-        await f.start();
-        await page.setViewportSize(size);
-        await f.connect(page);
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        await page.route('**/api/commands', badGateway);
-        await page.route('**/api/state', badGateway);
-        const save = page.getByRole('switch', { name: 'Automatic starts', exact: true });
-        await save.click();
-        const notice = page.locator('.company-settings [data-notice="workspace-pending"]');
-        await expect(notice).toContainText('This change is not confirmed saved.');
-        await save.scrollIntoViewIfNeeded();
-        await expect(notice).toBeInViewport();
-        await expect(save).toBeDisabled();
-        await expect(save).toHaveAttribute('aria-checked', 'false');
-        const said = page.locator('.company-settings [data-notice="setting-not-saved"]');
-        await expect(said).toHaveText('No answer came, so this may not be saved. Retry above.');
-        await page.screenshot({ path: info.outputPath(`unconfirmed-save-${size.width}.png`) });
-        expect((await f.state()).seat?.enabled ?? false).toBe(false);
-        await page.unroute('**/api/commands');
-        await page.unroute('**/api/state');
-        const retry = notice.getByRole('button', { name: 'Retry saved submission', exact: true });
-        await retry.click();
-        await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
-        await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
-        await expect(save).toHaveAttribute('aria-checked', 'true');
-        await expect(said).toHaveCount(0);
-        await page.evaluate(() => localStorage.setItem('ac.pending.actor.commander', JSON.stringify({ actor: 'commander', previousComment: null, input: { key: 'other-tab', command: { operation: 'discuss', target: { kind: 'main' }, body: 'Written in another tab.', session: null } } })));
-        await save.click();
-        await expect(said).toContainText('Not saved: an earlier change or message from this browser is not confirmed. Retry it above, then change this again.');
-        await expect(save).toHaveAttribute('aria-checked', 'true');
-        await retry.click();
-        await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
-        await expect(said).toContainText('Not saved:');
-        expect((await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
-        await expect(key(page)).toHaveCount(0);
-      } finally { await f.closeRouted(page); }
+    test(`${size.width}px: a settings save that gets no answer says so on the settings screen and can be retried`, async ({ page, workspace: f }, info) => {
+      await page.setViewportSize(size);
+      await f.connect(page);
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.route('**/api/commands', badGateway);
+      await page.route('**/api/state', badGateway);
+      const save = page.getByRole('switch', { name: 'Automatic starts', exact: true });
+      await save.click();
+      const notice = page.locator('.company-settings [data-notice="workspace-pending"]');
+      await expect(notice).toContainText('This change is not confirmed saved.');
+      await save.scrollIntoViewIfNeeded();
+      await expect(notice).toBeInViewport();
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveAttribute('aria-checked', 'false');
+      const said = page.locator('.company-settings [data-notice="setting-not-saved"]');
+      await expect(said).toHaveText('No answer came, so this may not be saved. Retry above.');
+      await page.screenshot({ path: info.outputPath(`unconfirmed-save-${size.width}.png`) });
+      expect((await f.state()).seat?.enabled ?? false).toBe(false);
+      await page.unroute('**/api/commands');
+      await page.unroute('**/api/state');
+      const retry = notice.getByRole('button', { name: 'Retry saved submission', exact: true });
+      await retry.click();
+      await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
+      await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
+      await expect(save).toHaveAttribute('aria-checked', 'true');
+      await expect(said).toHaveCount(0);
+      await page.evaluate(() => localStorage.setItem('ac.pending.actor.commander', JSON.stringify({ actor: 'commander', previousComment: null, input: { key: 'other-tab', command: { operation: 'discuss', target: { kind: 'main' }, body: 'Written in another tab.', session: null } } })));
+      await save.click();
+      await expect(said).toContainText('Not saved: an earlier change or message from this browser is not confirmed. Retry it above, then change this again.');
+      await expect(save).toHaveAttribute('aria-checked', 'true');
+      await retry.click();
+      await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
+      await expect(said).toContainText('Not saved:');
+      expect((await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
+      await expect(key(page)).toHaveCount(0);
     });
   }
 
@@ -510,37 +480,31 @@ test.describe('access key form', () => {
   const tick = (page: Page, seen: () => Promise<boolean>) => expect.poll(async () => { await page.clock.runFor(3000); return seen(); }).toBe(true);
 
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    test(`${size.width}px: an identity that keeps failing offers to enter a key and still signs in once it answers`, async ({ page }, info) => {
-      const f = new Fixture();
-      try {
-        await f.start(); await page.clock.install(); await page.setViewportSize(size);
-        const form = await watchFormEverDrawn(page);
-        let recovered = false;
-        const asked = await answers(page, '**/api/identity', [route => recovered ? route.fulfill({ json: { credential: f.token } }) : badGateway(route)]);
-        await page.goto(`${f.origin}/agent-company/`);
-        await expect(connecting(page)).toBeVisible(); await expect(offer(page)).toHaveCount(0);
-        await tick(page, () => offer(page).isVisible());
-        expect(asked.count).toBeGreaterThanOrEqual(5); expect(await form()).toBeNull();
-        expect((await offer(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-        await page.screenshot({ path: info.outputPath(`offer-${size.width}.png`) });
-        await offer(page).click();
-        await connect(page, '0'.repeat(64));
-        await expect(page.getByText('The access key was not accepted.')).toBeVisible(); await expect(key(page)).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`offered-form-${size.width}.png`) });
-        recovered = true; await tick(page, () => board(page).isVisible());
-        await expect(key(page)).toHaveCount(0);
-      } finally { await f.closeRouted(page); }
+    test(`${size.width}px: an identity that keeps failing offers to enter a key and still signs in once it answers`, async ({ page, workspace: f }, info) => {
+      await page.clock.install(); await page.setViewportSize(size);
+      const form = await watchFormEverDrawn(page);
+      let recovered = false;
+      const asked = await answers(page, '**/api/identity', [route => recovered ? route.fulfill({ json: { credential: f.token } }) : badGateway(route)]);
+      await page.goto(`${f.origin}/agent-company/`);
+      await expect(connecting(page)).toBeVisible(); await expect(offer(page)).toHaveCount(0);
+      await tick(page, () => offer(page).isVisible());
+      expect(asked.count).toBeGreaterThanOrEqual(5); expect(await form()).toBeNull();
+      expect((await offer(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await page.screenshot({ path: info.outputPath(`offer-${size.width}.png`) });
+      await offer(page).click();
+      await connect(page, '0'.repeat(64));
+      await expect(page.getByText('The access key was not accepted.')).toBeVisible(); await expect(key(page)).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`offered-form-${size.width}.png`) });
+      recovered = true; await tick(page, () => board(page).isVisible());
+      await expect(key(page)).toHaveCount(0);
     });
   }
 
-  for (const unsent of [false, true]) test(`a rejected key over a shown board offers the key form while the identity keeps failing${unsent ? ', an unconfirmed message included' : ''}`, async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start(); await page.clock.install(); await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), badGateway]);
-      if (unsent) await page.addInitScript(() => localStorage.setItem('ac.pending.actor.commander', JSON.stringify({ input: { key: 'unsent', command: { operation: 'comment' } }, actor: 'commander', previousComment: null })));
-      await page.goto(`${f.origin}/agent-company/`); await expect(board(page)).toBeVisible(); await rejectOnce(page); await tick(page, () => offer(page).isVisible()); await offer(page).click();
-      await connect(page, f.token); await expect(board(page)).toBeVisible(); await expect(key(page)).toHaveCount(0);
-    } finally { await f.closeRouted(page); }
+  for (const unsent of [false, true]) test(`a rejected key over a shown board offers the key form while the identity keeps failing${unsent ? ', an unconfirmed message included' : ''}`, async ({ page, workspace: f }) => {
+    await page.clock.install(); await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), badGateway]);
+    if (unsent) await page.addInitScript(() => localStorage.setItem('ac.pending.actor.commander', JSON.stringify({ input: { key: 'unsent', command: { operation: 'comment' } }, actor: 'commander', previousComment: null })));
+    await page.goto(`${f.origin}/agent-company/`); await expect(board(page)).toBeVisible(); await rejectOnce(page); await tick(page, () => offer(page).isVisible()); await offer(page).click();
+    await connect(page, f.token); await expect(board(page)).toBeVisible(); await expect(key(page)).toHaveCount(0);
   });
 });
 

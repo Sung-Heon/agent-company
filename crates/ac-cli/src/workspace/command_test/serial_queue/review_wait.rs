@@ -294,9 +294,7 @@ fn review_wait_survives_restart_and_sends_next_report_to_repair() {
     q.save(branch, &first.pr);
     let fresh = helpers::review(&q.w, &first.task(), &first.head, Some(&prior));
     q.wait("parked after the old pass", || q.parked(&first));
-    q.w.stop();
-    fs::write(q.root.join("count-polls"), "").unwrap();
-    q.w.start();
+    q.w.restart_with("count-polls", "");
     let db = rusqlite::Connection::open(q.w.store.join("journal.sqlite3")).unwrap();
     scans(&q.root, &db);
     assert!(!q.root.join("polls").exists());

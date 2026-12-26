@@ -56,6 +56,11 @@ impl Workspace {
             .unwrap()["basis"]["task"]["expected"]
             .clone()
     }
+    pub(super) fn restart_with(&mut self, file: &str, value: &str) {
+        self.stop();
+        std::fs::write(self.directory.path().join(file), value).unwrap();
+        self.start();
+    }
     pub(super) fn start(&mut self) {
         std::fs::create_dir_all(&self.store).unwrap();
         std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();

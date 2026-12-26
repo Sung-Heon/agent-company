@@ -130,8 +130,8 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             screen::photos_and_link(&root);
         }
         if matches!(turn, 3 | 6) {
-            let photographed = if turn == 3 { head } else { &merged };
-            git(&["push", "origin", &format!("+{photographed}:refs/pull/7/merge")]);
+            let shown = if turn == 3 { head } else { &merged };
+            git(&["push", "origin", &format!("+{shown}:refs/pull/7/merge")]);
         }
         q.verify(&lane);
         if turn == 2 {

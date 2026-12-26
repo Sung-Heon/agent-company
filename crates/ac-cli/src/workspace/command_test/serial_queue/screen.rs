@@ -93,15 +93,23 @@ fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
             reason.contains("candidate defect") && diagnostic(repo, reason).contains(expected)
         })
     };
+    let failures = || {
+        log()
+            .matches(&format!("Screen comparison for {merged} failed"))
+            .count()
+    };
+    let unrecorded = || {
+        assert!(!evidence.exists());
+        assert!(!captures.join(merged).exists());
+        unsent();
+        assert!(!fenced());
+        assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    };
     wait(root, "product screen observation", || {
         log().contains(&format!("Screen comparison for {merged} failed"))
             && observed("expected region missing")
     });
-    assert!(!evidence.exists());
-    assert!(!captures.join(merged).exists());
-    unsent();
-    assert!(!fenced());
-    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    unrecorded();
     let drivers = root.join("failed-drivers");
     fs::write(root.join("later-browser-failure"), "").unwrap();
     fs::remove_file(root.join("product-observation")).unwrap();
@@ -113,40 +121,20 @@ fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
     assert!(observed("expected region missing"));
     unsent();
     assert!(!fenced());
-    let failed = log()
-        .matches(&format!("Screen comparison for {merged} failed"))
-        .count();
+    let failed = failures();
     fs::remove_file(root.join("later-browser-failure")).unwrap();
     wait(root, "fatal malformed screen record", || {
-        log()
-            .matches(&format!("Screen comparison for {merged} failed"))
-            .count()
-            > failed
-            && log().contains("Invalid captured photograph level0-1280x800.png")
+        failures() > failed && log().contains("Invalid captured photograph level0-1280x800.png")
     });
-    assert!(!evidence.exists());
-    assert!(!captures.join(merged).exists());
-    unsent();
-    assert!(!fenced());
-    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    unrecorded();
     fs::remove_file(&drivers).unwrap();
     fs::remove_file(root.join("malformed-after")).unwrap();
-    let failed = log()
-        .matches(&format!("Screen comparison for {merged} failed"))
-        .count();
+    let failed = failures();
     fs::write(root.join("complete-without-measurements"), "").unwrap();
     wait(root, "completed output without measurements", || {
-        log()
-            .matches(&format!("Screen comparison for {merged} failed"))
-            .count()
-            > failed
-            && observed("exited without measurements")
+        failures() > failed && observed("exited without measurements")
     });
-    assert!(!evidence.exists());
-    assert!(!captures.join(merged).exists());
-    unsent();
-    assert!(!fenced());
-    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    unrecorded();
     fs::remove_file(root.join("complete-without-measurements")).unwrap();
     fs::write(root.join("cleanup-failure"), "").unwrap();
     wait(root, "Verify changed during capture", || {

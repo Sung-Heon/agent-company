@@ -24,8 +24,7 @@ pub(super) fn every(
     work: &'static str,
     pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
-    let pace = pace(Duration::from_secs(seconds));
-    let sleep = move || std::thread::sleep(pace);
+    let sleep = move || std::thread::sleep(pace(Duration::from_secs(seconds)));
     paced(name, app, work, |_| String::new(), sleep, pass);
 }
 
@@ -36,8 +35,7 @@ pub(super) fn every_beside(
     work: &'static str,
     pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
-    let pace = pace(Duration::from_secs(seconds));
-    let sleep = move || crate::slots::wait_moved(pace);
+    let sleep = move || crate::slots::wait_moved(pace(Duration::from_secs(seconds)));
     let beside = super::super::worker::holdings::beside_store;
     paced(name, app, work, beside, sleep, pass);
 }
@@ -107,7 +105,7 @@ pub(super) fn landing(app: &Arc<App>) {
             // At most one immediate follow-up, with a fresh lock, actor and selection.
             let mut pass = || {
                 let wait = super::super::landing::supervisor::configured(store, &mut last_hold)?;
-                Ok(wait.map(|wait| if wait == Duration::MAX { wait } else { pace(wait) }))
+                Ok(wait.map(pace))
             };
             match pass()? {
                 Some(Duration::ZERO) => pass(),

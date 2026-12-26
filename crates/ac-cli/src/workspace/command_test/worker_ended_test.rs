@@ -127,9 +127,7 @@ fn idle_tick_with_zero_holders_still_retracts_via_server_timer() {
     ]);
     assert!(release_at(&slots, "w5").status.success());
     assert!(has(&w, STARTER, OWNERLESS) && has(&w, STARTER, BLOCKED));
-    w.stop();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    w.start();
+    w.restart_with("resume-enabled", "");
     until("the idle timer's sweep", || {
         (!has(&w, STARTER, OWNERLESS) && !has(&w, STARTER, BLOCKED)).then_some(())
     });

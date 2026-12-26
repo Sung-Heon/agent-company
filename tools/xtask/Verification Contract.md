@@ -69,8 +69,9 @@ The test runner is set with Cargo's host target key on the command line, so a de
 The [root manifest](../../Cargo.toml) optimizes the few libraries that take the most time in process tests, for `ac` and its tests alike.
 Both use one profile, target folder and feature set, so `ac` is compiled once. A test build with its own target or profile compiles everything again and makes a finished slot too large to keep.
 
-The landing queue tests ask their server for a pass every half second through `AC_LANDING_PASS_MILLIS`.
-The setting can only shorten the interval, and an installed service keeps two seconds.
+The process tests ask their server for a pass every quarter second through `AC_PASS_MILLIS`.
+It can only shorten an interval, as `AC_FULL_CHECK_MILLIS` does for the minute between full delivery checks, and an installed service sets neither.
+The [browser fixture](../../web/tests/workspace-fixture.ts) makes the page poll five times sooner, except where a test drives the page's clock.
 A test that proves something did not happen counts passes or polls, so a shorter interval leaves it the same evidence.
 
 Fixtures map `ac` to this checkout, and tests see what the company sees.

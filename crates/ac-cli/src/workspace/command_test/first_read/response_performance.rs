@@ -108,9 +108,7 @@ fn budget_status_reaches_workspace_show_and_clears() {
 #[test]
 fn an_unfinished_first_read_counts_and_a_scoped_board_read_does_not() {
     let mut w = Workspace::new();
-    w.stop();
-    fs::write(w.directory.path().join("view-wait"), "3000").unwrap();
-    w.start();
+    w.restart_with("view-wait", "3000");
     let record = w.store.join("evidence/board-response-perf.json");
     fs::create_dir_all(record.parent().unwrap()).unwrap();
     let made = std::process::Command::new("mkfifo").arg(&record).status();

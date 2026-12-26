@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterLayout, stood } from './comment-fixture.ts';
-import { expectState, Fixture, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
+import { expectState, Fixture, hurry, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
 import { mergeScreen, type Workspace } from '../src/workspace.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
@@ -429,6 +429,7 @@ const GROUNDS = 'The installer failed twice on a clean phone.\n\nThe last senten
 const BODY = 'Which scope is reserved for this observation?\nThe second line of the question stays readable.\nA third line.\nThe last line of the question body.';
 
 async function login(page: Page, f: Fixture, token = f.token) {
+  await hurry(page, f.hurried);
   await page.goto(`${f.origin}/agent-company/`);
   await page.getByLabel('Access key', { exact: true }).fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -635,6 +636,7 @@ test('a long decision list keeps the goals one open away from the phone first re
 test('a widened screen reads the full board, a failed read recovers, and a refused key leaves nothing for another identity', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
+  f.hurried = 1000;
   const phone = await browser.newContext(handset);
   try {
     await f.start();

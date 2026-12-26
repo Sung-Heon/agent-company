@@ -65,9 +65,7 @@ fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
 #[test]
 fn a_refused_send_leaves_again_and_an_unnoticed_change_waits_only_for_the_full_check() {
     let (mut w, stand, thread) = started(vec![]);
-    w.stop();
-    std::fs::write(w.directory.path().join("full-check"), "8000").unwrap();
-    w.start();
+    w.restart_with("full-check", "8000");
     receiver(&w, "unmatched");
     stand.answers(Some((409, "agent input is not clear")));
     stand.set(own("idle", "none"));

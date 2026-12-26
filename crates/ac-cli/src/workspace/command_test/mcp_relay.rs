@@ -225,7 +225,9 @@ fn the_main_reminder_names_only_the_latest_digest_even_after_a_held_edit() {
     assert!(!receipt.0);
     assert_eq!(receipt, post(latest));
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch("UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')").unwrap();
+    let aged =
+        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')";
+    db.execute_batch(aged).unwrap();
     reminder(1, &peer_debts(&w).remove(0), &edit);
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 2);
