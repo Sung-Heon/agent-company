@@ -241,7 +241,7 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
 
 test.describe('access key form', () => {
   const test = workspaceTest.extend({
-    page: async ({ page, workspace: _ }, use) => { await use(page); await page.unrouteAll({ behavior: 'ignoreErrors' }); },
+    workspace: async ({ page, workspace }, use) => { await use(workspace); await page.unrouteAll({ behavior: 'ignoreErrors' }); },
   });
   type Answer = (route: Route) => Promise<unknown>;
   const neverAnswers: Answer = () => new Promise(() => {});

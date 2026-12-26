@@ -15,7 +15,11 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         if args.contains(&"start") && dir.join(format!("{name}.reject")).exists() {
             exit(1);
         }
-        if let Ok(out) = fs::read_to_string(dir.join(format!("{name}.out"))) {
+        let file = |part: &str| dir.join(format!("{name}.{part}"));
+        if args.contains(&"start") && fs::rename(file("next"), file("out")).is_ok() {
+            let _ = fs::rename(file("last"), file("next"));
+        }
+        if let Ok(out) = fs::read_to_string(file("out")) {
             print!("{out}");
         }
         return;

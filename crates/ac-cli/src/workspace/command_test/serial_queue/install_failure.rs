@@ -7,9 +7,9 @@ pub(super) fn arm(w: &Workspace) {
     fs::write(w.store.join("fail-upgrade"), "").unwrap();
 }
 
-fn unit(root: &Path, invocation: char) {
+fn unit(root: &Path, part: &str, invocation: char) {
     fs::write(
-        root.join("unit-status.out"),
+        root.join(format!("unit-status.{part}")),
         format!(
             "LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=2\nInvocationID={}\n",
             invocation.to_string().repeat(32)
@@ -85,9 +85,10 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     w.reject("cancel-during-install", "commander", json!({"operation":"cancel","task":task,"expected":w.basis_for(task),"reason":"Fixture cancellation"}));
     w.reject("revoke-main-during-install", "commander", json!({"operation":"revoke_commission","commission":"builtin-commission","reason":"Fixture revocation"}));
     real_failures(w);
-    unit(root, 'a');
+    for (part, invocation) in [("out", 'a'), ("next", 'b'), ("last", 'c')] {
+        unit(root, part, invocation);
+    }
     fs::write(root.join("unit-status.fixture"), "unit-replay-unit-status").unwrap();
-    wait(root, "first rerun", || restarts(root) >= 1);
     wait(root, "first rerun logged", || {
         log().contains("clear upgrade stage (exit status unavailable, permission was denied)")
             && log().contains("Rerun 1/2")
@@ -102,9 +103,6 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
                 .contains("clear upgrade stage (exit status unavailable, permission was denied)"),
         "{first}"
     );
-    unit(root, 'b');
-    wait(root, "second rerun", || restarts(root) >= 2);
-    unit(root, 'c');
     wait(root, "held after the last rerun", || {
         notices(w, task, "held").len() == 1
     });

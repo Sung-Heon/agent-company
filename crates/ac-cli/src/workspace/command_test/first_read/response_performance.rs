@@ -118,6 +118,7 @@ fn an_unfinished_first_read_counts_and_a_scoped_board_read_does_not() {
         .write(true)
         .open(&record)
         .unwrap();
+    w.apply("later", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"Later","session":null}));
     let bounded = [("ac-view", "first"), ("ac-wait", "bounded")];
     let mut waited = get(&w, "commander", "state", &bounded);
     let ready = record.with_extension("ready");
