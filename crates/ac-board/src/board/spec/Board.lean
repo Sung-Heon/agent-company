@@ -365,7 +365,7 @@ rust_module rules where
 
 def rustSource : String :=
   "// Generated from board/spec/Board.lean.\n" ++
-  "use crate::journal::generated::{Phase, finished, work_finished};\nuse crate::journal::types::GoalOutcome;\nuse crate::board::types::{Attention, Level};\n\n" ++ rules.rust
+  "use crate::board::types::{Attention, Level};\nuse crate::journal::generated::{Phase, finished, work_finished};\nuse crate::journal::types::GoalOutcome;\n\n" ++ rules.rust
 
 def outputs : List (String × String) := [
   ("crates/ac-board/src/board/generated.rs", rustSource),
