@@ -10,22 +10,18 @@ open Lean
 
 def outputs : List (String × String) := [
   ("crates/ac-agents/src/provider/generated.rs", AcProvider.rustSource),
-  ("crates/ac-cli/src/workspace/landing/generated.rs", AcLanding.rustSource),
   ("docs/Concept Map.md", AcConcepts.mapSource),
   ("crates/ac-docs/src/company/concepts_generated.rs", AcConcepts.conceptsRust)]
 
 def artifacts : List (String × String) :=
   let path := "crates/ac-docs/src/docs/outputs_generated.rs"
-  let paths := (toJson (path :: (outputs ++ AcThreads.outputs ++ AcDelivery.outputs ++ AcBoard.outputs ++ AcWorker.outputs).map Prod.fst)).compress
+  let paths := (toJson (path :: (outputs ++ AcThreads.outputs ++ AcDelivery.outputs ++ AcBoard.outputs ++ AcWorker.outputs ++ AcLanding.outputs).map Prod.fst)).compress
   (path, "// Generated from workspace/spec/Main.lean.\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
 
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
-  | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("landing", AcLanding.rules)])).compress
-    return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: workspacespec generate | check-generated | cases"
+    (← IO.getStderr).putStrLn "usage: workspacespec generate | check-generated"
     return 2

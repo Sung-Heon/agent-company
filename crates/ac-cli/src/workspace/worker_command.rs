@@ -16,7 +16,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
         ["review", pr, head] => manual::review(pr.parse()?, head)?,
-        ["screens", merge] => screens::capture(merge, store::seed_screens)?,
+        ["screens", merge] => screens::capture(merge, store::STAGE)?,
         ["land", endpoint, key, task, pr, mode, options @ ..] => {
             manual::land(endpoint, Path::new(key), task, pr.parse()?, mode, options)?
         }

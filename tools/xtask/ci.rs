@@ -2,7 +2,7 @@ use super::{Result, command, env, fs, generated::*, git, output, run};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 
-#[path = "../../crates/ac-cli/src/workspace/landing/verify_job.rs"]
+#[path = "../../crates/ac-landing/src/landing/verify_job.rs"]
 mod verify_job;
 use verify_job::{complete_list, successful_job, unique_step};
 

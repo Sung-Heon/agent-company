@@ -328,14 +328,6 @@ fn a_new_swapped_or_republished_read_fails_the_audit() {
     assert_eq!(changed(), ["latest.rs", "worker/new.rs"]);
 }
 
-pub(crate) fn kept_text(message: &str) -> String {
-    let (_, name) = message
-        .split_once("raw output stays on this host as ")
-        .expect(message);
-    let name = name.split_inclusive(".log").next().unwrap();
-    std::fs::read_to_string(ac_agents::host_output::directory().join(name)).unwrap()
-}
-
 #[test]
 fn an_uncommitted_slot_reading_counts_entries_without_naming_them() {
     let dir = tempfile::tempdir().unwrap();

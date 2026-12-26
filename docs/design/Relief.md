@@ -53,7 +53,7 @@ Keep `.agents/skills/relieve/SKILL.md` shared through the `.claude/skills/reliev
 Prepare the incoming identity, verified credential, preserved source, exact requests and landing handoff before vacating the post.
 The commander credential authorizes registration, revocation and commission.
 The incoming session binds and sets any missing hold under its own name.
-The [landing supervisor](../../crates/ac-cli/src/workspace/landing/supervisor.rs) can temporarily fence main even during a queue observation.
+The [landing supervisor](../../crates/ac-landing/src/landing/supervisor.rs) can temporarily fence main even during a queue observation.
 
 During a vacancy main-following conversations have no receiver until bind reroutes them.
 Delivery has its [own evidence](<../../crates/ac-delivery/src/delivery/Delivery Contract.md>), including pending input, uncertain pane identity and provider observation of sent text.

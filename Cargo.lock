@@ -42,6 +42,7 @@ dependencies = [
  "ac-delivery",
  "ac-docs",
  "ac-journal",
+ "ac-landing",
  "ac-sessions",
  "ac-threads",
  "ac-worker",
@@ -114,6 +115,28 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "ac-landing"
+version = "0.1.0"
+dependencies = [
+ "ac-agents",
+ "ac-board",
+ "ac-delivery",
+ "ac-docs",
+ "ac-journal",
+ "ac-sessions",
+ "ac-threads",
+ "ac-worker",
+ "png",
+ "regex",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
 ]
 
 [[package]]

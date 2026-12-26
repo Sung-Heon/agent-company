@@ -47,6 +47,7 @@ ac-board = { path = "../ac-board" }
 ac-delivery = { path = "../ac-delivery" }
 ac-docs = { path = "../ac-docs" }
 ac-journal = { path = "../ac-journal" }
+ac-landing = { path = "../ac-landing" }
 ac-sessions = { path = "../ac-sessions" }
 ac-threads = { path = "../ac-threads" }
 ac-worker = { path = "../ac-worker" }

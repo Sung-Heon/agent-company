@@ -102,11 +102,11 @@ fn landing_runner_errors_carry_no_child_output() {
 #[test]
 fn key_failure_keeps_stderr_without_echoing_stdout() {
     let children = Children::new();
-    let ac = crate::process_support::fixture_binary();
+    let ac = crate::test_process::fixture_binary();
     let error = key_text(&ac, children.dir.path()).unwrap_err().to_string();
     assert!(!error.contains("key store unreadable"), "{error}");
     assert!(!error.contains("secret-key"), "{error}");
-    let kept = crate::audit_tests::kept_text(&error);
+    let kept = crate::test_kept::kept_text(&error);
     assert!(kept.contains("key store unreadable"), "{kept}");
     assert!(!kept.contains("secret-key"), "{kept}");
 }

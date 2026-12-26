@@ -73,8 +73,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         }
         ("unit-gh", args) if args.contains(&"POST") => {
             let req: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
-            let prompt =
-                include_str!("../crates/ac-cli/src/workspace/landing/pr-friction.txt").trim();
+            let prompt = include_str!("../crates/ac-landing/src/landing/pr-friction.txt").trim();
             assert!(prompt.contains("docs/Landing.md"), "{prompt}");
             assert_eq!(
                 req,

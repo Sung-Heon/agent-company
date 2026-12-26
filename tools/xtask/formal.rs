@@ -21,7 +21,7 @@ const GROUPS: &[&str] = &[
     "delivery",
     "board",
     "worker",
-    "workspace",
+    "landing",
     "schedule",
 ];
 
@@ -281,7 +281,7 @@ fn domain_models(domain: &str) -> Result<Vec<Model>> {
         "threads" => &["Publication", "Receipt"],
         "delivery" => &["Delivery"],
         "worker" => &["Rotation", "Continuation", "PeerHost"],
-        "workspace" => &["SerialPublication"],
+        "landing" => &["SerialPublication"],
         "slots" => &["Slots"],
         "threads/duty" => &["Duty", "Outage"],
         "workspace/push" => &["PushRoute"],
@@ -370,7 +370,7 @@ fn group_models(name: &str) -> Result<Vec<Model>> {
             jobs.extend(domain_models("slots")?);
             Ok(jobs)
         }
-        "conversations" | "threads" | "delivery" | "board" | "worker" | "workspace" => {
+        "conversations" | "threads" | "delivery" | "board" | "worker" | "landing" => {
             domain_models(name)
         }
         "duty" => domain_models("threads/duty"),
