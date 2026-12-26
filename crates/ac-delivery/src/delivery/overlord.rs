@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 
-pub fn pane_id(pane: &str) -> bool {
+pub(crate) fn pane_id(pane: &str) -> bool {
     pane.strip_prefix('%')
         .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()))
 }

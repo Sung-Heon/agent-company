@@ -19,7 +19,7 @@ pub struct OwedReply {
     pub recorded_at: String,
 }
 
-pub fn check_request(db: &Connection, request: &Request, session: bool) -> Result<()> {
+pub(crate) fn check_request(db: &Connection, request: &Request, session: bool) -> Result<()> {
     if let Command::Amend {
         thread,
         comment,
@@ -227,7 +227,7 @@ fn current(
         .ok_or_else(|| "The assigned session must resolve the currently owed message and exact text; show the workspace again".into())
 }
 
-pub fn answer(
+pub(crate) fn answer(
     db: &Connection,
     request: &Request,
     thread: &str,

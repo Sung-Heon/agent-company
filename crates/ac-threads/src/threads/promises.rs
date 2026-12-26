@@ -329,7 +329,7 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
 }
 
 /// Link an explicit human source to a response already appended in this transaction.
-pub fn link_outcome(
+pub(crate) fn link_outcome(
     db: &Connection,
     id: &str,
     thread: &str,

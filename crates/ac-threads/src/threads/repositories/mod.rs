@@ -109,7 +109,7 @@ fn read_areas(root: &Path) -> Vec<Area> {
     areas
 }
 
-pub fn all(db: &Connection) -> Result<Vec<Repository>> {
+pub(crate) fn all(db: &Connection) -> Result<Vec<Repository>> {
     let mut found = db
         .prepare("SELECT document FROM workspace_repositories ORDER BY rowid")?
         .query_map([], |row| row.get::<_, String>(0))?

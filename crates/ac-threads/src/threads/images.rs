@@ -78,7 +78,7 @@ pub(crate) fn message_content(
     Ok(images)
 }
 
-pub fn content(db: &Connection, ids: &[String]) -> Result<Vec<Value>> {
+pub(crate) fn content(db: &Connection, ids: &[String]) -> Result<Vec<Value>> {
     if ids.len() > 8 {
         return Err("A message accepts at most eight images".into());
     }

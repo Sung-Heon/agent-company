@@ -251,7 +251,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
 
 /// Begins and ends occurrences for what the readings say now, bounds the record and tells main
 /// of an outage.
-pub fn settle(db: &Connection, at: &str, source: Option<&str>) -> Result<()> {
+pub(crate) fn settle(db: &Connection, at: &str, source: Option<&str>) -> Result<()> {
     for sight in changes(db, source)? {
         let kind = if sight.outage { "outage" } else { "condition" };
         match sight.change {
@@ -317,7 +317,7 @@ fn rest(db: &Connection) -> Result<Duration> {
     }))
 }
 
-pub fn reported(db: &Connection, source: &str) -> Result<Value> {
+pub(crate) fn reported(db: &Connection, source: &str) -> Result<Value> {
     let open: Vec<Value> = db
         .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key,instr(COALESCE(c.body,''),'No local listener. Check the service address and startup log, then retry the read.') > 0,COALESCE((SELECT json_group_array(f.id) FROM workspace_comments f WHERE f.id GLOB 'watch-followup-'||o.id||'-*' AND f.actor=o.source),'[]') {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
         .query_map([source], |row| {

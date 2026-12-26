@@ -74,7 +74,7 @@ pub fn validate_target(db: &Connection, value: &Target) -> Result<()> {
 /// The conversation prefix and replies exclude controller-generated status notices.
 pub const MESSAGE: &str = "COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice','landing_review')";
 
-pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
+pub(crate) fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
     let entries: Vec<(String, String)> = db
         .prepare_cached(&format!("SELECT id,COALESCE((SELECT a.digest FROM workspace_amendments a WHERE a.comment=c.id ORDER BY a.sequence DESC LIMIT 1),digest) FROM workspace_comments c WHERE thread=?1 AND {MESSAGE} ORDER BY sequence"))?
         .query_map([thread], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -92,7 +92,7 @@ pub fn premise_eq(a: &wiki::Basis, b: &wiki::Basis) -> bool {
             == b.task.as_ref().map(|t| t.expected.mission_revision)
 }
 
-pub fn subject_same(db: &Connection, thread: &str, basis: &wiki::Basis) -> Result<bool> {
+pub(crate) fn subject_same(db: &Connection, thread: &str, basis: &wiki::Basis) -> Result<bool> {
     let Target::Task { id } = target(db, thread)? else {
         return Ok(true);
     };
