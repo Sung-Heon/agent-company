@@ -164,13 +164,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
     let login_page = (!terminals.is_empty()).then_some(terminals);
-    let login_seconds = std::env::var("AC_LOGIN_TICK_SECONDS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(5);
     every(
         "logins",
-        login_seconds,
+        5,
         state.clone(),
         "resolve login decisions",
         move |store| login::tick(store, login_base.as_deref(), login_page.as_deref()),

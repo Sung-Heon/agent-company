@@ -81,8 +81,26 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     std::fs::write(w.store.join("worker-local.json"), json!([survey, []]).to_string()).unwrap();
 
     let start = |name: &str, shell: &Value| {
-        stand.set(vec![shell.clone()]);
-        let started = begin(&w, name, "pi", "%1").output().unwrap();
+        let sees = |session: Value| {
+            let mut pane = shell.clone();
+            pane["session_id"] = session;
+            stand.set(vec![pane]);
+        };
+        sees(Value::Null);
+        let created = stand.posts(201).len();
+        let mut starting = begin(&w, name, "pi", "%1");
+        let starting = starting.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let agent = Path::new(shell["cwd"].as_str().unwrap()).join(".worker/.ac/agent");
+        if name != "w5" {
+            until("the window", || (stand.posts(201).len() > created).then_some(()));
+            sees(json!("seen"));
+            std::fs::write(&agent, "77").unwrap();
+        }
+        let started = starting.wait_with_output().unwrap();
+        if name != "w5" {
+            std::fs::remove_file(&agent).unwrap();
+            sees(Value::Null);
+        }
         assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
     };
     let refuses = |mut enter: Command, files: &Path, reason: &str| {

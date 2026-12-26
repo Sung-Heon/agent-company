@@ -1,5 +1,5 @@
-use super::helpers::{diagnostic, wait};
-use super::{Workspace, run};
+use super::helpers::{diagnostic, pause, wait};
+use super::run;
 use serde_json::Value;
 use std::{fs, path::Path};
 
@@ -42,14 +42,14 @@ pub(super) fn photos_and_link(root: &Path) {
     }
 }
 
-pub(super) fn web_trial(
-    w: &Workspace,
-    root: &Path,
-    repo: &Path,
-    head: &str,
-    merged: &str,
-    mut ci: impl FnMut(),
-) {
+#[test]
+fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
+    let (q, commits) = super::Queue::single(&["manual", "second+web/second"], "none");
+    let lane = q.publish("second", &commits[0], 7);
+    let (merged, _) = q.merge_of(&lane);
+    let (w, root, repo, head) = (&q.w, &*q.root, &*q.repo, &lane.head);
+    let (merged, ci) = (&*merged, || q.verify(&lane));
+    pause(w, &lane.task(), "pause-merge", "worker-b");
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let unsent = || {
         assert!(!repo.join(".git/ac-landing-pending").exists());

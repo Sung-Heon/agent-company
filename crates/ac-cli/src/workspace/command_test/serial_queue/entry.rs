@@ -43,14 +43,10 @@ fn told(q: &Queue, result: &Value) -> String {
 }
 
 #[test]
-fn a_defective_candidate_is_held_and_the_next_report_is_published() {
-    for (case, cause) in [
+fn a_candidate_with_an_unusable_page_is_held_and_the_next_report_is_published() {
+    defective(&[
         ("noop", "index.html could not be read"),
         ("malformed", "index.html is missing its page head"),
-        ("candidate-exit", "exit status: 23"),
-        ("candidate-exit-ready", "exit status: 23"),
-        ("candidate-exit-key", "exit status: 23"),
-        ("candidate-partial", "EOF"),
         (
             "baseline-empty-rule",
             "level0 390x844-touch: no-horizontal-overflow",
@@ -59,7 +55,21 @@ fn a_defective_candidate_is_held_and_the_next_report_is_published() {
             "baseline-empty-candidate-invalid",
             "exited without measurements",
         ),
-    ] {
+    ]);
+}
+
+#[test]
+fn a_candidate_whose_server_ends_early_is_held_and_the_next_report_is_published() {
+    defective(&[
+        ("candidate-exit", "exit status: 23"),
+        ("candidate-exit-ready", "exit status: 23"),
+        ("candidate-exit-key", "exit status: 23"),
+        ("candidate-partial", "EOF"),
+    ]);
+}
+
+fn defective(cases: &[(&str, &str)]) {
+    for &(case, cause) in cases {
         let (q, commits, _, result) = captured(case);
         assert_eq!(result["outcome"], "product observation", "{case}");
         let said = told(&q, &result);

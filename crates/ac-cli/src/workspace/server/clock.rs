@@ -5,6 +5,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+const PASS: Duration = Duration::from_secs(2);
+
 pub(super) fn named(name: &'static str, run: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .name(name.into())
@@ -22,7 +24,8 @@ pub(super) fn every(
     work: &'static str,
     pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
-    let sleep = move || std::thread::sleep(Duration::from_secs(seconds));
+    let pace = pace(Duration::from_secs(seconds));
+    let sleep = move || std::thread::sleep(pace);
     paced(name, app, work, |_| String::new(), sleep, pass);
 }
 
@@ -33,14 +36,24 @@ pub(super) fn every_beside(
     work: &'static str,
     pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
-    let sleep = move || crate::slots::wait_moved(Duration::from_secs(seconds));
+    let pace = pace(Duration::from_secs(seconds));
+    let sleep = move || crate::slots::wait_moved(pace);
     let beside = super::super::worker::holdings::beside_store;
     paced(name, app, work, beside, sleep, pass);
 }
 
-fn landing_pace(named: Option<&str>) -> Duration {
-    let millis = named.and_then(|value| value.parse().ok());
-    Duration::from_millis(millis.filter(|n| (100..=2000).contains(n)).unwrap_or(2000))
+fn pace(longest: Duration) -> Duration {
+    shortened("AC_PASS_MILLIS", longest)
+}
+
+fn shortened(setting: &str, longest: Duration) -> Duration {
+    at_most(std::env::var(setting).ok().as_deref(), longest)
+}
+
+fn at_most(named: Option<&str>, longest: Duration) -> Duration {
+    let named = named.and_then(|value| value.parse().ok());
+    let named = named.filter(|n| *n >= 100).map(Duration::from_millis);
+    named.map_or(longest, |named| named.min(longest))
 }
 
 fn paced(
@@ -84,17 +97,18 @@ fn paced(
 
 pub(super) fn landing(app: &Arc<App>) {
     let mut last_hold = None;
-    let named = std::env::var("AC_LANDING_PASS_MILLIS").ok();
-    let pace = landing_pace(named.as_deref());
     paced(
         "landing",
         app.clone(),
         "integrate reported work",
         |_| String::new(),
-        move || std::thread::sleep(pace),
+        move || std::thread::sleep(pace(PASS)),
         move |store| {
             // At most one immediate follow-up, with a fresh lock, actor and selection.
-            let mut pass = || super::super::landing::supervisor::configured(store, &mut last_hold);
+            let mut pass = || {
+                let wait = super::super::landing::supervisor::configured(store, &mut last_hold)?;
+                Ok(wait.map(|wait| if wait == Duration::MAX { wait } else { pace(wait) }))
+            };
             match pass()? {
                 Some(Duration::ZERO) => pass(),
                 wait => Ok(wait),
@@ -104,7 +118,8 @@ pub(super) fn landing(app: &Arc<App>) {
 }
 
 pub(super) fn delivery(app: &Arc<App>, overlord: Option<String>, endpoint: String) {
-    let backlog = Arc::new(super::super::delivery::Backlog::new(super::CHECKS));
+    let full = shortened("AC_FULL_CHECK_MILLIS", Duration::from_secs(60));
+    let backlog = Arc::new(super::super::delivery::Backlog::new(super::CHECKS, full));
     for (primary, name, work) in [
         (true, "deliver-main", "deliver main input"),
         (false, "deliver-worker", "deliver worker input"),
@@ -112,7 +127,7 @@ pub(super) fn delivery(app: &Arc<App>, overlord: Option<String>, endpoint: Strin
         let base = overlord.clone();
         let local = endpoint.clone();
         let backlog = backlog.clone();
-        every(name, 2, app.clone(), work, move |store| {
+        every(name, PASS.as_secs(), app.clone(), work, move |store| {
             super::super::delivery::tick(store, base.as_deref(), &local, primary, &backlog)
         });
     }
@@ -167,11 +182,11 @@ impl App {
 }
 
 #[test]
-fn only_a_named_pace_shortens_the_two_second_landing_pass() {
+fn only_a_named_pace_shortens_a_pass() {
     for unchanged in [None, Some(""), Some("99"), Some("2001"), Some("fast")] {
-        assert_eq!(landing_pace(unchanged), Duration::from_secs(2));
+        assert_eq!(at_most(unchanged, PASS), PASS);
     }
-    assert_eq!(landing_pace(Some("250")), Duration::from_millis(250));
+    assert_eq!(at_most(Some("250"), PASS), Duration::from_millis(250));
 }
 
 #[cfg(test)]

@@ -7,7 +7,6 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-const FULL_CHECK: Duration = Duration::from_secs(60);
 const STAMP: &str = "SELECT json_array(
     (SELECT sequence FROM workspace_requests WHERE json_extract(request,'$.command.operation') IS NOT 'observe'
         ORDER BY sequence DESC LIMIT 1),
@@ -53,13 +52,18 @@ pub(super) struct Selected {
 
 pub(in crate::workspace) struct Backlog {
     pub(super) checks: Checks,
+    full_check: Duration,
     last: Mutex<Option<(Vec<String>, Instant, Selected)>>,
 }
 
 impl Backlog {
-    pub(in crate::workspace) fn new(checks: Checks) -> Self {
+    pub(in crate::workspace) fn new(checks: Checks, full_check: Duration) -> Self {
         let last = Mutex::default();
-        Self { checks, last }
+        Self {
+            checks,
+            full_check,
+            last,
+        }
     }
 
     pub(super) fn read(&self, db: &Connection, root: &Path, endpoint: &str) -> Result<Selected> {
@@ -70,9 +74,9 @@ impl Backlog {
         let now = stamp(db)?;
         if let Some((seen, at, selected)) = &*last
             && *seen == now
-            && at.elapsed() < FULL_CHECK
+            && at.elapsed() < self.full_check
         {
-            let recheck = FULL_CHECK.saturating_sub(at.elapsed());
+            let recheck = self.full_check.saturating_sub(at.elapsed());
             return Ok(Selected {
                 recheck,
                 ..selected.clone()
@@ -97,7 +101,7 @@ impl Backlog {
             marked,
             open: journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?,
             nudging,
-            recheck: FULL_CHECK,
+            recheck: self.full_check,
         };
         *last = (!unwritten).then(|| (now, Instant::now(), selected.clone()));
         Ok(selected)
