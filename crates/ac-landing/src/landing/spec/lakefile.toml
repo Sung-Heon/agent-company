@@ -1,0 +1,16 @@
+name = "ac_landing_contract"
+version = "0.1.0"
+defaultTargets = ["landingspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcLanding"
+roots = ["Landing"]
+
+[[lean_exe]]
+name = "landingspec"
+root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../../ac-cli/spec"

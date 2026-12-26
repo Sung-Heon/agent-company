@@ -1,7 +1,6 @@
 mod ask_command;
 mod describe;
 mod evidence;
-mod landing;
 pub mod look;
 mod mcp;
 mod operations;
@@ -23,14 +22,11 @@ mod upgrade;
 mod watch;
 mod work_index;
 mod worker_command;
-#[test]
-fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
-    crate::test_lean::compare("workspace", &[("landing", landing::generated::rule)]);
-}
 
 use ac_agents::{Result, copy};
 use ac_board::board::{self, brief, idle_offer, links, officer, retro, schedule, wip};
 use ac_delivery::delivery;
+use ac_landing::landing;
 use ac_threads::threads::{
     self, amendments, authority, connection, conversation, credentials, drafts, duty, generated,
     images, lifecycle, messages, owed, promise_outcomes, promises, readings, relay, reply_config,
@@ -355,5 +351,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(test)]
+mod landing_tests;
 #[cfg(test)]
 mod tests;

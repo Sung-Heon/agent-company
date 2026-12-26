@@ -17,7 +17,7 @@ const LONG_VALUE: usize = 80;
 const SHARED: &str = "crates/ac-cli/spec";
 
 pub(super) fn evidence(repo: &Path, base: &str, commit: &str) -> super::Result<Value> {
-    let (head, _) = super::landing::serial::integrate(repo, base, commit)?
+    let (head, _) = super::landing::checkout::integrate(repo, base, commit)?
         .ok_or("Cannot compare conflicting integration")?;
     let repo = PathBuf::from(git(repo, &["rev-parse", "--show-toplevel"])?.trim());
     let changed = git(

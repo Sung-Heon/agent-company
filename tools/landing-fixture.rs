@@ -264,7 +264,7 @@ fn main() {
         };
     }
     if name == "git"
-        && args.starts_with(&["fetch", "--no-tags", "origin"])
+        && matches!(args[..], ["-C", _, "fetch", "--no-tags", "origin", ..])
         && let Some(root) = env::var_os("SERIAL_FIXTURE")
     {
         let root = Path::new(&root);

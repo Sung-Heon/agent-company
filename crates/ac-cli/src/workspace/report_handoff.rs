@@ -59,7 +59,7 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         ))
     };
     let ignored = "; the ac:queue row is ignored";
-    if !landing::serial::enabled() {
+    if !landing::queue::enabled() {
         return not(
             "the automatic queue is not enabled",
             "; the ac:queue row stays on the report and can enter the queue once it is enabled",
@@ -70,12 +70,8 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         Some(_) => return not("the automatic queue serves only the ac repository", ignored),
         None => return not("the task repository is unknown", ignored),
     }
-    let mode = landing::serial::queue_mode(
-        evidence
-            .iter()
-            .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
-    );
-    let valid = landing::generated::serial_entry(true, mode.is_some(), &mode);
+    let mode = landing::queue::mode(evidence);
+    let valid = landing::queue::enters(true, &mode);
     if let [why] = declared[..] {
         let mut held = json!({"status":"outside_queue","reason":why});
         if let (Some(reason), Some(_)) = (unpassed, commit) {

@@ -291,7 +291,7 @@ Preserve every hold across service restarts. Most clear by themselves; act on th
 | Publication not listed or needs reconciliation | [A publication is uncertain](#a-publication-is-uncertain) |
 | Integration PR stays open | [Superseded integrations](#superseded-integrations) |
 
-The [queue contract](../crates/ac-cli/src/workspace/landing/Provider.md#order-and-lanes-of-the-ac-queue) describes order, lanes, reruns and when a waiting report gives way.
+The [queue contract](../crates/ac-landing/src/landing/Provider.md#order-and-lanes-of-the-ac-queue) describes order, lanes, reruns and when a waiting report gives way.
 
 ### A conflict or blocker returned the work
 
@@ -331,7 +331,7 @@ If cleanup was interrupted after a confirmed installation and a recorded done re
 ### Superseded integrations
 
 Each new base gives a report a new integration PR.
-The queue [closes an earlier one](../crates/ac-cli/src/workspace/landing/Provider.md#closing-a-superseded-integration) once the report's commit is on main and it is done with the report.
+The queue [closes an earlier one](../crates/ac-landing/src/landing/Provider.md#closing-a-superseded-integration) once the report's commit is on main and it is done with the report.
 A PR whose commit is not on main is never closed: it may still wait for a decision or a repair.
 The branch and the review trail stay.
 
@@ -378,7 +378,7 @@ unset AC_LANDING_PROVIDER AC_LANDING_GITHUB_REPO AC_LANDING_GITHUB_SLUG \
 systemctl --user restart agent-company-workspace.service
 ```
 
-The [queue contract](../crates/ac-cli/src/workspace/landing/Provider.md#turn-the-ac-queue-on) covers turning it on for the first time, a single lane and installing an older version. The queue is off by default.
+The [queue contract](../crates/ac-landing/src/landing/Provider.md#turn-the-ac-queue-on) covers turning it on for the first time, a single lane and installing an older version. The queue is off by default.
 
 ## Worker publication
 

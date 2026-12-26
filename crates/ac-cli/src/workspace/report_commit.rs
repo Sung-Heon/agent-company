@@ -14,14 +14,14 @@ pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> R
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
         );
     }
-    let _ = super::landing::share::ensure_commit(checkout, commit);
+    let _ = super::landing::checkout::ensure_commit(checkout, commit);
     let Some(resolved) = rev_parse(checkout, &format!("{commit}^{{commit}}")) else {
         return Err(format!(
             "Report commit {commit} does not resolve to a commit in this repository"
         )
         .into());
     };
-    let refreshed = crate::workspace::landing::share::fetch_worker_refs(
+    let refreshed = crate::workspace::landing::checkout::fetch_worker_refs(
         checkout,
         std::time::Duration::from_secs(10),
     )
@@ -97,7 +97,7 @@ pub(super) fn left_out(
         return Ok(String::new());
     }
     let read = checkout(db, &json!(task))
-        .and_then(|at| super::landing::share::ensure_commit(&at, commit).map(|()| at));
+        .and_then(|at| super::landing::checkout::ensure_commit(&at, commit).map(|()| at));
     let contains = ["merge-base", "--is-ancestor", saved, commit];
     Ok(match read {
         Ok(at) if crate::slots::line(&at, &contains).is_ok() => String::new(),

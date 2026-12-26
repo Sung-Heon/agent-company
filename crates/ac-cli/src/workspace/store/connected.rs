@@ -115,7 +115,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             &mains,
         );
         let (_, installed) = crate::workspace::perf::projection(root);
-        let standing = landing::board::standing(tx)?;
+        let standing = landing::board::standing(tx, &journal)?;
         board::pulse(
             (&standing, installed.as_ref().map(|i| i.rev.as_str())),
             (&questions, &questions),

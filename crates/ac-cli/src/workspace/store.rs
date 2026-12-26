@@ -1,6 +1,6 @@
 use super::{
     Result, authority, connection,
-    landing::Application,
+    landing::{Application, screens::Stage},
     operations,
     retro::Retro,
     session_list::{load_session, schema, sessions},
@@ -30,11 +30,10 @@ mod wake_view;
 mod workers_view;
 pub use super::board::{comments::ScreenProgress, recent::Recent};
 pub(super) use super::board::{
-    comments::{self, Screen, comments_for, read_comments, said_about_wait},
+    comments::{self, Screen, comments_for, read_comments},
     history, recent, task_view,
 };
 pub(super) use find::{Links, find};
-pub(super) use history::journal as read_journal;
 use replay::replay;
 pub(super) use scope::scope_value;
 pub(super) use screen::{amendment_cursors, comment_cursors};
@@ -283,11 +282,16 @@ pub(super) fn landing(root: &Path) -> Application<'_> {
     Application {
         root,
         execute: operations::execute,
-        seed: seed_screens,
+        stage: STAGE,
     }
 }
 
-pub(super) fn seed_screens(root: &Path) -> Result<()> {
+pub(super) const STAGE: Stage = Stage {
+    seed: seed_screens,
+    node: super::look::node_command,
+};
+
+fn seed_screens(root: &Path) -> Result<()> {
     let engine = ac_agents::ids().next().ok_or("Missing fixture engine")?;
     for (key, command) in [
         (

@@ -183,7 +183,7 @@ pub(super) fn last_work(
         return Ok(Value::Null);
     }
     let seat = |journal: &Journal| {
-        worker::machines::seat(root, tx, journal, sessions, landing::serial::enabled())
+        worker::machines::seat(root, tx, journal, sessions, landing::queue::enabled())
     };
     if session.is_none() {
         return Ok(json!(seat(journal)?));

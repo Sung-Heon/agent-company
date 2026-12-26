@@ -1,0 +1,54 @@
+use super::{Result, Work, checks};
+use crate::worker::this_machine::now_ms;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
+
+pub(super) fn parked(check: &Value) -> bool {
+    check["blocked"].as_str().is_some_and(|s| !s.is_empty())
+        && check["blocked_until"]
+            .as_u64()
+            .is_none_or(|at| at > now_ms() / 1000)
+}
+
+pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
+    let prior = checks::saved(db, work)?;
+    checks::yield_lane(db, work)?;
+    let after = checks::saved(db, work)?;
+    let until = now_ms() / 1000 + 300;
+    let mut snapshot = after
+        .or(prior)
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .filter(|value| value.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(object) = snapshot.as_object_mut() {
+        object.remove("ready");
+        object.remove("publishing");
+        object.remove("reentry");
+    }
+    snapshot["blocked"] = serde_json::json!(reason);
+    snapshot["blocked_until"] = serde_json::json!(until);
+    checks::save(db, work, &snapshot)
+}
+
+pub(super) fn fenced(db: &Connection, work: &Work) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",
+            params![work.task, work.report],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub(super) fn release_fence(db: &Connection, work: &Work) -> Result<()> {
+    db.execute(
+        "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
+        params![work.task, work.report],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "block_tests.rs"]
+mod tests;
