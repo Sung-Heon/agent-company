@@ -1,3 +1,4 @@
+use super::survey::{LOCAL, PEERS};
 use super::*;
 use serde_json::json;
 use std::fs;
@@ -10,12 +11,7 @@ fn running(owner: &str) -> (crate::journal::Journal, [Session; 1]) {
 }
 
 fn machines(root: &Path, journal: &crate::journal::Journal, sessions: &[Session]) -> Vec<Machine> {
-    let status = seat::Status {
-        enabled: true,
-        seat: Default::default(),
-        version: 1,
-    };
-    project(root, journal, sessions, &status)
+    project(root, journal, sessions, &Settings::skipping(&[]))
 }
 
 #[test]

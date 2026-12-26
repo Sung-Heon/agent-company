@@ -1,8 +1,14 @@
-use super::{Journal, Path, Result, Session, load, rules, storage};
+use crate::journal::Journal;
 use crate::journal::types::Outcome;
+use crate::storage;
+use crate::types::Session;
 use crate::worker::ledger;
+use crate::worker::machines::survey::load;
+use crate::worker::rotation_generated as rules;
+use crate::worker::{Result, machines::survey::Survey};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 const DB: &str = "worker-rotation.sqlite";
 
@@ -109,7 +115,7 @@ pub(super) fn collect(
     journal: &Journal,
     sessions: &[Session],
     here: &str,
-    peers: &std::collections::BTreeMap<String, Option<super::Survey>>,
+    peers: &std::collections::BTreeMap<String, Option<Survey>>,
 ) -> History {
     let Some(notes) = annotations(root) else {
         return History::new();

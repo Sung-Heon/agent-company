@@ -1,10 +1,12 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
-use super::{
-    Connection, Controller, Result, Survey, Value, json, named, on_roster, params, rules, seat,
-    seat_settings,
-};
+use super::{Controller, on_roster};
+use crate::journal::generated::Phase;
+use crate::worker::machines::survey::Survey;
+use crate::worker::rotation_generated as rules;
 use crate::worker::this_machine::now_ms;
 use crate::worker::view;
+use crate::worker::{Result, machines::retire};
+use crate::worker::{seat, seat_settings, view::named};
 use crate::{
     lifecycle,
     worker::{
@@ -13,10 +15,32 @@ use crate::{
         prompt_tail, repository,
     },
 };
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
 
 const TRIGGER: &str = "peer";
 
 impl Controller<'_> {
+    fn recall(&self, db: &Connection, row: &Reservation) -> Result<()> {
+        let Some(task) = retire::task_document(db, &row.task)? else {
+            return Ok(());
+        };
+        if task.state.phase != Phase::Cancelled || !retire::eligible(db, row, &task)? {
+            return Ok(());
+        }
+        let name = &row.name;
+        let generation = retire::assigned(db, row)?;
+        if retire::revoked(db, name, &row.task)? == Some(false) {
+            self.administer(format!("{name}-cancel-revoke"),
+                json!({"operation":"revoke","grant":format!("{name}-grant"),"cancelled_peer":name,"reason":"The peer task was cancelled"}))?;
+        }
+        if let Some(generation) = generation {
+            self.command(format!("{name}-cancel-return-{generation}"),
+                json!({"operation":"return_thread","thread":row.task,"session":name,"generation":generation,"peer_recall":true}))?;
+        }
+        Ok(())
+    }
+
     /// The reply to a new or replayed reservation. Its skip list adds every CLI this survey cannot
     /// start on its route, so a peer that picks its own CLI never falls back to a default model.
     fn reserved(&self, row: &Reservation, survey: &Survey) -> Result<Value> {
@@ -105,7 +129,7 @@ impl Controller<'_> {
         let journal = &*guard;
         let mut occupying = None;
         for row in &mine {
-            if row.state == "registered" && super::retire::occupies(journal, row)? {
+            if row.state == "registered" && retire::occupies(journal, row)? {
                 occupying = Some(row);
                 break;
             }
@@ -141,7 +165,7 @@ impl Controller<'_> {
                 named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
-            let basis = crate::worker::seat_policy::attempt_basis(entry);
+            let basis = seat::attempt_basis(entry);
             let Some((last, _)) = ledger::next_attempt(&db, &task, basis, TRIGGER)? else {
                 exhausted = true;
                 continue;

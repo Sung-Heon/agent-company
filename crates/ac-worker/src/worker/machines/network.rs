@@ -1,5 +1,5 @@
 //! A new default-path monitor per decision. No observation survives a boundary.
-use super::rules::{Mobility, PeerNetwork, peer_network};
+use crate::worker::rotation_generated::{Mobility, PeerNetwork, peer_network};
 use serde_json::{Value, json};
 use std::{fs, io::ErrorKind, path::Path};
 

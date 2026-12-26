@@ -54,7 +54,6 @@ pub mod resume;
 mod rotation;
 pub(crate) mod rotation_generated;
 pub mod seat;
-pub(crate) mod seat_policy;
 pub mod seat_settings;
 pub mod selection;
 mod trust_alert;
@@ -67,9 +66,12 @@ use window::window;
 mod help;
 use help::HELP;
 
-pub(crate) type LandingLoad = fn(&rusqlite::Connection) -> Result<u64>;
-
-fn start(store: &Path, endpoint: &str, names: [&str; 5], landing: LandingLoad) -> Result<Value> {
+fn start(
+    store: &Path,
+    endpoint: &str,
+    names: [&str; 5],
+    landing: seat::LandingLoad,
+) -> Result<Value> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
     let _launch_lock = holdings::launch_lock(store, task)?;
@@ -118,7 +120,7 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5], landing: LandingLoad) -
             } else {
                 Value::Null
             };
-            let credits = admission::read_credits(Some(&store), agent);
+            let credits = machines::credits(Some(&store), agent);
             let facts = admission::Facts {
                 settings: settings.as_ref().map_err(String::as_str),
                 base: Some(&base),
@@ -381,9 +383,9 @@ fn enter(name: &str) -> Result<()> {
         Value::Null
     };
     let credits = if is_peer && admission::uses_credits(agent_name) {
-        Some(machines::live_credits(provider_key.as_ref()))
+        Some(machines::credit::collect(provider_key.as_ref()))
     } else {
-        admission::read_credits(store_path, agent_name)
+        machines::credits(store_path, agent_name)
     };
     let admitted = if is_peer {
         let path = this_machine::agents_path().ok();

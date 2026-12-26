@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn run(args: &[&str], landing: LandingLoad) -> Result<()> {
+pub fn run(args: &[&str], landing: seat::LandingLoad) -> Result<()> {
     let standing = match args {
         ["list"] => rotation::inventory(),
         ["install-pi"] => pi_setup::install()?,

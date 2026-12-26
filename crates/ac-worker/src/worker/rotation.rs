@@ -69,7 +69,7 @@ impl Selected {
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     let models = seat_settings::settings(&db)?.models;
-    let credits = |agent: &str| super::admission::read_credits(Some(store), agent);
+    let credits = |agent: &str| super::machines::credits(Some(store), agent);
     select_with(
         store,
         base,

@@ -1,5 +1,8 @@
-use super::{LOCAL, PEERS, Survey, WORKERS, load, now_ms, rules};
 use crate::worker::ledger;
+use crate::worker::machines::survey::readings;
+use crate::worker::rotation_generated as rules;
+use crate::worker::this_machine::now_ms;
+use ac_agents::worker::WORKERS;
 use std::{collections::BTreeMap, path::Path};
 
 /// Each machine's CLI settings by roster name, for the reach reading: when its survey was taken,
@@ -44,54 +47,6 @@ pub fn settings(
         .collect()
 }
 
-#[derive(Debug, serde::Serialize)]
-pub struct SeatStatus {
-    pub automatic_queue: bool,
-    pub machines: Vec<super::Machine>,
-    pub enabled: bool,
-    pub skip: Vec<String>,
-    pub models: BTreeMap<String, Vec<String>>,
-    /// Skip entries naming a machine that no reading or roster knows, so they skip nothing.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub unknown_skip: Vec<String>,
-    pub version: u64,
-}
-
-pub fn seat(
-    root: &Path,
-    tx: &rusqlite::Connection,
-    journal: &crate::journal::Journal,
-    sessions: &[super::Session],
-    automatic_queue: bool,
-) -> SeatStatus {
-    let status = super::super::seat::status(tx);
-    SeatStatus {
-        automatic_queue,
-        machines: super::project(root, journal, sessions, &status),
-        enabled: status.enabled,
-        skip: status.seat.entries().to_vec(),
-        models: status.seat.models.clone(),
-        unknown_skip: unknown_skip(root, &status.seat),
-        version: status.version,
-    }
-}
-
-/// Skip entries naming a machine that is neither this one nor a roster peer: they skip nothing,
-/// and the switch shows them so that a mistyped name is not read as a CLI turned off.
-fn unknown_skip(root: &Path, seat: &super::super::seat_settings::Settings) -> Vec<String> {
-    let (local, remote) = readings(root);
-    // Without this machine's own reading the machine list is unread, which is not unknown.
-    if local.is_none() {
-        return vec![];
-    }
-    let known: Vec<&str> = local
-        .iter()
-        .map(|s| s.host.as_str())
-        .chain(remote.keys().map(String::as_str))
-        .collect();
-    seat.unknown(&known)
-}
-
 fn kept(root: &Path, host: &str, kind: &str, time: u64) -> Option<serde_json::Value> {
     let mut value = ledger::noted(root, host, kind)?;
     let age = time.saturating_sub(value["at"].as_u64()?) / 1000;
@@ -118,30 +73,4 @@ pub(super) fn peer_state(root: &Path, host: &str, time: u64) -> Option<&'static 
         "ineligible" => Some("no eligible worker"),
         _ => None,
     }
-}
-
-pub(super) fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
-    let local = load::<(Survey, Vec<String>)>(root, LOCAL);
-    let mut remote = BTreeMap::new();
-    if let Some((here, peers)) = &local {
-        for name in peers {
-            if !name.is_empty() && name != &here.host {
-                remote.insert(name.clone(), None);
-            }
-        }
-    }
-    let here = local
-        .as_ref()
-        .map_or("This machine", |(s, _)| s.host.as_str());
-    let imported: BTreeMap<String, serde_json::Value> = load(root, PEERS).unwrap_or_default();
-    for (name, raw) in imported {
-        if name.is_empty() || name == here {
-            continue;
-        }
-        let survey = serde_json::from_value::<Survey>(raw)
-            .ok()
-            .filter(|s| s.host == name);
-        remote.insert(name, survey);
-    }
-    (local.map(|v| v.0), remote)
 }

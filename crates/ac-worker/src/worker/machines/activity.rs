@@ -1,4 +1,6 @@
-use super::{BTreeMap, Machine, now_ms};
+use super::Machine;
+use crate::worker::this_machine::now_ms;
+use std::collections::BTreeMap;
 impl Machine {
     pub fn activity(&self) -> String {
         let mut groups = BTreeMap::<_, Vec<_>>::new();

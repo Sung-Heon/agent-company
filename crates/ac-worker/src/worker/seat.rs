@@ -1,24 +1,10 @@
-use super::{Result, generated, seat_settings};
+use super::{Result, generated};
 use crate::slots;
-use rusqlite::Connection;
 use serde_json::Value;
 
+pub(crate) type LandingLoad = fn(&rusqlite::Connection) -> Result<u64>;
+
 pub(super) const STATE: &str = "state?seat=true";
-
-pub struct Status {
-    pub enabled: bool,
-    pub seat: seat_settings::Settings,
-    pub version: u64,
-}
-
-pub fn status(db: &Connection) -> Status {
-    let seat = seat_settings::settings(db).unwrap_or_default();
-    Status {
-        enabled: seat.enabled,
-        version: seat.version,
-        seat,
-    }
-}
 
 pub(super) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
@@ -96,6 +82,16 @@ pub(super) fn available(
 
 pub(super) fn free_slots() -> Result<usize> {
     slots::availability().map(|(free, _)| free)
+}
+
+pub(super) fn attempt_basis(task: &Value) -> &str {
+    let rejected = task["assessments"]
+        .as_array()
+        .and_then(|a| a.last())
+        .filter(|a| a["verdict"] == "reject")
+        .and_then(|a| a["report"].as_str());
+    let latest = task["latest_report"].as_str();
+    latest.or(rejected).unwrap_or_default()
 }
 
 #[cfg(test)]

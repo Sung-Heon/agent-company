@@ -1,7 +1,7 @@
 //! What a host can tell about itself without a person: whether it can move to another network and
 //! how it is powered, plus what its operator declared once. Only enumerated values leave the host:
 //! no model, serial, battery, interface or network name, and no raw command output.
-use super::rules::{Mobility, chassis_mobility, observed_mobility};
+use crate::worker::rotation_generated::{Mobility, chassis_mobility, observed_mobility};
 use crate::worker::this_machine;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};

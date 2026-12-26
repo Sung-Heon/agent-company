@@ -1,5 +1,6 @@
-use super::{Profile, Survey, now_ms, readings};
+use crate::worker::machines::survey::{Profile, Survey, readings};
 use crate::worker::rotation_generated as rules;
+use crate::worker::this_machine::now_ms;
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

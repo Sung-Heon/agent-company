@@ -1,14 +1,18 @@
 //! A peer with no session asks the controller, through one command bound to its host, to reserve
 //! ready work, register the CLI it started, raise a trust dialog and finish. The main key never
 //! leaves the controller; the peer receives one session key with work on one task.
-use super::{Result, Survey, history, rules, seat};
+use super::history;
+use crate::worker::Result;
 use crate::worker::holdings;
 use crate::worker::ledger;
+use crate::worker::machines::survey::Survey;
+use crate::worker::rotation_generated as rules;
+use crate::worker::seat;
 use crate::{
     client, credentials, storage,
-    worker::{LandingLoad, named, reclaim, seat_settings, source, trust_alert},
+    worker::{named, reclaim, seat::LandingLoad, seat_settings, source, trust_alert},
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{

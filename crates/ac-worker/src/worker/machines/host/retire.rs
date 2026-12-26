@@ -1,11 +1,15 @@
 //! The ledger identifies the automatic session. Only the journal can establish
 //! that it has lost both its work authority and its conversations.
-use super::{Connection, Controller, OptionalExtension, Path, Result, json, params, rules};
+
+use crate::worker::Result;
+use crate::worker::rotation_generated as rules;
 use crate::{
     authority,
     journal::{generated::Phase, types::Task},
     worker::ledger::{self, Reservation},
 };
+use rusqlite::{Connection, OptionalExtension, params};
+use std::path::Path;
 
 /// TASK's journal document, absent for an unknown task.
 pub(in crate::worker) fn task_document(db: &Connection, task: &str) -> Result<Option<Task>> {
@@ -130,7 +134,7 @@ fn recalled(db: &Connection, name: &str, task: &str) -> Result<bool> {
     ))
 }
 
-fn assigned(db: &Connection, row: &Reservation) -> Result<Option<i64>> {
+pub(super) fn assigned(db: &Connection, row: &Reservation) -> Result<Option<i64>> {
     Ok(db
         .query_row(
             "SELECT generation FROM workspace_threads WHERE id=?1 AND session=?2 AND target_key=?3",
@@ -140,7 +144,7 @@ fn assigned(db: &Connection, row: &Reservation) -> Result<Option<i64>> {
         .optional()?)
 }
 
-fn eligible(db: &Connection, row: &Reservation, task: &Task) -> Result<bool> {
+pub(super) fn eligible(db: &Connection, row: &Reservation, task: &Task) -> Result<bool> {
     Ok(rules::peer_recall(
         row.state == "registered" && row.task == task.id,
         task.state.phase == Phase::Cancelled,
@@ -174,28 +178,6 @@ pub fn check_return(db: &Connection, root: &Path, name: &str, thread: &str) -> R
         return Ok(());
     }
     Err("Peer cancellation or revocation changed".into())
-}
-
-impl Controller<'_> {
-    pub(super) fn recall(&self, db: &Connection, row: &Reservation) -> Result<()> {
-        let Some(task) = task_document(db, &row.task)? else {
-            return Ok(());
-        };
-        if task.state.phase != Phase::Cancelled || !eligible(db, row, &task)? {
-            return Ok(());
-        }
-        let name = &row.name;
-        let generation = assigned(db, row)?;
-        if revoked(db, name, &row.task)? == Some(false) {
-            self.administer(format!("{name}-cancel-revoke"),
-                json!({"operation":"revoke","grant":format!("{name}-grant"),"cancelled_peer":name,"reason":"The peer task was cancelled"}))?;
-        }
-        if let Some(generation) = generation {
-            self.command(format!("{name}-cancel-return-{generation}"),
-                json!({"operation":"return_thread","thread":row.task,"session":name,"generation":generation,"peer_recall":true}))?;
-        }
-        Ok(())
-    }
 }
 
 pub(super) fn occupies(db: &Connection, row: &Reservation) -> Result<bool> {

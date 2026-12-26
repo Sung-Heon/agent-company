@@ -1,26 +1,19 @@
 //! A worker inventory is a reading on one host. No profile, command, account or URL leaves it.
-use super::{
-    Result, accounts, overlord, rotation,
-    rotation_generated::{self as rules, Mobility},
-    seat,
-    this_machine::{self, now_ms},
-};
+use super::seat_settings::Settings;
+use super::{Result, overlord, rotation_generated as rules, seat_settings, this_machine::now_ms};
 use crate::{journal::Journal, storage, types::Session};
-use ac_agents::{account::RouteProblem, worker::WORKERS};
-use serde::{Deserialize, Serialize};
-use std::{
-    collections::BTreeMap,
-    path::Path,
-    time::{Duration, Instant},
-};
+use ac_agents::worker::WORKERS;
+use serde::Serialize;
+use std::{collections::BTreeMap, path::Path};
 
 mod activity;
 pub(super) mod credit;
-mod facts;
+pub(super) mod facts;
 mod lane;
 mod login;
-use lane::{Lane, availability, profiled};
+use lane::Lane;
 pub use login::{LoginState, LoginWatch, watch as watch_login};
+use reading::availability;
 mod history;
 pub(super) mod host;
 mod members;
@@ -35,205 +28,13 @@ use own::step;
 pub mod limits;
 pub(super) mod network;
 mod settings;
-use settings::readings;
-pub use settings::{SeatStatus, seat, settings};
+pub use settings::settings;
+pub(super) mod survey;
+pub use survey::credits;
+use survey::{Profile, readings};
 pub(super) mod peer;
 pub(super) use history::registered;
 pub use peer::served as worker_facts;
-
-const LOCAL: &str = "worker-local.json";
-const PEERS: &str = "worker-peers.json";
-
-/// Whether AGENT starts only on a configured route: OpenCode runs the installation's free-first
-/// pair, and a peer without one would run its built-in Go default.
-fn routed(agent: &str) -> bool {
-    agent == "opencode"
-}
-
-impl Survey {
-    /// The CLIs this survey cannot start on their route. A reservation adds them to the peer's
-    /// skip list, because the peer chooses its CLI itself and an older one ignores the route.
-    pub(super) fn unrouted(&self) -> Vec<String> {
-        WORKERS
-            .iter()
-            .filter(|w| {
-                let free = self.agents.get(w.name).is_some_and(|r| r.free);
-                !rules::route_ready(routed(w.name), free)
-            })
-            .map(|w| w.name.to_owned())
-            .collect()
-    }
-}
-
-impl Survey {
-    pub(in crate::worker) fn overloaded(&self, at: u64) -> bool {
-        self.machine
-            .as_ref()
-            .is_some_and(|facts| facts.overloaded(at))
-    }
-}
-
-pub(in crate::worker) fn overloaded_now() -> bool {
-    facts::overloaded_now()
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Survey {
-    host: String,
-    checked_at: u64,
-    agents: BTreeMap<String, Reading>,
-    /// What the host read about itself, with its own time; absent from older peers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    machine: Option<facts::Facts>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    members: Vec<super::progress::Member>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Reading {
-    profile: Profile,
-    observer: Option<bool>,
-    configured: Option<bool>,
-    quota: Option<accounts::Quota>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    other_quota: Option<accounts::Quota>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    missing_cli_at: Option<u64>,
-    /// A configured OpenCode free route, which starts without a positive Go balance.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    free: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    route: Option<Lane>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    credits: Option<credit::Reading>,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-enum Profile {
-    Recognized,
-    LoginRequired,
-    Missing,
-    Unverified,
-    GoLogin,
-    Unresolved,
-    Auth,
-    Own,
-    Keyless,
-    Unchosen,
-}
-
-pub(super) fn local_credits(root: &Path, agent: &str) -> Option<credit::Reading> {
-    let (local, _) = readings(root);
-    local?.agents.get(agent)?.credits.clone()
-}
-
-pub(super) fn live_credits(key: Option<&(String, String)>) -> credit::Reading {
-    credit::collect(key.map(|(_, value)| value.as_str()))
-}
-
-pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
-    let roster = overlord::roster(base)?;
-    let caps = overlord::capabilities(base).ok();
-    let quotas = overlord::quotas(base).unwrap_or_default();
-    let accounts = accounts::accounts(&quotas);
-    let config = this_machine::agents_path()
-        .and_then(|path| accounts::configured(&path))
-        .ok();
-    let checked_at = now_ms();
-    let mut agents = BTreeMap::new();
-    for spec in WORKERS {
-        let binding = accounts::discovered_binding(spec.name);
-        let observer = caps.as_ref().map(|caps| accounts::observable(caps, spec));
-        let verified = binding
-            .as_ref()
-            .ok()
-            .and_then(|b| b.verified_provider_key(accounts::PROVIDER_KEYS).ok());
-        let profile = match &binding {
-            Ok(_) if verified.is_some() => Profile::Recognized,
-            Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
-            Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
-            Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
-            Err(e) => match e.downcast_ref::<RouteProblem>() {
-                Some(RouteProblem::Profile) => Profile::Unresolved,
-                Some(RouteProblem::Auth) => Profile::Auth,
-                Some(RouteProblem::Own) => Profile::Own,
-                Some(RouteProblem::Key) => Profile::Keyless,
-                Some(RouteProblem::Unchosen) => Profile::Unchosen,
-                Some(RouteProblem::Opengateway) => Profile::Auth,
-                None => Profile::Unverified,
-            },
-            _ => Profile::Unverified,
-        };
-        let account = binding
-            .as_ref()
-            .ok()
-            .filter(|_| profile == Profile::Recognized)
-            .map(|b| b.account());
-        let free = spec.name == "opencode";
-        let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if accounts::names_account(entries, spec.name, account));
-        let configured = config.as_ref().map(|entries| entries.is_none() || listed);
-        let route = binding
-            .as_ref()
-            .ok()
-            .filter(|_| profile == Profile::Recognized)
-            .and_then(|b| Lane::read(b, listed));
-        let credits = (spec.name == "pi" && profile == Profile::Recognized)
-            .then(|| live_credits(verified.flatten().as_ref()));
-        // A profile alone can explain a failed probe, never authorize a start.
-        let missing = format!("{} CLI not found by the service", spec.name);
-        let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
-            ac_agents::account::profile_account(spec.name, accounts::PROVIDER_KEYS).ok()
-        } else {
-            None
-        };
-        let local = account
-            .or(profile_only.as_deref())
-            .and_then(|id| accounts::matching_account(accounts, id, spec.provider).ok());
-        let [quota, other_quota] = local
-            .filter(|_| profile == Profile::Recognized)
-            .map_or([None, None], |a| accounts::model_quotas(a, checked_at));
-        // A failed refresh can retain older windows and their timestamp.
-        let missing_cli_at = local
-            .filter(|a| a["error"] == missing)
-            .and_then(|_| quotas["updated_at"].as_u64());
-        agents.insert(
-            spec.name.to_owned(),
-            Reading {
-                profile,
-                observer,
-                configured,
-                quota,
-                other_quota,
-                missing_cli_at,
-                free,
-                route,
-                credits,
-            },
-        );
-    }
-    Ok((
-        Survey {
-            machine: Some(facts::observe(&roster.local, now_ms())),
-            host: roster.local,
-            checked_at,
-            agents,
-            members: Vec::new(),
-        },
-        roster.peers.into_keys().collect(),
-    ))
-}
-
-fn load<T: serde::de::DeserializeOwned>(root: &Path, file: &str) -> Option<T> {
-    let input = storage::open_regular(&root.join(file), false).ok()?;
-    if input.metadata().ok()?.len() > 1024 * 1024 {
-        return None;
-    }
-    serde_json::from_reader(std::io::BufReader::new(input)).ok()
-}
 
 #[derive(Debug, Serialize)]
 pub struct Machine {
@@ -326,7 +127,7 @@ pub fn project(
     root: &Path,
     journal: &Journal,
     sessions: &[Session],
-    status: &seat::Status,
+    settings: &Settings,
 ) -> Vec<Machine> {
     let (local, remote) = readings(root);
     let named = local.is_some();
@@ -352,9 +153,9 @@ pub fn project(
             // Without a local reading this machine's roster name is unread, so a CLI that
             // any entry skips shows as skipped here instead of being guessed on.
             let skips = if local && !named {
-                status.seat.skipped_anywhere()
+                settings.skipped_anywhere()
             } else {
-                status.seat.skipped_for(&host)
+                settings.skipped_for(&host)
             };
             let agents = WORKERS
                 .iter()
@@ -367,7 +168,7 @@ pub fn project(
                         .get(&(host.clone(), name.into()))
                         .cloned()
                         .unwrap_or_default();
-                    let models = status.seat.models_for(name);
+                    let models = settings.models_for(name);
                     Agent {
                         running: records.running,
                         unmatched: records.unmatched,
@@ -400,6 +201,54 @@ pub fn project(
             }
         })
         .collect()
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct SeatStatus {
+    pub automatic_queue: bool,
+    pub machines: Vec<Machine>,
+    pub enabled: bool,
+    pub skip: Vec<String>,
+    pub models: BTreeMap<String, Vec<String>>,
+    /// Skip entries naming a machine that no reading or roster knows, so they skip nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_skip: Vec<String>,
+    pub version: u64,
+}
+
+pub fn seat(
+    root: &Path,
+    tx: &rusqlite::Connection,
+    journal: &Journal,
+    sessions: &[Session],
+    automatic_queue: bool,
+) -> Result<SeatStatus> {
+    let settings = seat_settings::settings(tx)?;
+    Ok(SeatStatus {
+        automatic_queue,
+        machines: project(root, journal, sessions, &settings),
+        enabled: settings.enabled,
+        skip: settings.entries().to_vec(),
+        unknown_skip: unknown_skip(root, &settings),
+        models: settings.models,
+        version: settings.version,
+    })
+}
+
+/// Skip entries naming a machine that is neither this one nor a roster peer: they skip nothing,
+/// and the switch shows them so that a mistyped name is not read as a CLI turned off.
+fn unknown_skip(root: &Path, seat: &Settings) -> Vec<String> {
+    let (local, remote) = readings(root);
+    // Without this machine's own reading the machine list is unread, which is not unknown.
+    if local.is_none() {
+        return vec![];
+    }
+    let known: Vec<&str> = local
+        .iter()
+        .map(|s| s.host.as_str())
+        .chain(remote.keys().map(String::as_str))
+        .collect();
+    seat.unknown(&known)
 }
 
 #[cfg(test)]

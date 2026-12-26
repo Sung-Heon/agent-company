@@ -1,5 +1,8 @@
-use super::{Result, Survey, now_ms, rules, survey_with};
 use crate::journal::Journal;
+use crate::worker::Result;
+use crate::worker::machines::survey::{Survey, survey_with};
+use crate::worker::rotation_generated as rules;
+use crate::worker::this_machine::now_ms;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]

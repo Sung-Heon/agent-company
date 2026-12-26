@@ -291,12 +291,6 @@ pub fn quotas(base: Option<&str>) -> Value {
         .unwrap_or_default()
 }
 
-pub fn read_credits(store: Option<&Path>, cli: &str) -> Option<machines::credit::Reading> {
-    uses_credits(cli)
-        .then(|| store.and_then(|root| machines::local_credits(root, cli)))
-        .flatten()
-}
-
 pub(crate) fn spawn_cli(_admitted: &Admitted, command: &mut Command) -> std::io::Result<Child> {
     command.spawn()
 }
@@ -357,7 +351,7 @@ pub(super) fn here(settings: Result<Settings>) -> Admission {
                 .iter()
                 .all(|cli| skipped.iter().any(|s| s == cli.name));
             none.then_some(Stop::Skipped)
-                .or_else(|| super::machines::overloaded_now().then_some(Stop::Overloaded))
+                .or_else(|| super::machines::facts::overloaded_now().then_some(Stop::Overloaded))
         }
     };
     Admission { skipped, stop }

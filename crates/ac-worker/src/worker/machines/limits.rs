@@ -1,6 +1,10 @@
-use super::{BTreeMap, Path, now_ms, readings, rules};
 use crate::worker::accounts;
+use crate::worker::machines::survey::readings;
+use crate::worker::rotation_generated as rules;
+use crate::worker::this_machine::now_ms;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
 
 pub fn panel(root: &Path, snapshot: &Value) -> Value {
     let at = now_ms();
@@ -135,7 +139,13 @@ fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) ->
         .collect()
 }
 
-fn limit(cli: &str, reading: &super::Reading, current: bool, since: u64, now: u64) -> Value {
+fn limit(
+    cli: &str,
+    reading: &crate::worker::machines::survey::Reading,
+    current: bool,
+    since: u64,
+    now: u64,
+) -> Value {
     match &reading.quota {
         Some(q) => {
             let fresh = current && q.fresh(now);

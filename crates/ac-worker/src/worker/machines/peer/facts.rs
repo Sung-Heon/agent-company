@@ -1,6 +1,8 @@
-use super::super::{Result, retire, rules};
+use super::super::retire;
+use crate::worker::Result;
 use crate::worker::ledger;
 use crate::worker::reclaim;
+use crate::worker::rotation_generated as rules;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::path::Path;

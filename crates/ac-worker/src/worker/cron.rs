@@ -212,7 +212,7 @@ pub(super) fn tick(
         let account = accounts::discovered_binding(cli)?;
         let secret = account.verified_provider_key(accounts::PROVIDER_KEYS)?;
         let credits = super::admission::uses_credits(cli)
-            .then(|| super::machines::live_credits(secret.as_ref()));
+            .then(|| super::machines::credit::collect(secret.as_ref()));
         let facts = super::admission::Facts {
             settings: settings.as_ref().map_err(String::as_str),
             base: base_url.as_deref(),

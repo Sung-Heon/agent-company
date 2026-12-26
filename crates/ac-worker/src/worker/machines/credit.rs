@@ -127,8 +127,8 @@ impl Reading {
     }
 }
 
-pub(in crate::worker) fn collect(key: Option<&str>) -> Reading {
-    observe(CREDITS_URL, key, now_ms)
+pub(in crate::worker) fn collect(key: Option<&(String, String)>) -> Reading {
+    observe(CREDITS_URL, key.map(|(_, value)| value.as_str()), now_ms)
 }
 
 fn observe(url: &str, key: Option<&str>, clock: impl FnOnce() -> u64) -> Reading {
