@@ -214,7 +214,7 @@ The instruction has no message text or identifiers, creates no delivery, acknowl
 
 A reminder yields to any commander message still pending for main when the controller reserves it.
 When current main has unanswered commander messages or explicit peer requests after ordinary delivery, the controller continues observing Overlord.
-It sends conversation IDs and `ac workspace reply` commands (and `ask` for a decision) to the one exact, idle, question-free pane.
+It sends conversation IDs and `ac workspace reply` commands (and `ask` for a decision) to the one exact, idle, question-free pane that an ordinary delivery would type into, on whichever machine holds it.
 
 It groups outstanding IDs and digests by conversation.
 Unchanged groups wait 180 seconds, and a change is eligible immediately subject to the shared 30-second in-flight fence.

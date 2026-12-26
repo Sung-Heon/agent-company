@@ -346,11 +346,8 @@ pub fn tick(
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
-    if nudging
-        && let Some(local) = hosts.first()
-        && let Some(panes) = &local.panes
-    {
-        super::nudge::tick(&mut db, &local.base, panes, &checks.notices)?;
+    if nudging {
+        super::nudge::tick(&mut db, &hosts, &checks.notices)?;
     }
     Ok(None)
 }

@@ -10,9 +10,9 @@ pub(super) fn runs(provider: &str, pane: &overlord::Pane) -> bool {
 }
 
 /// One overlord host's sessions reading: the panes when it answered, else the failure.
-pub(super) struct HostRead {
+pub(in crate::delivery) struct HostRead {
     pub(super) name: String,
-    pub(super) base: String,
+    pub(in crate::delivery) base: String,
     pub(super) panes: Option<Vec<overlord::Pane>>,
     pub(super) problem: String,
 }
@@ -102,9 +102,7 @@ pub(super) fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'
         .and_then(|panes| panes.iter().find(|pane| runs(provider, pane)))
 }
 
-pub(in crate::delivery) fn facts<'a>(
-    panes: impl Iterator<Item = &'a overlord::Pane>,
-) -> Vec<generated::Pane> {
+fn facts<'a>(panes: impl Iterator<Item = &'a overlord::Pane>) -> Vec<generated::Pane> {
     panes
         .map(|p| generated::Pane {
             idle: generated::is_idle(&p.state),
@@ -114,7 +112,7 @@ pub(in crate::delivery) fn facts<'a>(
         .collect()
 }
 
-pub(super) fn verdict<'a>(
+pub(in crate::delivery) fn verdict<'a>(
     hosts: &'a [HostRead],
     provider: &str,
     flying: bool,
