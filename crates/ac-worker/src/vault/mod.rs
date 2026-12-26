@@ -167,44 +167,6 @@ fn valid_name(name: &str) -> bool {
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-pub(crate) fn secret_value(slug: &str, destination: &str, name: &str) -> Result<String> {
-    let home = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("Missing HOME")?);
-    secret_value_at(&home, slug, destination, name)
-}
-
-pub(crate) fn secret_value_at(
-    home: &Path,
-    slug: &str,
-    destination: &str,
-    name: &str,
-) -> Result<String> {
-    validate_target(slug, destination)?;
-    if !valid_name(name) {
-        return Err("Invalid .env name".into());
-    }
-    let bytes = sealed::Vault::open_for_reading(home, slug, destination)?.read()?;
-    let parsed = settings(&bytes)?;
-    let setting = parsed
-        .get(name)
-        .ok_or("Vault entry lacks the requested setting")?;
-    if !setting.ready {
-        return Err("Vault setting is empty".into());
-    }
-    decode(&bytes, name)?.ok_or_else(|| "Vault setting is not a readable value".into())
-}
-
-#[cfg(test)]
-pub(crate) fn import_for_test(
-    home: &Path,
-    slug: &str,
-    destination: &str,
-    document: &[u8],
-) -> Result<Vec<u8>> {
-    validate_target(slug, destination)?;
-    settings(document)?;
-    sealed::Vault::open_for_test(home, slug, destination)?.replace(Some(document))
-}
-
 fn bare_value(raw: &str) -> &str {
     if raw.starts_with('#') {
         return "";

@@ -1,5 +1,4 @@
 pub mod client;
-pub mod decisions;
 pub mod next_work;
 pub mod vault;
 pub mod worker;

@@ -31,16 +31,3 @@ fn secret_values_include_multiline_quoted_and_escaped_forms() {
         assert_eq!(decode(document, name).unwrap().as_deref(), value);
     }
 }
-
-#[test]
-fn secret_value_rejects_invalid_targets_and_names() {
-    let target = "Invalid repository slug or deployment destination";
-    for (slug, destination, name, reason) in [
-        ("../ac", "decisions", "OPENAI_API_KEY", target),
-        ("ac", "../decisions", "OPENAI_API_KEY", target),
-        ("ac", "decisions", "bad name", "Invalid .env name"),
-    ] {
-        let refused = secret_value_at(&std::env::temp_dir(), slug, destination, name);
-        assert_eq!(refused.unwrap_err().to_string(), reason);
-    }
-}
