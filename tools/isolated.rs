@@ -84,11 +84,8 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
     require("/usr/bin/bwrap", "install Bubblewrap")?;
     let cwd = env::current_dir()?;
     let mut cmd = Command::new("/usr/bin/bwrap");
-    if let Some(fd) = env::var("AC_VERIFY_LEASE_FD")
-        .ok()
-        .and_then(|value| value.parse::<i32>().ok())
-        .filter(|fd| *fd > 2)
-    {
+    let leases = env::var("AC_VERIFY_LEASE_FDS").unwrap_or_default();
+    for fd in leases.split(',').filter_map(|fd| fd.parse::<i32>().ok()) {
         // SAFETY: close is async-signal-safe and runs in the child before exec.
         unsafe {
             cmd.pre_exec(move || {

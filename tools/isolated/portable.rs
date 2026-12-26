@@ -169,10 +169,6 @@ pub fn new(mut args: impl Iterator<Item = OsString>) -> io::Result<Portable> {
         symlink(&node, guard.join("node"))?;
     }
     let browsers = browser_root();
-    let lease_fd = env::var("AC_VERIFY_LEASE_FD")
-        .ok()
-        .and_then(|value| value.parse::<i32>().ok())
-        .filter(|fd| *fd > 2);
     let mut cmd = Command::new(program);
     cmd.args(args);
     cmd.env_clear();
@@ -196,27 +192,10 @@ pub fn new(mut args: impl Iterator<Item = OsString>) -> io::Result<Portable> {
     if let Some(browsers) = browsers {
         cmd.env("PLAYWRIGHT_BROWSERS_PATH", browsers);
     }
-    if let Some(fd) = lease_fd {
-        unsafe {
-            cmd.pre_exec(move || {
-                rustix_close(fd);
-                Ok(())
-            });
-        }
-    }
     Ok(Portable {
         command: cmd,
         root: private,
     })
-}
-
-fn rustix_close(fd: i32) {
-    unsafe extern "C" {
-        fn close(fd: i32) -> i32;
-    }
-    unsafe {
-        close(fd);
-    }
 }
 
 pub fn entry() -> Option<io::Result<()>> {
