@@ -20,14 +20,13 @@ fn new_goals_stop_at_the_limit_with_a_reason_while_work_under_a_goal_still_opens
     assert_eq!(view["wip"]["max_open_goals"], json!(5));
     assert_eq!(view["wip"]["open_goals"], json!(5));
     assert_eq!(view["wip"]["full"], json!(true));
-    let refused = w
-        .command("open-full", "commander", open_command("One more goal"))
-        .output()
-        .unwrap();
-    let message = String::from_utf8_lossy(&refused.stdout).into_owned()
-        + &String::from_utf8_lossy(&refused.stderr);
+    let refused = |key: &str, command| {
+        let refused = w.command(key, "commander", command).output().unwrap();
+        assert!(!refused.status.success());
+        String::from_utf8_lossy(&[refused.stdout, refused.stderr].concat()).into_owned()
+    };
+    let message = refused("open-full", open_command("One more goal"));
     assert!(message.contains("WIP limit (5 open, limit 5)"), "{message}");
-    assert!(!refused.status.success());
 
     // Only the commander may move the limit; an out-of-range value is refused too.
     w.reject(
@@ -71,5 +70,8 @@ fn new_goals_stop_at_the_limit_with_a_reason_while_work_under_a_goal_still_opens
         .find(|t| t["id"] == main)
         .unwrap()["basis"]
         .clone();
+    let goal = json!({"operation":"interpret","thread":main,"basis":basis,"mission":null,"mission_revision":null,"title":"Another goal","intent":"One goal too many.","source":view["comments"][0]["source"],"reason":"The words ask for it"});
+    let message = refused("wip-interpret", goal);
+    assert!(message.contains("WIP limit (6 open, limit 1)"), "{message}");
     w.apply("wip-work", "commander", json!({"operation":"work","thread":main,"basis":basis,"mission":mission,"mission_revision":1,"title":"Under the goal","requirements":"Keep going.","consumer":"commander","session":null}));
 }
