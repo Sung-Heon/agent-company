@@ -33,7 +33,7 @@ fn activity(
             "SELECT id,thread,actor,recorded_at FROM workspace_comments
              WHERE thread=?1 AND (recorded_at>=?2 OR id=?3) AND actor!='controller'
                AND COALESCE(json_extract(source,'$.kind'),'') NOT IN ('report_notice','wait_notice','landing_review')
-             ORDER BY recorded_at>=?2 DESC, recorded_at DESC, sequence DESC LIMIT 1",
+             ORDER BY recorded_at DESC, sequence DESC LIMIT 1",
             rusqlite::params![task, since, fallback],
             |r| {
                 Ok(Move {
