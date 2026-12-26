@@ -147,6 +147,8 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
         let ask = |key: &str, command: Value| q.w.apply(key, "worker-b", command);
         let basis = &crate::conversation::thread(&q.w, &lane.task())["basis"];
         let install = format!("Install {}", lane.head);
+        let passes = fs::File::open(q.w.store.join("landing.lock")).unwrap();
+        passes.lock().unwrap();
         let asked = ask(
             "accept",
             json!({"operation":"question","thread":lane.task(),"basis":basis,
@@ -158,6 +160,7 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
             json!({"operation":"answer","question":"accept","thread":lane.task(),
             "basis":asked["result"]["response_basis"],"body":install}),
         );
+        drop(passes);
         q.wait("merge request", || q.sent().is_some());
         assert_eq!(q.sent().unwrap(), lane.head);
         let hold = fs::read_to_string(q.repo.join(".git/ac-landing-pending")).unwrap();

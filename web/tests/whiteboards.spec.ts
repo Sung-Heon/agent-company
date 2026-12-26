@@ -240,7 +240,8 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
 });
 
 test.describe('access key form', () => {
-  const test = workspaceTest.extend({
+  const test = workspaceTest.extend<{ offered: Answer }>({
+    offered: async ({ workspace }, use) => use(route => route.fulfill({ json: { credential: workspace.token } })),
     workspace: async ({ page, workspace }, use) => { await use(workspace); await page.unrouteAll({ behavior: 'ignoreErrors' }); },
   });
   type Answer = (route: Route) => Promise<unknown>;
@@ -270,11 +271,10 @@ test.describe('access key form', () => {
   const key = (page: Page) => page.getByLabel('Access key', { exact: true });
 
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    test(`${size.width}px: an identity read that times out, is refused a connection or gets 502 is asked again without ever drawing the key form`, async ({ page, workspace: f }, info) => {
+    test(`${size.width}px: an identity read that times out, is refused a connection or gets 502 is asked again without ever drawing the key form`, async ({ page, workspace: f, offered }, info) => {
       await driven(page);
       await page.setViewportSize(size);
       const form = await watchFormEverDrawn(page);
-      const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
       const asked = await answers(page, '**/api/identity', [neverAnswers, refusedConnection, badGateway, offered]);
       await page.goto(`${f.origin}/agent-company/`);
       await reach(page, asked, 1); await page.clock.runFor(10000);
@@ -288,10 +288,10 @@ test.describe('access key form', () => {
     });
   }
 
-  test('an identity answer slower than five seconds still signs in on the first ask', async ({ page, workspace: f }) => {
+  test('an identity answer slower than five seconds still signs in on the first ask', async ({ page, workspace: f, offered }) => {
     await driven(page);
     const form = await watchFormEverDrawn(page), held = Promise.withResolvers<void>();
-    const asked = await answers(page, '**/api/identity', [async route => { await held.promise; await route.fulfill({ json: { credential: f.token } }); }]);
+    const asked = await answers(page, '**/api/identity', [async route => { await held.promise; await offered(route); }]);
     await page.goto(`${f.origin}/agent-company/`);
     await reach(page, asked, 1); await page.clock.runFor(7000); held.resolve();
     await expect(page.locator('main.workspace')).toBeVisible();
@@ -329,11 +329,11 @@ test.describe('access key form', () => {
     expect(await form()).toBeNull();
   });
 
-  test('a stored key the server rejects is replaced by the identity once it answers, without the key form', async ({ page, workspace: f }) => {
+  test('a stored key the server rejects is replaced by the identity once it answers, without the key form', async ({ page, workspace: f, offered }) => {
     await driven(page);
     const form = await watchFormEverDrawn(page);
     await page.addInitScript(([name, value]) => { if (!sessionStorage.getItem(name!)) sessionStorage.setItem(name!, value!); }, [workspaceAccessKey, '0'.repeat(64)]);
-    const asked = await answers(page, '**/api/identity', [badGateway, refusedConnection, route => route.fulfill({ json: { credential: f.token } })]);
+    const asked = await answers(page, '**/api/identity', [badGateway, refusedConnection, offered]);
     await page.goto(`${f.origin}/agent-company/`);
     await expect(connecting(page)).toBeVisible();
     await expect(page.getByText('The access key was not accepted.')).toHaveCount(0);
@@ -343,10 +343,9 @@ test.describe('access key form', () => {
     expect(await form()).toBeNull();
   });
 
-  test('a key rejected while the board is shown can be re-asked with Reconnect', async ({ page, workspace: f }) => {
+  test('a key rejected while the board is shown can be re-asked with Reconnect', async ({ page, workspace: f, offered }) => {
     await page.clock.install();
     const form = await watchFormEverDrawn(page);
-    const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
     const asked = await answers(page, '**/api/identity', [offered, badGateway, offered]);
     await page.goto(`${f.origin}/agent-company/`);
     await expect(board(page)).toBeVisible();
@@ -374,9 +373,9 @@ test.describe('access key form', () => {
     });
   }
 
-  test('Disconnect stays disconnected although the identity would sign in', async ({ page, workspace: f }) => {
+  test('Disconnect stays disconnected although the identity would sign in', async ({ page, workspace: f, offered }) => {
     await page.clock.install();
-    const asked = await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } })]);
+    const asked = await answers(page, '**/api/identity', [offered]);
     await page.goto(`${f.origin}/agent-company/`);
     await expect(board(page)).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -388,9 +387,8 @@ test.describe('access key form', () => {
     expect(asked.count).toBe(1);
   });
 
-  test('an identity reply that arrives after Disconnect does not sign back in', async ({ page, workspace: f }) => {
+  test('an identity reply that arrives after Disconnect does not sign back in', async ({ page, workspace: f, offered }) => {
     await page.clock.install();
-    const offered: Answer = route => route.fulfill({ json: { credential: f.token } });
     const held = Promise.withResolvers<void>();
     const asked = await answers(page, '**/api/identity', [offered, async route => { await held.promise; await offered(route); }]);
     await page.goto(`${f.origin}/agent-company/`);
@@ -409,10 +407,10 @@ test.describe('access key form', () => {
     await expect(key(page)).toBeVisible();
   });
 
-  test('an offered credential the board keeps rejecting is asked again only on a wake', async ({ page, workspace: f }) => {
+  test('an offered credential the board keeps rejecting is asked again only on a wake', async ({ page, workspace: f, offered }) => {
     await page.clock.install();
     const form = await watchFormEverDrawn(page);
-    const asked = await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } })]);
+    const asked = await answers(page, '**/api/identity', [offered]);
     await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
     await page.goto(`${f.origin}/agent-company/`);
     await expect.poll(() => asked.count).toBe(1);
@@ -423,9 +421,9 @@ test.describe('access key form', () => {
     expect(await form()).toBeNull();
   });
 
-  test('a key form over a board once shown offers no Reconnect that cannot act', async ({ page, workspace: f }) => {
+  test('a key form over a board once shown offers no Reconnect that cannot act', async ({ page, workspace: f, offered }) => {
     await page.clock.install();
-    await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), route => route.fulfill({ status: 404 })]);
+    await answers(page, '**/api/identity', [offered, route => route.fulfill({ status: 404 })]);
     await page.goto(`${f.origin}/agent-company/`);
     await expect(board(page)).toBeVisible();
     await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
@@ -480,11 +478,11 @@ test.describe('access key form', () => {
   const tick = (page: Page, seen: () => Promise<boolean>) => expect.poll(async () => { await page.clock.runFor(3000); return seen(); }).toBe(true);
 
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    test(`${size.width}px: an identity that keeps failing offers to enter a key and still signs in once it answers`, async ({ page, workspace: f }, info) => {
+    test(`${size.width}px: an identity that keeps failing offers to enter a key and still signs in once it answers`, async ({ page, workspace: f, offered }, info) => {
       await page.clock.install(); await page.setViewportSize(size);
       const form = await watchFormEverDrawn(page);
       let recovered = false;
-      const asked = await answers(page, '**/api/identity', [route => recovered ? route.fulfill({ json: { credential: f.token } }) : badGateway(route)]);
+      const asked = await answers(page, '**/api/identity', [route => (recovered ? offered : badGateway)(route)]);
       await page.goto(`${f.origin}/agent-company/`);
       await expect(connecting(page)).toBeVisible(); await expect(offer(page)).toHaveCount(0);
       await tick(page, () => offer(page).isVisible());
@@ -500,8 +498,8 @@ test.describe('access key form', () => {
     });
   }
 
-  for (const unsent of [false, true]) test(`a rejected key over a shown board offers the key form while the identity keeps failing${unsent ? ', an unconfirmed message included' : ''}`, async ({ page, workspace: f }) => {
-    await page.clock.install(); await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), badGateway]);
+  for (const unsent of [false, true]) test(`a rejected key over a shown board offers the key form while the identity keeps failing${unsent ? ', an unconfirmed message included' : ''}`, async ({ page, workspace: f, offered }) => {
+    await page.clock.install(); await answers(page, '**/api/identity', [offered, badGateway]);
     if (unsent) await page.addInitScript(() => localStorage.setItem('ac.pending.actor.commander', JSON.stringify({ input: { key: 'unsent', command: { operation: 'comment' } }, actor: 'commander', previousComment: null })));
     await page.goto(`${f.origin}/agent-company/`); await expect(board(page)).toBeVisible(); await rejectOnce(page); await tick(page, () => offer(page).isVisible()); await offer(page).click();
     await connect(page, f.token); await expect(board(page)).toBeVisible(); await expect(key(page)).toHaveCount(0);

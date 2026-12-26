@@ -51,10 +51,6 @@ fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
     let (merged, ci) = (&*merged, || q.verify(&lane));
     pause(w, &lane.task(), "pause-merge", "worker-b");
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
-    let unsent = || {
-        assert!(!repo.join(".git/ac-landing-pending").exists());
-        assert!(!root.join("sent").exists());
-    };
     let missing = || {
         log()
             .matches(&format!("No Verify pull_request run found for {head}"))
@@ -69,6 +65,11 @@ fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
                 |row| row.get::<_, bool>(0),
             )
             .unwrap()
+    };
+    let unsent = || {
+        assert!(!repo.join(".git/ac-landing-pending").exists());
+        assert!(!root.join("sent").exists());
+        assert!(!fenced());
     };
     unsent();
     assert!(!repo.join(".git/ac-screens").exists());
@@ -102,7 +103,6 @@ fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
         assert!(!evidence.exists());
         assert!(!captures.join(merged).exists());
         unsent();
-        assert!(!fenced());
         assert_eq!(run(repo, &["rev-parse", "main"]), main);
     };
     wait(root, "product screen observation", || {
@@ -120,7 +120,6 @@ fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
     assert!(!captures.join(merged).exists());
     assert!(observed("expected region missing"));
     unsent();
-    assert!(!fenced());
     let failed = failures();
     fs::remove_file(root.join("later-browser-failure")).unwrap();
     wait(root, "fatal malformed screen record", || {
@@ -144,7 +143,6 @@ fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
         missing() > absent
     });
     unsent();
-    assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
     ci();
     wait(root, "successful screen record", || evidence.is_file());

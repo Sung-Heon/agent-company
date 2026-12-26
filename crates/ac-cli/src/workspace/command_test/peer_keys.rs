@@ -8,7 +8,7 @@ pub(super) fn refused(w: &Workspace, name: &str, request: Value) -> String {
 
 #[test]
 fn a_command_installed_with_a_key_still_works_and_a_bad_main_credential_names_its_remedy() {
-    let w = controller(&["peer-b"], &[]);
+    let mut w = controller(&["peer-b"], &[]);
     switch(&w, "on", true, &[], 0);
     let mut old = host_command(&w, "peer-b");
     old.insert(old.len() - 2, "/no/such/former-main.key".into());
@@ -27,6 +27,7 @@ fn a_command_installed_with_a_key_still_works_and_a_bad_main_credential_names_it
         .write_all(request.as_bytes())
         .unwrap();
     assert_eq!(success(child.wait_with_output().unwrap())["act"], "offers");
+    w.stop();
     let path = w.credential(MAIN);
     let store = w.store.canonicalize().unwrap();
     let create = format!("`ac workspace key {} {MAIN}`", store.display());

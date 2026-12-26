@@ -784,7 +784,6 @@ test.describe('saved words above the one input', () => {
       await pane(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
 
       if (until === 'a written message is edited') return;
-
       // A closed decision the input is still turned to, with words and images of its own.
       const refused = await ask('Turned to and then closed?', undefined, openOne);
       await toAnswer(page);
