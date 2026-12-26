@@ -191,7 +191,7 @@ Finished work alone leaves the mission open. It is closed while a recorded outco
 - Lean `AcBoard.goalClosed`
 - Lean `AcBoard.finishedPhases`
 - Lean `AcBoard.a_goal_closes_exactly_when_an_outcome_is_recorded_and_met_and_dropped_account_for_all_its_work`
-- Code [crates/ac-cli/src/workspace/board/mod.rs](<../crates/ac-cli/src/workspace/board/mod.rs>)
+- Code [crates/ac-board/src/board/mod.rs](<../crates/ac-board/src/board/mod.rs>)
 
 ## Area
 

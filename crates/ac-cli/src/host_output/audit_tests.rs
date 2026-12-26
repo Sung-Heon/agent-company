@@ -54,7 +54,7 @@ fn item_end(tokens: &[(TokenKind, &str)], mut at: usize) -> usize {
 }
 
 pub(crate) fn raw_producers() -> BTreeSet<String> {
-    let source = include_str!("../workspace/landing/bounded.rs");
+    let source = include_str!("../../../ac-agents/src/runner.rs");
     let tokens = significant(source);
     let mut names = BTreeSet::new();
     let (mut at, mut shared) = (0, false);

@@ -73,6 +73,12 @@ pub(super) const CHECKS: Checks = Checks {
     retired: retire::silent,
 };
 
+const SCHEDULE: super::schedule::Above = super::schedule::Above {
+    landing: landing::board::standing,
+    starts: super::worker::holdings::starts,
+    installed: super::perf::installed_rev,
+};
+
 #[derive(Clone)]
 pub(super) struct Actor(pub(super) String);
 pub(super) type ApiResult = std::result::Result<Json<Value>, (StatusCode, Json<Value>)>;
@@ -149,7 +155,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "settle occurrences and run due schedules",
         move |store| {
             let settled = super::duty::tick(store)?;
-            let due = super::schedule::tick(store)?;
+            let due = super::schedule::tick(store, &SCHEDULE)?;
             match (settled, due) {
                 (None, _) | (_, None) => Ok(None),
                 (Some(settle), Some(run)) => Ok(Some(settle.min(run))),

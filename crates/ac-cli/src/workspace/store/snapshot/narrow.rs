@@ -2,7 +2,7 @@ use super::{Screen, SnapshotKind, reach};
 use crate::{
     journal::types::Journal,
     workspace::{
-        Result, board, conversation,
+        Result, board, conversation, landing,
         owed::{self, OwedReply},
         repositories::placement::Placement,
         types::{Frame, QuestionView, Session, Target, Thread},
@@ -163,7 +163,7 @@ pub(super) fn goal_proposals(tx: &Connection, session: Option<&str>) -> Result<V
     let owed = owed::goal_proposals(tx, session)?;
     #[cfg(test)]
     let owed = match WHOLE.get() {
-        true => super::history::look(tx, session)?.owed_replies,
+        true => super::history::owed_replies(tx, session)?,
         false => owed,
     };
     let proposed = owed.into_iter().filter(|r| r.goal_proposal.is_some());
@@ -182,7 +182,9 @@ pub(super) fn last_work(
     if !first {
         return Ok(Value::Null);
     }
-    let seat = |journal: &Journal| worker::machines::seat(root, tx, journal, sessions);
+    let seat = |journal: &Journal| {
+        worker::machines::seat(root, tx, journal, sessions, landing::serial::enabled())
+    };
     if session.is_none() {
         return Ok(json!(seat(journal)));
     }

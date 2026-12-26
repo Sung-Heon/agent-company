@@ -2,7 +2,6 @@ use super::{Result, Value};
 use crate::journal::{self, generated::Phase, types::Journal};
 use crate::workspace::{
     board,
-    delivery::generated as delivery,
     repositories::{generated as repository, placement::Placement},
     types::{Attention, Frame, Target, Thread},
 };
@@ -244,38 +243,6 @@ pub(super) fn owners(journal: &Journal) -> HashSet<String> {
         .collect()
 }
 
-pub(super) fn opening(
-    db: &Connection,
-    viewer: Option<&str>,
-    thread: &str,
-) -> Result<Option<String>> {
-    let mut statement = db.prepare_cached(
-        "SELECT id,actor,coalesce(json_extract(source,'$.kind'),'') FROM workspace_comments
-         WHERE thread=?1 ORDER BY sequence",
-    )?;
-    let mut rows = statement.query([thread])?;
-    let mut held: Option<String> = None;
-    let mut first: Option<String> = None;
-    while let Some(row) = rows.next()? {
-        let (id, actor, kind): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        if kind == "landing_review" {
-            continue;
-        }
-        let droppable = super::task_view::is_dropped(viewer, true, &actor, &id);
-        match droppable {
-            true => held = held.or(Some(id)),
-            false => first = first.or(Some(id)),
-        }
-        if held.is_none() {
-            return Ok(first);
-        }
-        if actor != "controller" && !delivery::notice_kind(&kind) {
-            return Ok(if actor == "commander" { first } else { held });
-        }
-    }
-    Ok(held)
-}
-
 pub(super) fn labels(
     db: &Connection,
     viewer: Option<&str>,
@@ -303,7 +270,7 @@ pub(super) fn labels(
                 open.insert(thread.id.as_str());
                 continue;
             }
-            None => match opening(db, viewer, &thread.id)? {
+            None => match super::comments::opening(db, viewer, &thread.id)? {
                 Some(id) => {
                     let body = super::comments::body(db, &id)?;
                     let words: Vec<&str> = body.split_whitespace().collect();

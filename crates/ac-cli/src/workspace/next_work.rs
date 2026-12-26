@@ -1,4 +1,4 @@
-use super::{Result, board_text, client};
+use super::{Result, board::text, client};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -200,7 +200,7 @@ pub(super) fn selection_lines(view: &Value, availability: &str) -> Vec<String> {
 pub(super) fn look(endpoint: &str, credential: &str) -> Result<()> {
     let view = client::board_call(endpoint, Path::new(credential))?;
     let capacity = crate::slots::availability().ok();
-    let mut lines = board_text::board_lines(&view, endpoint, credential);
+    let mut lines = text::board_lines(&view, endpoint, credential);
     lines.push(match capacity {
         Some((free, limit)) => format!("empty slots {free} of {limit} (this CLI, ac slot list)"),
         None => "empty slots unknown (this CLI, check ac slot list)".to_owned(),

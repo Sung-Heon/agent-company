@@ -1,8 +1,8 @@
-use super::{View, comments, load_session, reach, read_comments, sessions, task_view};
+use super::{Screen, View, comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
-    Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
-    perf::Phase, promises, push, readings, repositories, retro, schedule, store::history, terminal,
-    threads, types::*, wiki, wip, worker,
+    Result, authority, board, brief, conversation, delivery, drafts, duty, landing, lifecycle,
+    links, perf::Phase, promises, push, readings, repositories, retro, schedule, store::history,
+    terminal, threads, types::*, wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
@@ -18,7 +18,7 @@ mod task_reads;
 pub(in crate::workspace) use narrow::WHOLE;
 use narrow::{Narrow, goal_proposals, keep_session};
 use observation::Observation;
-pub(in crate::workspace) use selection::{Screen, Selection, SnapshotKind};
+pub(in crate::workspace) use selection::{Selection, SnapshotKind};
 use tag::tag;
 pub(in crate::workspace) use task_reads::conditional_snapshot;
 
@@ -85,9 +85,7 @@ fn project(
     let (narrowed, near) = narrowed.unzip();
     let mut journal = if let Some(near) = near {
         near
-    } else if kind == SnapshotKind::Look {
-        history::look_journal(tx, root)?
-    } else if screen.is_some() || task.is_some() {
+    } else if kind == SnapshotKind::Look || screen.is_some() || task.is_some() {
         history::journal_current(tx, root)?
     } else {
         history::journal(tx, root)?
@@ -155,10 +153,12 @@ fn project(
     );
     retro::actions::annotate(tx, &journal, &mut goals, &mains)?;
     let wip = wip::view(tx, &goals)?;
+    let landing = landing::board::standing(tx)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
     let asked = (questions.as_slice(), all_asked.as_slice());
-    board::pulse(rev, asked, &mut goals, &every, &journal, tx, &reviewers)?;
+    let queue = (&landing, rev);
+    board::pulse(queue, asked, &mut goals, &every, &journal, tx, &reviewers)?;
     let decisions = board::decisions(&journal, &every, all_asked);
     let mut conditions = observed.conditions;
     let own_report_sequence = viewer
@@ -205,7 +205,7 @@ fn project(
             &mut plan.goals,
             (&every, &asked_all),
             starts,
-            rev,
+            queue,
         )?;
     }
     if session.is_none() && task.is_none() {
@@ -256,13 +256,15 @@ fn project(
     let said = (screen.is_some() || first)
         .then(|| task_view::comment_facts(tx, &threads, viewer))
         .transpose()?;
-    let comment_facts = said.as_ref().map(|said| &said.facts);
     let (mut comments, mut screen_progress) = match screen.zip(said.as_ref()) {
         Some((screen, said)) => comments::on_screen(tx, &threads, viewer, screen, said)?,
         None if first => (comments::openings(tx, &threads, viewer)?, None),
         None => (read_comments(tx, &threads)?, None),
     };
-    task_view::drop_controller_notices(viewer, &mut comments, comment_facts);
+    let read = said.is_none().then(|| task_view::facts(&comments));
+    let read = read.unwrap_or_default();
+    let facts = said.as_ref().map_or(&read, |said| &said.facts);
+    task_view::drop_controller_notices(viewer, &mut comments, facts);
     measured(Phase::Conversations);
     let mut wiki = match screen {
         _ if first || screen.is_some() => {
@@ -273,20 +275,17 @@ fn project(
     };
     measured(Phase::Wiki);
     let mut history = match kind {
-        SnapshotKind::First => Some(history::of_first(owed)),
-        SnapshotKind::Look => Some(history::look(tx, session)?),
-        SnapshotKind::Full if screen.is_some() => Some(history::preview(
-            tx,
-            session,
-            &visible,
-            &mut comments,
-            promises.clone(),
-        )?),
+        SnapshotKind::First => Some(history::owing(owed)),
+        SnapshotKind::Look => Some(history::owing(history::owed_replies(tx, session)?)),
         SnapshotKind::Full => Some(history::of_task(
             tx,
             (session, task, task_threads.as_deref()),
-            &threads,
-            &interpretations,
+            if screen.is_some() { &visible } else { &threads },
+            if screen.is_some() {
+                &[]
+            } else {
+                &interpretations
+            },
             &mut comments,
             promises.clone(),
         )?),
@@ -314,7 +313,7 @@ fn project(
     }
     let delivery = own.as_ref().unwrap_or(&whole);
     let works = goals.iter_mut().flat_map(|g| &mut g.work);
-    board::stops(tx, works, &every, &journal, all_asked, delivery)?;
+    board::stops(tx, works, &every, &journal, all_asked, (delivery, &landing))?;
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);
@@ -329,10 +328,9 @@ fn project(
             frames: &frames,
             interpretations: &interpretations,
             questions: &questions,
-            comments: &comments,
             wiki: &wiki,
             pending: &delivery.pending,
-            comment_facts,
+            said: facts,
         },
     )?;
     let terminal = speech.map(terminal::read).transpose()?;
@@ -390,7 +388,7 @@ fn project(
         let cards = super::linked::cards(open.map(|t| &t.thread), &interpretations, &journal);
         board::preview::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
     }
-    let seat = worker::machines::seat(root, tx, &journal, &sessions);
+    let seat = worker::machines::seat(root, tx, &journal, &sessions, landing::serial::enabled());
     let links = match kind {
         SnapshotKind::Look | SnapshotKind::First => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
@@ -410,7 +408,8 @@ fn project(
         home.checks(plan.goals);
     }
     if session.is_none() && task.is_none() {
-        home.company(&seat.machines, plan.requests);
+        let machines = seat.machines.iter().map(|m| m.activity()).collect();
+        home.company(machines, plan.requests);
     }
     let waiting = board::waiting(
         &goals,
@@ -439,10 +438,7 @@ fn project(
         grants.retain(|grant| named.contains(grant.grant.session.as_str()));
         sessions.retain(|row| named.contains(row.id.as_str()));
     }
-    let counts = observed
-        .devices
-        .as_ref()
-        .map(|state| (state.registered, state.enabled));
+    let devices = observed.devices.as_ref();
     Ok(View {
         screen_progress,
         recent,
@@ -486,8 +482,8 @@ fn project(
         retro: retro::view(tx)?,
         seat,
         main_brief,
-        push_devices: counts.map(|(total, _)| total),
-        push_decisions: counts.map(|(_, enabled)| enabled),
+        push_devices: devices.map(|state| state.registered),
+        push_decisions: devices.map(|state| state.enabled),
         push_delivery: push::delivery_status(tx, None).ok(),
         perf,
         installed,

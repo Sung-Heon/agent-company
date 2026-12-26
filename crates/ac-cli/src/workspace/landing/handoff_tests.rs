@@ -90,6 +90,10 @@ impl Fixture {
         f
     }
 
+    fn app(&self) -> Application<'_> {
+        store::landing(&self.root)
+    }
+
     fn work(&self) -> Work {
         Work {
             task: TASK.into(),
@@ -100,13 +104,13 @@ impl Fixture {
 
     fn sweep(&self, holders: Option<&Holders>) -> Vec<String> {
         let reaches = observe(&self.db, None, holders, &|_| None).unwrap();
-        run(&self.db, &self.root, "main", None, holders, &reaches).unwrap()
+        run(&self.db, self.app(), "main", None, holders, &reaches).unwrap()
     }
 
     fn sweep_in(&self, checkout: &std::path::Path) -> Vec<String> {
         let checkout = checkout.to_owned();
         let reaches = observe(&self.db, None, NEVER, &move |_| Some(checkout.clone())).unwrap();
-        run(&self.db, &self.root, "main", None, NEVER, &reaches).unwrap()
+        run(&self.db, self.app(), "main", None, NEVER, &reaches).unwrap()
     }
 
     fn phase(&self) -> String {
@@ -119,7 +123,7 @@ impl Fixture {
     fn request_repair(&self, seconds: i64) {
         repair::comment(
             &self.db,
-            &self.root,
+            self.app(),
             "main",
             &self.work(),
             "보고의 PR이 충돌합니다. 이전 커밋: 4444".into(),
@@ -298,9 +302,9 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
          INSERT INTO landing_conflict_rounds VALUES('ws-open-task', 3);",
     )
     .unwrap();
-    super::super::step::retry(&f.db, &f.root, "main", &f.work(), &json!({"conflict":true}))
+    super::super::step::retry(&f.db, f.app(), "main", &f.work(), &json!({"conflict":true}))
         .unwrap();
-    repair::limit_comment(&f.db, &f.root, "successor", &f.work(), "again".into()).unwrap();
+    repair::limit_comment(&f.db, f.app(), "successor", &f.work(), "again".into()).unwrap();
     let ids: Vec<String> =
         f.db.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND (id LIKE 'repair-%' OR id LIKE 'landing-limit-%')")
             .unwrap()
@@ -402,8 +406,15 @@ fn the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart() {
         checked.set(true);
         Some(fresh.clone())
     };
-    let reasons =
-        settle_under_launch_lock(&f.root, &mut f.db, "main", None, &reaches, &read).unwrap();
+    let reasons = settle_under_launch_lock(
+        store::landing(&root),
+        &mut f.db,
+        "main",
+        None,
+        &reaches,
+        &read,
+    )
+    .unwrap();
     assert!(reasons.is_empty(), "{reasons:?}");
     assert!(checked.get(), "the final holder read ran");
     assert_eq!(
@@ -433,12 +444,12 @@ fn legacy_retry_without_a_request_gets_one_grace_period_and_keeps_available_evid
         .unwrap();
         let observed = json!({"review":"blocker","review_detail":"historical blocker"});
         if review {
-            repair::review_comment(&f.db, &f.root, "main", &work, &observed).unwrap();
+            repair::review_comment(&f.db, f.app(), "main", &work, &observed).unwrap();
         }
         let mut stale = f.work();
         stale.report.push_str("-other");
-        repair::review_comment(&f.db, &f.root, "main", &stale, &observed).unwrap();
-        let reconcile = || repair::progress(&f.db, &f.root, "main", &work).unwrap();
+        repair::review_comment(&f.db, f.app(), "main", &stale, &observed).unwrap();
+        let reconcile = || repair::progress(&f.db, f.app(), "main", &work).unwrap();
         assert_eq!(reconcile().as_deref(), Some("retry"));
         f.sweep(NEVER);
         assert_eq!(f.phase(), "reported");

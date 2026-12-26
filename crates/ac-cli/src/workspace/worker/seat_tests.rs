@@ -46,39 +46,11 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
             "ws-state-build-0123456789abcdef0123456789abcdef01234567"
         ]
     );
-    let db = Connection::open_in_memory().unwrap();
-    assert!(!landing_full(&db).unwrap());
-    db.execute_batch(r#"CREATE TABLE landing_progress(task TEXT, report TEXT,status TEXT);
-        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
-        CREATE TABLE tasks(id TEXT,document TEXT);
-        INSERT INTO landing_progress VALUES('a','a','active'),('b','b','active'),('c','c','active'),('d','d','active'),('e','e','active');
-        INSERT INTO tasks SELECT task,json_object('state',json_object('phase','reported'),'latest_report',report) FROM landing_progress;"#).unwrap();
-    crate::workspace::landing::checks::prepare(&db).unwrap();
-    db.execute_batch(r#"INSERT INTO landing_checks VALUES('a','{'),('b','{"ready":false}'),('c','{"ready":true}'),('d','{"ready":true}');"#).unwrap();
-    assert!(!landing_full(&db).unwrap());
-    db.execute("INSERT INTO landing_install_fence VALUES('e','e')", [])
-        .unwrap();
-    assert!(available(&view, "main-1", &db).unwrap().1);
+    assert!(!available(&view, "main-1", || Ok(2)).unwrap().1);
+    assert!(available(&view, "main-1", || Ok(3)).unwrap().1);
     view["journal"]["tasks"][0]["repository"] = json!("other");
     assert_eq!(
-        available(&view, "main-1", &db).unwrap(),
+        available(&view, "main-1", || Ok(3)).unwrap(),
         (vec!["wb-ready".into()], false)
     );
-    db.execute(
-        "UPDATE landing_progress SET status='done' WHERE task='e'",
-        [],
-    )
-    .unwrap();
-    assert!(!landing_full(&db).unwrap());
-    db.execute(
-        "UPDATE landing_progress SET status='active' WHERE task='e'",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "UPDATE tasks SET document=json_set(document,'$.latest_report','replacement') WHERE id='e'",
-        [],
-    )
-    .unwrap();
-    assert!(!landing_full(&db).unwrap());
 }

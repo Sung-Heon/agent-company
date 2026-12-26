@@ -700,13 +700,6 @@ pub fn standing(ordered: bool, covered: bool, superseded: bool, later: bool) -> 
     }
 }
 
-/// Only a valid instruction is delivered as current.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn delivered(s: Standing) -> bool {
-    s == Standing::Valid
-}
-
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for PushOutcome {
@@ -878,7 +871,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "channel_note" => channel_note(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "invalidates" => invalidates(&<String>::read(&args[0]), Case::read(&args[1])).show(),
         "standing" => standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "delivered" => delivered(Case::read(&args[0])).show(),
         _ => return None,
     })
 }

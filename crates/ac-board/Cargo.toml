@@ -1,0 +1,23 @@
+[package]
+name = "ac-board"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ac-agents = { path = "../ac-agents" }
+ac-delivery = { path = "../ac-delivery" }
+ac-journal = { path = "../ac-journal" }
+ac-sessions = { path = "../ac-sessions" }
+ac-threads = { path = "../ac-threads" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
+time = { version = "0.3.55", features = ["parsing", "formatting"] }
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[lints]
+workspace = true

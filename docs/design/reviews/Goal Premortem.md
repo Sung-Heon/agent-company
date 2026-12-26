@@ -1,11 +1,11 @@
 A main session needs evidence of progress even when nobody has opened a decision.
-The [scheduler](../../../crates/ac-cli/src/workspace/schedule/mod.rs) now registers a goal sample three hours after first startup.
+The [scheduler](../../../crates/ac-board/src/board/schedule/mod.rs) now registers a goal sample three hours after first startup.
 The daily retrospective keeps its own schedule.
 
 ## Reading the evidence
 
 In [workspace show](../../../web/Workspace.md), inspect `.schedules[] | select(.device == "goal-premortem") | .premortem`.
-The [sample](../../../crates/ac-cli/src/workspace/schedule/premortem.rs) keeps each open goal's accepted count, prior count and latest accepted assessment.
+The [sample](../../../crates/ac-board/src/board/schedule/premortem.rs) keeps each open goal's accepted count, prior count and latest accepted assessment.
 Compare `previous_open` with `open` even if no reports exist.
 The task IDs link to the recorded requirements, active owner and any wait report with its resumption condition.
 Follow `source` to the original and `latest_acceptance` to the assessment and report evidence.
@@ -46,8 +46,8 @@ A missed interval produces one current comparison.
 A missing route leaves the report for the next sample.
 The [delivery selection](../../../crates/ac-delivery/src/delivery/store/selection.rs) checks the current sortie or report and holds again before claiming a pending notice.
 A hold preserves its key and a later report has its own key.
-The [schedule model](../../../crates/ac-cli/src/workspace/schedule/spec/Schedule.tla) checks notice identity across distinct runs, route availability, receipts and restarts.
-The [progress model](../../../crates/ac-cli/src/workspace/schedule/spec/Progress.tla) covers two observed assignment identities, pauses, replacement, report, restart and claim-time selection; it abstracts the elapsed time and does not establish delivery or intervention.
+The [schedule model](../../../crates/ac-board/src/board/schedule/spec/Schedule.tla) checks notice identity across distinct runs, route availability, receipts and restarts.
+The [progress model](../../../crates/ac-board/src/board/schedule/spec/Progress.tla) covers two observed assignment identities, pauses, replacement, report, restart and claim-time selection; it abstracts the elapsed time and does not establish delivery or intervention.
 The [process fixture](../../../crates/ac-cli/src/workspace/command_test/premortem.rs) drives the controller with isolated due times and observes the receiver and assessment separately.
 
 ## Installation after a premortem

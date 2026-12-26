@@ -403,7 +403,7 @@ fn main() {
                 eprintln!("last dependency failure");
                 std::thread::sleep(std::time::Duration::from_secs(30));
             }
-            ["key-fail"] => {
+            ["workspace", "key", _] => {
                 println!("secret-key");
                 eprintln!("key store unreadable");
                 exit(1);

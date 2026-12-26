@@ -1,8 +1,8 @@
 use super::{history, snapshot, task_view};
 use crate::journal;
 use crate::workspace::{
-    Result, authority, board, conversation, delivery, landing::notice, lifecycle, officer,
-    promises, relay, repositories, threads, types::*, wiki, wip, worker,
+    Result, authority, board, conversation, delivery, landing, lifecycle, officer, promises, relay,
+    repositories, threads, types::*, wiki, wip, worker,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -30,7 +30,8 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
         };
         let selected = std::slice::from_ref(&thread);
         let mut comments = super::read_comments(tx, selected)?;
-        task_view::drop_controller_notices(viewer, &mut comments, None);
+        let said = task_view::facts(&comments);
+        task_view::drop_controller_notices(viewer, &mut comments, &said);
         let frames: Vec<Frame> = journal::store::query(
             tx,
             "SELECT document FROM workspace_frames WHERE thread=?1 ORDER BY sequence",
@@ -48,7 +49,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             }
             return Ok(state);
         }
-        let journal = history::look_journal(tx, root)?;
+        let journal = history::journal_current(tx, root)?;
         let mains = lifecycle::Mains::read(tx)?;
         let questions = conversation::questions(tx, &every, viewer)?;
         let mut goals = board::goals(
@@ -114,8 +115,9 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             &mains,
         );
         let (_, installed) = crate::workspace::perf::projection(root);
+        let standing = landing::board::standing(tx)?;
         board::pulse(
-            installed.as_ref().map(|i| i.rev.as_str()),
+            (&standing, installed.as_ref().map(|i| i.rev.as_str())),
             (&questions, &questions),
             &mut goals,
             &every,
@@ -131,12 +133,18 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
         let pending = delivery::pending_for(
             tx,
             None,
-            (&every, &notice::notices()),
+            (&every, &landing::notice::notices()),
             Some(within),
             delivery::View::Count,
         )?;
         let known = (every.as_slice(), questions.as_slice());
-        stopped(tx, &mut goals, known, &journal, &interpretations)?;
+        stopped(
+            tx,
+            &mut goals,
+            known,
+            &journal,
+            (&interpretations, &standing),
+        )?;
 
         let threads = board::threads(
             tx,
@@ -149,10 +157,9 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
                 frames: &frames,
                 interpretations: &interpretations,
                 questions: &questions,
-                comments: &comments,
                 wiki: &wiki,
                 pending: &pending,
-                comment_facts: None,
+                said: &said,
             },
         )?;
         let main = lifecycle::main_session(tx)?;
@@ -172,7 +179,7 @@ fn stopped<C>(
     goals: &mut [board::Goal],
     (every, asked): (&[Thread<C>], &[QuestionView]),
     journal: &journal::types::Journal,
-    interpretations: &[Value],
+    (interpretations, landing): (&[Value], &board::Landing),
 ) -> Result<()> {
     let made = |task: &str| {
         let mut records = interpretations.iter();
@@ -189,5 +196,5 @@ fn stopped<C>(
     let delivery = delivery::stopped_refreshed(tx, &owners, every)?;
     let works = goals.iter_mut().flat_map(|g| &mut g.work);
     let works = works.filter(|w| made(&w.task));
-    board::stops(tx, works, every, journal, asked, &delivery)
+    board::stops(tx, works, every, journal, asked, (&delivery, landing))
 }

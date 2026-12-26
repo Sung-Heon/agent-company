@@ -31,33 +31,6 @@ pub struct NextWork {
     pub reason: String,
 }
 
-pub fn board_line_of(view: &serde_json::Value) -> Vec<String> {
-    let text =
-        |value: &serde_json::Value, name: &str| value[name].as_str().unwrap_or("-").to_owned();
-    let mut lines = Vec::new();
-    let next = &view["next"];
-    if next.is_object() {
-        lines.push(format!(
-            "next {} {} {} {} {}",
-            text(next, "action"),
-            text(next, "task"),
-            text(next, "mission"),
-            text(next, "actor"),
-            text(next, "reason")
-        ));
-    }
-    let open = &view["uncovered"];
-    if open.is_object() {
-        lines.push(format!(
-            "uncovered {} revision {} (opened as work by main or a free cron member holding create on it): {}",
-            text(open, "mission"),
-            open["revision"],
-            text(open, "condition")
-        ));
-    }
-    lines
-}
-
 fn object(target: &Target) -> Option<String> {
     match target {
         Target::Task { id } | Target::Mission { id } => Some(id.clone()),

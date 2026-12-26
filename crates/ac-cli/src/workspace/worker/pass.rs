@@ -42,9 +42,13 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let last = match active.filter(|_| routed).and_then(|t| t["id"].as_str()) {
         Some(sortie) => {
             let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-            super::outcome::Episode::last(&db, record["task"].as_str().unwrap_or_default(), sortie)?
+            crate::workspace::board::episode::Episode::last(
+                &db,
+                record["task"].as_str().unwrap_or_default(),
+                sortie,
+            )?
         }
-        None => super::outcome::Episode::default(),
+        None => crate::workspace::board::episode::Episode::default(),
     };
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);

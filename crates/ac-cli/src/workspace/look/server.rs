@@ -124,7 +124,7 @@ fn launch(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
         if recv.recv_timeout(Duration::from_millis(20))
             != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
         {
-            crate::workspace::landing::stop_child_now(&mut server);
+            ac_agents::runner::stop_child_now(&mut server);
             return Ok(());
         }
     }

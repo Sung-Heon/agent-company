@@ -1,9 +1,11 @@
 use super::{Pair, Path, Result, Value, fs, json};
 use crate::{
     host_output,
-    workspace::{Result as WorkspaceResult, look, store},
+    workspace::{Result as WorkspaceResult, look},
 };
 use std::process::Command;
+
+type Seed = fn(&Path) -> Result<()>;
 
 enum CaptureFailure {
     Unavailable(String),
@@ -27,25 +29,6 @@ impl CaptureFailure {
     fn invalid(error: impl std::fmt::Display) -> Self {
         Self::Invalid(error.to_string().into())
     }
-}
-
-fn seed(root: &Path) -> Result<()> {
-    let engine = ac_agents::ids().next().ok_or("Missing fixture engine")?;
-    for (key, command) in [
-        (
-            "reader",
-            json!({"operation":"register","session":"reader","engine":engine,"provider_session":"fixture-reader","label":"Reader"}),
-        ),
-        (
-            "goal",
-            json!({"operation":"open","title":"First use","body":"Check the workspace on a phone.","requirements":"1. The board fits the screen.\n2. Links are readable.","consumer":"commander","session":"reader","repository":"ac"}),
-        ),
-    ] {
-        let request =
-            serde_json::from_value(json!({"actor":"commander","key":key,"command":command}))?;
-        store::apply(root, &request, "screen_fixture")?;
-    }
-    Ok(())
 }
 
 fn failure(step: &'static str, cause: &str, detail: impl std::fmt::Display) -> String {
@@ -147,7 +130,7 @@ fn stage(root: &Path, out: &Path, html: &str) -> WorkspaceResult<()> {
     Ok(())
 }
 
-pub fn capture(merge: &str) -> Result<Value> {
+pub fn capture(merge: &str, seed: Seed) -> Result<Value> {
     if !super::super::oid(merge) || !Path::new(".git").is_dir() {
         return Err("Use a full merge commit ID in the primary checkout".into());
     }
@@ -168,7 +151,7 @@ pub fn capture(merge: &str) -> Result<Value> {
     let git = repo.join(".git");
     let _lock = super::lock(&git, &pair)?;
     let recorded = super::invalid::read(&git, &pair)?;
-    match compare(&repo, &pair, false) {
+    match compare(&repo, &pair, false, seed) {
         Ok(evidence) => {
             super::invalid::clear(&git, &pair)?;
             Ok(evidence)
@@ -183,7 +166,12 @@ pub fn capture(merge: &str) -> Result<Value> {
     }
 }
 
-pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pair) -> Result<()> {
+pub(in crate::workspace::landing) fn prepare(
+    git: &Path,
+    number: u64,
+    pair: &Pair,
+    seed: Seed,
+) -> Result<()> {
     let repo = git.parent().ok_or("Missing primary checkout")?;
     super::super::serial::fetch_ref(repo, &format!("refs/pull/{number}/merge"))?;
     let ids = bounded_line(repo, &["show", "-s", "--format=%H %P %T", "FETCH_HEAD"])?;
@@ -192,7 +180,7 @@ pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pai
     }
     let _lock = super::lock(git, pair)?;
     let recorded = super::invalid::read(git, pair)?;
-    match compare(repo, pair, true) {
+    match compare(repo, pair, true, seed) {
         Ok(_) => super::invalid::clear(git, pair)?,
         Err(CaptureFailure::Unavailable(_)) if recorded.is_some() => {
             return Err(recorded.unwrap().into());
@@ -258,6 +246,7 @@ fn compare(
     repo: &Path,
     pair: &Pair,
     automatic: bool,
+    seed: Seed,
 ) -> std::result::Result<Value, CaptureFailure> {
     let parent = repo.join(".git/ac-screens");
     fs::create_dir_all(&parent).map_err(CaptureFailure::unavailable)?;

@@ -1,18 +1,24 @@
 use super::*;
 
-pub fn run(args: &[&str]) -> Result<()> {
+pub fn run(args: &[&str], landing: LandingLoad) -> Result<()> {
     let standing = match args {
         ["list"] => rotation::inventory(),
         ["install-pi"] => pi_setup::install()?,
         ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
             shortcut::run(host, cwd, session, intent)?
         }
-        ["start", store, endpoint, key, name, task, agent, target] => {
-            start(Path::new(store), endpoint, [key, name, task, agent, target])?
-        }
-        ["start", store, endpoint, key, name, task, target] => {
-            start(Path::new(store), endpoint, [key, name, task, "", target])?
-        }
+        ["start", store, endpoint, key, name, task, agent, target] => start(
+            Path::new(store),
+            endpoint,
+            [key, name, task, agent, target],
+            landing,
+        )?,
+        ["start", store, endpoint, key, name, task, target] => start(
+            Path::new(store),
+            endpoint,
+            [key, name, task, "", target],
+            landing,
+        )?,
         ["pass", store, endpoint, key, name] => {
             sweep::sweep_ended(endpoint, Path::new(key), Path::new(store));
             pass(Path::new(store), endpoint, key, name)?
@@ -46,7 +52,7 @@ pub fn run(args: &[&str]) -> Result<()> {
         ["enter", name] => return enter(name),
         ["pull", store, endpoint, "--host", host]
         | ["pull", store, endpoint, _, "--host", host] => {
-            machines::host::serve(Path::new(store), endpoint, host)?
+            machines::host::serve(Path::new(store), endpoint, host, landing)?
         }
         ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {
             machines::peer::tick(Path::new(store), endpoint, target, command)?

@@ -359,12 +359,12 @@ The controller posts one summary per due period carrying unfinished and accepted
 An accepted task stays `효과 미확인` until a later `ac:effect:KIND TASK EVIDENCE` comment on its own or a retro conversation says `improved` or `stopped`.
 `recurred` and `not-yet` stay labelled.
 Labels are `효과 확인`, `추적 중단`, `재발`, `비교 기회 없음` and `효과 미확인`.
-Ordering, formatting and budget are Rust, while `retroAction`, `fewer` and `effectSeen` in [Board/Retro.lean](spec/Board/Retro.lean) prove eligibility and mapping.
+Ordering, formatting and budget are Rust, while `retroAction`, `fewer` and `effectSeen` in [Board/Retro.lean](../../../ac-board/src/board/spec/Board/Retro.lean) prove eligibility and mapping.
 
 No task is created again.
 Main chooses follow-up within existing goals, and a commander decision needs a separate question.
 A scheduled report changes no question, decision push or schedule.
-The [controller](retro.rs#tick) waits for a configured KST time strictly after installation.
+The [controller](../../../ac-board/src/board/retro.rs#tick) waits for a configured KST time strictly after installation.
 At 24 hours it publishes on the first check at or after that time each KST day.
 Clock changes cannot reopen a served day.
 Other periods use elapsed interval and KST time as lower bounds.

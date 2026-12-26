@@ -1,7 +1,8 @@
 use crate::workspace::{
+    board::episode::{Episode, idle_key},
     messages::append_notice,
     types::{Command, Idle, Request},
-    worker::outcome::{Episode, idle_key, millis, notice_key, qualifies},
+    worker::outcome::{admits, millis, notice_key, qualifies},
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -264,7 +265,7 @@ pub(super) fn observation(
         let last = Episode::last(db, task, sortie)?;
         if worker_limit.is_some()
             || !limit_notice(
-                millis(at).is_some_and(|time| last.admits(idle, &current.recorded_at, time)),
+                millis(at).is_some_and(|time| admits(&last, idle, &current.recorded_at, time)),
                 assigned,
                 session.provider_session == idle.provider_session,
                 request.key == idle_key(sortie, idle.finished_at, idle.stage),

@@ -18,10 +18,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ac-board"
+version = "0.1.0"
+dependencies = [
+ "ac-agents",
+ "ac-delivery",
+ "ac-journal",
+ "ac-sessions",
+ "ac-threads",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
 name = "ac-cli"
 version = "0.1.0"
 dependencies = [
  "ac-agents",
+ "ac-board",
  "ac-delivery",
  "ac-docs",
  "ac-journal",

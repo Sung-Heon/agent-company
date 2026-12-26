@@ -233,7 +233,7 @@ pub(super) fn build(
                 .filter(|row| row["thread"] == id)
                 .collect();
             let board =
-                crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
+                crate::workspace::board::text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
             let mut officer = serde_json::to_value(&shown.main_brief.officer)?;
             crate::workspace::officer::narrow(&mut officer, &id);
             return Ok((

@@ -1,9 +1,8 @@
 mod absence;
 mod arrival;
 mod block;
-mod bounded;
+pub(super) mod board;
 pub(super) mod checks;
-pub mod commands;
 mod evidence;
 pub mod external;
 pub mod generated;
@@ -24,15 +23,13 @@ pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;
-#[cfg(not(target_os = "linux"))]
-pub(in crate::workspace) use bounded::stop_child_now;
-pub(in crate::workspace) use bounded::{BoundedTail, key_text, stop_child, stop_owned_group};
-pub(crate) use bounded::{
-    bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
-};
 
-use super::Result;
+use super::{Request, Result};
 use crate::journal::oid;
+use ac_agents::runner::{
+    self, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
+};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs::OpenOptions, path::Path};
@@ -46,8 +43,15 @@ pub struct Work {
     pub commit: String,
 }
 
-pub(crate) fn queue_blocked(check: &Value) -> bool {
+fn queue_blocked(check: &Value) -> bool {
     block::parked(check)
+}
+
+#[derive(Clone, Copy)]
+pub struct Application<'a> {
+    pub root: &'a Path,
+    pub execute: fn(&Connection, &Path, &Request, &str) -> Result<Value>,
+    pub seed: fn(&Path) -> Result<()>,
 }
 
 struct LandingLock(std::fs::File);

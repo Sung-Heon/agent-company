@@ -61,10 +61,11 @@ pub(crate) fn seat(
     tx: &rusqlite::Connection,
     journal: &crate::journal::Journal,
     sessions: &[super::Session],
+    automatic_queue: bool,
 ) -> SeatStatus {
     let status = super::super::seat::status(tx);
     SeatStatus {
-        automatic_queue: crate::workspace::landing::serial::enabled(),
+        automatic_queue,
         machines: super::project(root, journal, sessions, &status),
         enabled: status.enabled,
         skip: status.seat.entries().to_vec(),

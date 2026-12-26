@@ -1,30 +1,29 @@
-use super::{Result, Work};
+use super::{Application, Result, Work};
 use crate::{
     storage,
     workspace::{
-        authority, drafts, messages, operations,
+        authority, drafts, messages,
         types::{Command, Request},
     },
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::path::Path;
 
 const REPLAY: &str = "SELECT request,receipt FROM workspace_requests WHERE key=?1";
 
-pub(super) fn submit(db: &Connection, root: &Path, request: &Request) -> Result<()> {
+pub(super) fn submit(db: &Connection, app: Application, request: &Request) -> Result<()> {
     let encoded = serde_json::to_string(request)?;
     if storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?.is_some() {
         return Ok(());
     }
-    record(db, root, request, &encoded)
+    record(db, app, request, &encoded)
 }
 
-fn record(db: &Connection, root: &Path, request: &Request, encoded: &str) -> Result<()> {
+fn record(db: &Connection, app: Application, request: &Request, encoded: &str) -> Result<()> {
     let at = crate::journal::store::now(db)?;
     drafts::leave(db, request)?;
     let authority = authority::decision_authority(db, request)?;
-    let result = operations::execute(db, root, request, &at)?;
+    let result = (app.execute)(db, app.root, request, &at)?;
     let receipt = json!({"key":request.key,"actor":request.actor,"boundary":"authenticated_workspace","authority":authority,"recorded_at":at,"origin":"landing","result":result});
     db.execute(
         "INSERT INTO workspace_requests(key,request,receipt) VALUES(?1,?2,?3)",
@@ -57,14 +56,14 @@ fn task_comment(key: String, main: &str, work: &Work, body: String) -> Request {
 
 pub(super) fn comment(
     db: &Connection,
-    root: &Path,
+    app: Application,
     main: &str,
     work: &Work,
     body: String,
 ) -> Result<()> {
     let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
     let request = task_comment(format!("repair-{}", &digest[..32]), main, work, body);
-    submit(db, root, &request)
+    submit(db, app, &request)
 }
 
 pub(super) fn install_notices(db: &Connection, work: &Work, observed: &Value) -> Result<()> {
@@ -86,7 +85,7 @@ pub(super) fn install_notices(db: &Connection, work: &Work, observed: &Value) ->
 
 pub(super) fn progress(
     db: &Connection,
-    root: &Path,
+    app: Application,
     main: &str,
     work: &Work,
 ) -> Result<Option<String>> {
@@ -121,7 +120,7 @@ pub(super) fn progress(
             );
             limit_comment(
                 db,
-                root,
+                app,
                 main,
                 work,
                 format!(
@@ -141,7 +140,7 @@ pub(super) fn limit_key(task: &str, report: &str) -> String {
 
 pub(super) fn limit_comment(
     db: &Connection,
-    root: &Path,
+    app: Application,
     main: &str,
     work: &Work,
     body: String,
@@ -155,14 +154,14 @@ pub(super) fn limit_comment(
     if said {
         return Ok(());
     }
-    submit(db, root, &task_comment(key, main, work, body))
+    submit(db, app, &task_comment(key, main, work, body))
 }
 
 /// Record the independent review result on the task conversation exactly once per
 /// report+commit+detail. The request key makes a repeat observation a replay.
 pub(super) fn review_comment(
     db: &Connection,
-    root: &Path,
+    app: Application,
     main: &str,
     work: &Work,
     observed: &Value,
@@ -203,7 +202,7 @@ pub(super) fn review_comment(
     let receipt = storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?;
     // Only a new request can write, always as the current main.
     match (original, receipt) {
-        (None, None) => record(db, root, &request, &encoded),
+        (None, None) => record(db, app, &request, &encoded),
         (Some((_, was_main)), Some(receipt))
             if super::generated::review_replay(
                 was_main,
@@ -222,7 +221,7 @@ pub(super) fn review_comment(
 
 pub(super) fn gate_retry(
     db: &Connection,
-    root: &Path,
+    app: Application,
     main: &str,
     work: &Work,
     body: String,
@@ -245,10 +244,10 @@ pub(super) fn gate_retry(
     )?;
     let attempts = u64::try_from(attempts.max(0))?;
     if !crate::workspace::worker::generated::gate_retry_allowed(attempts) {
-        limit_comment(db, root, main, work, spent)?;
+        limit_comment(db, app, main, work, spent)?;
         return Ok(false);
     }
-    comment(db, root, main, work, body)?;
+    comment(db, app, main, work, body)?;
     db.execute(
         "INSERT INTO landing_gate_retry(task,commit_oid,attempts) VALUES(?1,?2,1)
          ON CONFLICT(task,commit_oid) DO UPDATE SET attempts=attempts+1",

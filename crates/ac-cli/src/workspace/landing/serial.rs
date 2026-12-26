@@ -1,5 +1,5 @@
 use super::{
-    Result, Work,
+    Application, Result, Work,
     generated::{self, Action},
     github::GitHub,
     github_publish, installer,
@@ -130,7 +130,7 @@ pub(in crate::workspace) fn integrate(
 }
 
 fn publish(
-    root: &Path,
+    app: Application,
     repo: &Path,
     gh: &GitHub,
     actor: &str,
@@ -138,6 +138,7 @@ fn publish(
     work: &Work,
     check: &Value,
 ) -> Result<Value> {
+    let root = app.root;
     let pending = repo.join(PENDING);
     if root.join("landing-install.json").try_exists()?
         || pending.with_extension("red").try_exists()?
@@ -225,6 +226,7 @@ fn publish(
         base: &base,
         tree: &tree,
         resumed: check["resumed"] == true,
+        seed: app.seed,
         final_check: check["ready"] == true && check["head"] == head && check["base"] == base,
     };
     let label = format!("PR #{number} integration {head} on {base}");
@@ -388,13 +390,14 @@ fn note_ci(facts: &mut Value, error: &(dyn std::error::Error + 'static)) {
 }
 
 pub(super) fn advance(
-    root: &Path,
+    app: Application,
     actor: &str,
     token: &str,
     work: &Work,
     check: &Value,
     rerun: Option<(Option<&str>, u64)>,
 ) -> Result<Value> {
+    let root = app.root;
     let repo = checkout()?;
     let gh = GitHub {
         repository: REPO,
@@ -436,7 +439,7 @@ pub(super) fn advance(
         );
         match action {
             Action::Open => {
-                facts = observe(publish(root, &repo, &gh, actor, token, work, check));
+                facts = observe(publish(app, &repo, &gh, actor, token, work, check));
                 facts = super::rerun::owned(rerun, work, facts);
                 held = pending.try_exists()?;
             }

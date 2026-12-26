@@ -1,5 +1,5 @@
 use super::step::step;
-use super::{Result, Work, checks, repair, serial};
+use super::{Application, Result, Work, checks, repair, serial};
 use crate::{
     journal, storage,
     workspace::{credentials, lifecycle, repositories},
@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
 /// Only progress for the current report counts. A repair retires that report too.
-pub(in crate::workspace) fn pending(status: Option<&str>) -> bool {
+pub(super) fn pending(status: Option<&str>) -> bool {
     matches!(status, None | Some("active"))
 }
 
@@ -65,7 +65,7 @@ fn failed_gate(db: &Connection, report: &str) -> Result<Option<String>> {
 
 pub(super) fn request_gate_retry(
     db: &Connection,
-    root: &Path,
+    app: Application,
     actor: &str,
     task: &str,
     report: &str,
@@ -89,7 +89,7 @@ pub(super) fn request_gate_retry(
     let spent = format!(
         "보고 {report}의 게이트가 같은 커밋 {commit}에서 다시 실패했습니다: {observed} 자동 재검증은 커밋마다 한 번이라 다시 요청하지 않습니다. 실패를 고친 새 커밋으로 보고하거나, 같은 실패가 되풀이되는 까닭을 메인에게 알려 주세요."
     );
-    repair::gate_retry(db, root, actor, &work, text, spent)
+    repair::gate_retry(db, app, actor, &work, text, spent)
 }
 
 fn arrival_block_reason(main: &Result<String>, block: &Value) -> Option<String> {
@@ -120,15 +120,16 @@ struct ArrivalCheck<'a> {
 
 /// Prefer an active reservation across restarts, including while the install unit runs.
 fn tick(
-    root: &Path,
+    app: Application,
     token: &str,
     hold: &mut Option<String>,
     checked: Option<&ArrivalCheck<'_>>,
 ) -> Result<Option<Duration>> {
+    let root = app.root;
     let actor =
         credentials::authenticate(root, token)?.ok_or("Invalid landing supervisor credential")?;
     let handoff = if checked.is_none() {
-        super::handoff::pass(root, &actor, &|| {
+        super::handoff::pass(app, &actor, &|| {
             crate::workspace::worker::resume::held_saved(root)
         })
     } else {
@@ -196,7 +197,7 @@ fn tick(
                 commit: commit.into(),
             };
             tx.execute_batch("SAVEPOINT reconcile_retry")?;
-            let status = match repair::progress(&tx, root, &actor, &work) {
+            let status = match repair::progress(&tx, app, &actor, &work) {
                 Ok(status) => status,
                 Err(error) => {
                     tx.execute_batch("ROLLBACK TO reconcile_retry; RELEASE reconcile_retry")?;
@@ -211,7 +212,7 @@ fn tick(
                 continue;
             }
             if !serial::eligible(&tx, item)? {
-                if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
+                if request_gate_retry(&tx, app, &actor, id, report, commit, item)? {
                     untold.push(format!(
                         "Report {report} gate failed; automatic verification retry requested for commit {commit}"
                     ));
@@ -370,7 +371,7 @@ fn tick(
                 checkout: &checkout,
                 main: super::arrival::remote_main(&checkout),
             };
-            return tick(root, token, hold, Some(&check));
+            return tick(app, token, hold, Some(&check));
         };
         if let Some(why) = arrival_block_reason(&check.main, &block) {
             pass.reasons.push(format!(
@@ -379,13 +380,13 @@ fn tick(
             ));
             continue;
         }
-        repair::review_comment(&tx, root, &actor, &work, &block)?;
-        super::step::retry(&tx, root, &actor, &work, &block)?;
+        repair::review_comment(&tx, app, &actor, &work, &block)?;
+        super::step::retry(&tx, app, &actor, &work, &block)?;
     }
     tx.commit()?;
     checks::stop_withdrawn(&db, root, withdrawn, &mut pass)?;
     for (_, work) in candidates {
-        if let Err(error) = step(root, token, &actor, &work, &mut pass) {
+        if let Err(error) = step(app, token, &actor, &work, &mut pass) {
             pass.reasons
                 .push(format!("Queue report {} held. {error}", work.report));
         }
@@ -404,7 +405,8 @@ fn tick(
     }))
 }
 
-pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<Duration>> {
+pub fn configured(app: Application, last_hold: &mut Option<String>) -> Result<Option<Duration>> {
+    let root = app.root;
     if std::env::var_os("AC_LANDING_PROVIDER").is_none() {
         return Ok(Some(Duration::MAX));
     }
@@ -419,7 +421,7 @@ pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<
     // Cover selection through cleanup, including the gap between SQLite and the Git hold.
     let _lock = super::lock(root)?;
     let mut hold = None;
-    let result = tick(root, token, &mut hold, None);
+    let result = tick(app, token, &mut hold, None);
     if hold != *last_hold {
         if let Some(reason) = &hold {
             eprintln!("{reason}");

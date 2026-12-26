@@ -1,5 +1,5 @@
 use super::super::{Result, host, retire, rules};
-use crate::workspace::worker::{outcome, reclaim};
+use crate::workspace::worker::reclaim;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -59,7 +59,9 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
     {
         facts["sortie"] = json!(take);
         facts["engine"] = json!(reg.engine);
-        facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
+        facts["idle"] = json!(crate::workspace::board::episode::Episode::last(
+            &tx, &task.id, &take.id
+        )?);
         if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
             facts["comments"] = json!(

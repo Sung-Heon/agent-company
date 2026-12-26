@@ -59,7 +59,9 @@ use window::{prompt_tail, window};
 mod help;
 use help::HELP;
 
-fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
+pub(in crate::workspace) type LandingLoad = fn(&rusqlite::Connection) -> Result<u64>;
+
+fn start(store: &Path, endpoint: &str, names: [&str; 5], landing: LandingLoad) -> Result<Value> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
     let _launch_lock = resume::launch_lock(store, task)?;
@@ -135,10 +137,10 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     }
     let slug = repository(&view, &json!(task))?;
     if slug == "ac"
-        && seat::landing_full(
+        && generated::landing_full(landing(
             &crate::storage::read_database(&store.join("journal.sqlite3"))
                 .map_err(|e| e.to_string())?,
-        )?
+        )?)
     {
         return Err("Landing backlog has priority for this repository".into());
     }

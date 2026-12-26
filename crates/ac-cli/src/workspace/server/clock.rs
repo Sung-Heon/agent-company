@@ -1,4 +1,7 @@
-use super::{App, Arc, Result};
+use super::{
+    super::{landing::supervisor, store},
+    App, Arc, Result,
+};
 use serde_json::{Value, json};
 use std::{
     path::Path,
@@ -101,10 +104,10 @@ pub(super) fn landing(app: &Arc<App>) {
         "integrate reported work",
         |_| String::new(),
         move || std::thread::sleep(pace(PASS)),
-        move |store| {
+        move |root| {
             // At most one immediate follow-up, with a fresh lock, actor and selection.
             let mut pass = || {
-                let wait = super::super::landing::supervisor::configured(store, &mut last_hold)?;
+                let wait = supervisor::configured(store::landing(root), &mut last_hold)?;
                 Ok(wait.map(pace))
             };
             match pass()? {

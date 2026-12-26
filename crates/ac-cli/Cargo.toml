@@ -43,6 +43,7 @@ path = "src/workspace/vault/command_test.rs"
 
 [dependencies]
 ac-agents = { path = "../ac-agents" }
+ac-board = { path = "../ac-board" }
 ac-delivery = { path = "../ac-delivery" }
 ac-docs = { path = "../ac-docs" }
 ac-journal = { path = "../ac-journal" }

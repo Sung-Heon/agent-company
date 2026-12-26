@@ -81,6 +81,9 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     );
     assert!(listed(&view, "open_work", &open_id));
     assert!(listed(&view, "open_promises", "brief-promise"));
+    let promise = &view["main_brief"]["open_promises"][0];
+    assert_eq!(promise["deadline"], "2030-01-01T00:00:00Z");
+    assert_eq!(promise["body"], "I will keep the constraint");
     // Interrupt: another enrolled session takes the post.
     w.apply(
         "brief-bind-b",

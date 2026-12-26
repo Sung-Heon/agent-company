@@ -6,6 +6,7 @@ use std::{path::Path, sync::Mutex};
 
 mod logs;
 mod outcomes;
+pub(in crate::workspace) use outcomes::Installed;
 #[cfg(test)]
 mod period_tests;
 #[cfg(test)]
@@ -152,21 +153,38 @@ fn weekly(db: &Connection, since: u64, now: u64) -> Result<Vec<Value>> {
     Ok(weeks)
 }
 
-pub(in crate::workspace) fn report(root: &Path, hours: u64, base: Option<&str>) -> Result<Value> {
+pub(in crate::workspace) fn report(
+    root: &Path,
+    hours: u64,
+    base: Option<&str>,
+    installs: outcomes::Installs,
+) -> Result<Value> {
     if !matches!(hours, 1 | 24 | 168) {
         return Err("invalid interval".into());
     }
     let snapshot = base.and_then(|url| overlord::quotas(url).ok());
     let home = std::env::var_os("HOME").ok_or("no home")?;
-    summarize_with(root, Path::new(&home), hours, snapshot.as_ref())
+    summarize_with(root, Path::new(&home), hours, snapshot.as_ref(), installs)
 }
 
 #[cfg(test)]
 fn summarize(root: &Path, home: &Path, hours: u64) -> Result<Value> {
-    summarize_with(root, home, hours, None)
+    summarize_with(
+        root,
+        home,
+        hours,
+        None,
+        crate::workspace::landing::board::installs,
+    )
 }
 
-fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>) -> Result<Value> {
+fn summarize_with(
+    root: &Path,
+    home: &Path,
+    hours: u64,
+    snapshot: Option<&Value>,
+    installs: outcomes::Installs,
+) -> Result<Value> {
     // A cancelled HTTP request can still be indexing the very first batch.
     // Queue local reports behind it, without holding a lock during quota I/O.
     static REPORT: Mutex<()> = Mutex::new(());
@@ -218,7 +236,7 @@ fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>
             device["tokens"] = Value::Null;
         }
     }
-    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"tokens":tokens,"role_totals":role_totals,"owner_totals":owner_totals,"devices":devices,"weekly":weekly(&tx,since,now)?});
+    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,installs,since,now)?,"coverage":coverage,"groups":groups,"tokens":tokens,"role_totals":role_totals,"owner_totals":owner_totals,"devices":devices,"weekly":weekly(&tx,since,now)?});
     tx.commit()?;
     Ok(result)
 }

@@ -2,7 +2,7 @@
 use super::repair::{
     bump, comment, install_notices, limit_body, limit_comment, retry_body, review_comment, rounds,
 };
-use super::{Result, Work, checks, serial, supervisor::queue_scope};
+use super::{Application, Result, Work, checks, serial, supervisor::queue_scope};
 use crate::{
     journal, storage,
     workspace::{credentials, lifecycle, repositories},
@@ -28,12 +28,13 @@ pub(super) fn merging(root: &Path) -> bool {
 }
 
 pub(super) fn step(
-    root: &Path,
+    app: Application,
     token: &str,
     actor: &str,
     work: &Work,
     pass: &mut checks::Pass,
 ) -> Result<()> {
+    let root = app.root;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     {
         let tx = journal::store::begin(&mut db)?;
@@ -127,7 +128,7 @@ pub(super) fn step(
     }
     // An unknown outcome must resume this publication on the next pass.
     let observed = match serial::advance(
-        root,
+        app,
         actor,
         token,
         work,
@@ -160,7 +161,7 @@ pub(super) fn step(
     }
     let check_changed = observed["check"].is_object() && observed["check"] != check;
     checks::record(&tx, work, &observed)?;
-    review_comment(&tx, root, actor, work, &observed)?;
+    review_comment(&tx, app, actor, work, &observed)?;
     let fenced: Option<String> = tx
         .query_row(
             "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",
@@ -208,7 +209,7 @@ pub(super) fn step(
                 "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
-            retry(&tx, root, actor, work, &observed)?;
+            retry(&tx, app, actor, work, &observed)?;
         }
         Some("wait")
             if !merging(root)
@@ -258,7 +259,7 @@ fn release_unstarted(root: &Path, work: &Work) -> Result<()> {
 
 pub(super) fn retry(
     tx: &rusqlite::Connection,
-    root: &Path,
+    app: Application,
     actor: &str,
     work: &Work,
     observed: &Value,
@@ -280,8 +281,8 @@ pub(super) fn retry(
         body = Some(retry_body(work, observed, before_conflict, before_review));
     }
     match body {
-        Some(text) => comment(tx, root, actor, work, text)?,
-        None => limit_comment(tx, root, actor, work, limit_body(work, observed))?,
+        Some(text) => comment(tx, app, actor, work, text)?,
+        None => limit_comment(tx, app, actor, work, limit_body(work, observed))?,
     }
     tx.execute(
         "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry')

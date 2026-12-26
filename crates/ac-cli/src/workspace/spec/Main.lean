@@ -11,8 +11,6 @@ open Lean
 
 def outputs : List (String × String) := [
   ("crates/ac-agents/src/provider/generated.rs", AcProvider.rustSource),
-  ("crates/ac-cli/src/workspace/board/generated.rs", AcBoard.rustSource),
-  ("web/src/board.generated.ts", AcBoard.tsSource),
   ("crates/ac-cli/src/workspace/worker/generated.rs", AcWorker.rustSource),
   ("crates/ac-cli/src/workspace/landing/generated.rs", AcLanding.rustSource),
   ("crates/ac-cli/src/workspace/worker/rotation_generated.rs", AcRotation.rustSource),
@@ -21,7 +19,7 @@ def outputs : List (String × String) := [
 
 def artifacts : List (String × String) :=
   let path := "crates/ac-docs/src/docs/outputs_generated.rs"
-  let paths := (toJson (path :: (outputs ++ AcThreads.outputs ++ AcDelivery.outputs).map Prod.fst)).compress
+  let paths := (toJson (path :: (outputs ++ AcThreads.outputs ++ AcDelivery.outputs ++ AcBoard.outputs).map Prod.fst)).compress
   (path, "// Generated from workspace/spec/Main.lean.\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
 
 def main (args : List String) : IO UInt32 := do
@@ -29,7 +27,7 @@ def main (args : List String) : IO UInt32 := do
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("board", AcBoard.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: workspacespec generate | check-generated | cases"
