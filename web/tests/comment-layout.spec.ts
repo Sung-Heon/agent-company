@@ -202,7 +202,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await at(page, { ...field, width: field.width * across * 2 });
       await expect(message(page)).toBeFocused();
       await expect(control, 'also while the keyboard is open').toBeInViewport({ ratio: 1 });
-      await type(page, 'ok');
+      await type(page, 'ok'); await expect(send(page)).toBeEnabled();
       await at(page, await box(send(page)));
       await expect.poll(said).toEqual(['Alpha plan', `${typed.slice(0, caret)}ok${typed.slice(caret)}`]);
       expect(await decision()).toBe('yours');

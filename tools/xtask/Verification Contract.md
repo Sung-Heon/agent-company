@@ -61,7 +61,7 @@ Files under `ac-verify/` in the shared Git directory hold timings and reuse mark
 ## Order and shares
 
 [Local verification](rust_parts.rs#checks) starts each process test in its own launcher, and each part of a [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
-A part holds about fourteen tests, because a longer file would run on alone after everything else and each launcher costs several seconds of browser start.
+A part holds about ten tests, because a longer file would run on alone after everything else and each launcher costs several seconds of browser start.
 Every check runs even after another failed. A failed one prints its whole output.
 The test tool's own listing is the only statement of what must run. Browser discovery runs inside the same sandbox as the tests, and is skipped when no spec is selected. Results are compared with that listing as a multiset, including counts, so a missing test, an extra test or a test run twice fails in [one place](suites.rs#gaps).
 A lane has two shares for each CPU. A process test takes one share, a unit-test part two and a browser part four with its server. The [scheduler cases](suites.rs#cases) exercise a reachable mixed queue and a narrow lane.

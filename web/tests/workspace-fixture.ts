@@ -89,7 +89,7 @@ export const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new
 
 export const hurry = (page: Page, from: number) => page.addInitScript(from => {
   const every = window.setInterval;
-  const sooner = (run: TimerHandler, ms = 0, ...rest: unknown[]) => every(run, ms < from ? ms : ms / 5, ...rest);
+  const sooner = (run: TimerHandler, ms = 0, ...rest: unknown[]) => every(run, ms < from || `${run}`.includes('.check()') ? ms : ms / 5, ...rest);
   if (every.name === sooner.name || `${every}`.includes('native code')) window.setInterval = sooner as typeof every;
 }, from);
 
