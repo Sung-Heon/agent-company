@@ -172,8 +172,7 @@ pub fn verify() -> Result {
     phase("Isolation setup", || isolation(true))?;
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(true))?;
-    phase("Native daemon", || overlord::prepare(true))?;
-    phase("Native worker observers", || overlord::observers(true))
+    overlord::observer_check(true)
 }
 
 pub fn cases() -> Result {

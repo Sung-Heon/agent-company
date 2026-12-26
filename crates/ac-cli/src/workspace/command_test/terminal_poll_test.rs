@@ -5,7 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn backlog(size: usize) {
+#[test]
+fn oversized_backlog() {
     let (w, home) = watched();
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     let _journal = w.hold_revision();
@@ -16,13 +17,11 @@ fn backlog(size: usize) {
         log(path, std::slice::from_ref(&first));
         import(&w, path);
         let new = typed(session, "new", 5, "New");
-        append(path, &format!("{}{new}\n", " ".repeat(size)));
+        append(path, &format!("{}{new}\n", " ".repeat(1100 * 1024)));
     }
     hook(&home, &[(A, &a, at(5)), (B, &b, at(5))]);
     let lock = rusqlite::Connection::open(w.store.join("conversations.sqlite3")).unwrap();
-    if size > 1024 * 1024 {
-        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
-    }
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let start = Instant::now();
     let (_, mut tag, body) = state(&w, None);
     drop(lock);
@@ -33,11 +32,7 @@ fn backlog(size: usize) {
         2,
         "{body}"
     );
-    if size > 1024 * 1024 {
-        assert_eq!(count(&body), 2);
-    } else {
-        assert!(count(&body) < 4, "{body}");
-    }
+    assert_eq!(count(&body), 2);
     let until = Instant::now() + Duration::from_secs(15);
     loop {
         assert!(Instant::now() < until);
@@ -51,14 +46,6 @@ fn backlog(size: usize) {
             }
         }
     }
-}
-#[test]
-fn aggregate_backlog() {
-    backlog(600 * 1024);
-}
-#[test]
-fn oversized_backlog() {
-    backlog(1100 * 1024);
 }
 
 fn events(body: &Value) -> Vec<String> {

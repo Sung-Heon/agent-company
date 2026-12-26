@@ -68,6 +68,13 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
         budget.read()
     );
     assert!(budget.read() >= length);
+
+    let mut file = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    std::io::Write::write_all(&mut file, rows(45, 60).as_bytes()).unwrap();
+    let (found, reach) = load_from(&root, &hook, SESSION, &mut budget);
+    assert_eq!(found.unwrap().statements.len(), 45, "{reach:?}");
+    assert_ne!(reach.captured_later, Some(0), "{reach:?}");
+    assert!(budget.read() <= MIB, "one budget covers every read");
 }
 
 #[test]
