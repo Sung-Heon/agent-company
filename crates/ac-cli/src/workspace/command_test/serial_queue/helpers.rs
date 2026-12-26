@@ -268,6 +268,13 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
         json!({"operation":"answer","question":"hold-second","thread":task,
         "basis":asked["result"]["response_basis"],"body":"Hold"}),
     );
+    wait(root, "next publication", || {
+        let created = fs::read(root.join("created")).unwrap_or_default();
+        serde_json::Deserializer::from_slice(&created)
+            .into_iter::<Value>()
+            .count()
+            == 3
+    });
     w.stop();
     stand.draft("");
     stand.set(main());
