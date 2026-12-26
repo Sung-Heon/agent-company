@@ -38,10 +38,12 @@ const fontReady = Promise.all(
     }),
   ),
 );
-const [engine] = await Promise.all([Ghostty.load(), fontReady]);
-export function createView(box: HTMLElement, root: HTMLElement, canvas: HTMLCanvasElement): SnapshotView {
-  return new SnapshotView(engine, box, root, canvas);
-}
+export type CreateView = (box: HTMLElement, root: HTMLElement, canvas: HTMLCanvasElement) => SnapshotView;
+export const terminalReady: Promise<CreateView> = Promise.all([Ghostty.load(), fontReady]).then(
+  ([engine]) =>
+    (box, root, canvas) =>
+      new SnapshotView(engine, box, root, canvas),
+);
 export class SnapshotView {
   private readonly ghostty: Ghostty;
   private readonly box: HTMLElement;

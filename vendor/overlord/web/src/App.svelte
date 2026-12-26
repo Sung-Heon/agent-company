@@ -426,7 +426,7 @@
   }
   onMount(() => {
     // Preload the renderer and fonts alongside peer discovery. Detail owns the fallback.
-    if (parseRoute(location.pathname)) void import('./terminal').catch(() => {});
+    if (parseRoute(location.pathname)) void import('./terminal').then((module) => module.terminalReady).catch(() => {});
     if (!embed) offerAcPushEnrollment();
     const ctrl = new AbortController();
     const { signal } = ctrl;
