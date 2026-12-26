@@ -1,128 +1,20 @@
 use super::{
     Application, Result, Work,
+    checkout::{self, PENDING, ancestor, clean, ensure_commit, fetch, integrate},
     generated::{self, Action},
     github::GitHub,
-    github_publish, installer,
-    manual::{self, Integration, PENDING, REPO},
-    oid,
+    github_publish::{self, REPO, identity, ours},
+    installer::{self, reserved},
+    manual::{self, Integration},
+    queue::mode_of,
 };
 use crate::{slots::line, storage};
-use rusqlite::{Connection, params};
+use rusqlite::params;
 use serde_json::{Value, json};
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
-
-pub fn enabled() -> bool {
-    env::var("AC_LANDING_GITHUB_REPO").is_ok_and(|s| s.eq_ignore_ascii_case(REPO))
-        && env::var("AC_LANDING_PROVIDER").as_deref() == Ok("builtin:github")
-        && env::var("AC_LANDING_GITHUB_SLUG").as_deref() == Ok("ac")
-        && env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
-}
-
-pub(super) fn mode(report: &Value) -> Option<String> {
-    queue_mode(
-        report["evidence"]
-            .as_array()?
-            .iter()
-            .map(|r| (r["reference"].as_str(), r["observation"].as_str())),
-    )
-}
-
-pub fn queue_mode<'a>(
-    evidence: impl Iterator<Item = (Option<&'a str>, Option<&'a str>)>,
-) -> Option<String> {
-    let mut rows = evidence.filter(|r| r.0 == Some("ac:queue"));
-    let mode = rows.next()?.1?;
-    rows.next().is_none().then(|| mode.to_owned())
-}
-
-pub(super) fn eligible(db: &Connection, report: &Value) -> Result<bool> {
-    let mode = mode(report);
-    if mode.is_none() {
-        return Ok(false);
-    }
-    let passed =
-        crate::journal::store::gate_passed(db, report["id"].as_str().ok_or("Missing report")?)?;
-    Ok(generated::serial_entry(passed, mode.is_some(), &mode))
-}
-
-pub(super) fn checkout() -> Result<PathBuf> {
-    let repo = PathBuf::from(env::var("AC_LANDING_GITHUB_CHECKOUT")?).canonicalize()?;
-    if !repo.join(".git").is_dir() {
-        return Err("The automatic queue requires the primary checkout".into());
-    }
-    Ok(repo)
-}
+use std::{env, fs, path::Path};
 
 fn read(path: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
-}
-
-pub(super) fn fetch_ref(repo: &Path, reference: &str) -> Result<()> {
-    let mut command = Command::new("git");
-    command
-        .current_dir(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["fetch", "--no-tags", "origin", reference]);
-    super::bounded_for(command, &[], std::time::Duration::from_secs(60))?;
-    Ok(())
-}
-
-pub(super) fn fetch(repo: &Path) -> Result<String> {
-    fetch_ref(repo, "refs/heads/main:refs/remotes/origin/main")?;
-    line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
-}
-
-pub fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String, String)>> {
-    if !oid(base) || !oid(commit) || line(repo, &["cat-file", "-t", commit])? != "commit" {
-        return Err("Invalid queue input".into());
-    }
-    let output = Command::new("git")
-        .current_dir(repo)
-        .args(["merge-tree", "--write-tree", base, commit])
-        .output()?;
-    if output.status.code() == Some(1) {
-        return Ok(None);
-    }
-    let tree = String::from_utf8(output.stdout)?.trim().to_owned();
-    if !output.status.success() || !oid(&tree) {
-        return Err("Unable to compute integration tree".into());
-    }
-    let date = line(repo, &["show", "-s", "--format=%cI", commit])?;
-    let mut command = Command::new("git");
-    command.current_dir(repo);
-    for role in ["AUTHOR", "COMMITTER"] {
-        command
-            .env(format!("GIT_{role}_NAME"), "Workspace worker")
-            .env(
-                format!("GIT_{role}_EMAIL"),
-                concat!("worker@", "users.noreply.github.com"),
-            )
-            .env(format!("GIT_{role}_DATE"), &date);
-    }
-    command.args([
-        "commit-tree",
-        &tree,
-        "-p",
-        base,
-        "-p",
-        commit,
-        "-m",
-        "Integrate queued change",
-    ]);
-    let head = String::from_utf8(super::bounded(command, &[])?)?
-        .trim()
-        .to_owned();
-    if !oid(&head)
-        || line(repo, &["show", "-s", "--format=%P %T", &head])?
-            != format!("{base} {commit} {tree}")
-    {
-        return Err("Unexpected integration identity".into());
-    }
-    Ok(Some((head, tree)))
 }
 
 fn publish(
@@ -136,9 +28,7 @@ fn publish(
 ) -> Result<Value> {
     let root = app.root;
     let pending = repo.join(PENDING);
-    if root.join("landing-install.json").try_exists()?
-        || pending.with_extension("red").try_exists()?
-    {
+    if reserved(root).try_exists()? || pending.with_extension("red").try_exists()? {
         return Err("Resolve existing installation or red main before publication".into());
     }
     if pending.try_exists()? {
@@ -149,10 +39,10 @@ fn publish(
     if check["claim_version"] != 1 || check["publishing"] != true {
         return Err("Unbound legacy publication needs reconciliation".into());
     }
-    super::share::clean(repo)?;
+    clean(repo)?;
     let fetched = fetch(repo)?;
     let (base, moved) = super::stale::bound(repo, &check["binding"], &fetched)?;
-    super::share::ensure_commit(repo, &work.commit)?;
+    ensure_commit(repo, &work.commit)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };
@@ -161,7 +51,7 @@ fn publish(
         return Ok(stop);
     }
     let confirmed = super::checks::bind_authorized(root, actor, token, work, &base, &head)?;
-    let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
+    let identity = identity(&work.report, &base);
     let mut superseded = false;
     let published = if confirmed {
         github_publish::lookup(REPO, &identity, &head, repo, gh.executable)
@@ -215,7 +105,7 @@ fn publish(
         return super::stale::yielded(gh, work, number, &view, observed);
     }
     let current = manual::report(&view, &work.task)?;
-    let requested = mode(current).as_deref() == Some("decision");
+    let requested = mode_of(current).as_deref() == Some("decision");
     let candidate = Integration {
         work,
         head: &head,
@@ -290,10 +180,10 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     if fenced == work.commit {
         return Ok(json!({"merged_commit":sha}));
     }
-    if fenced != sha || super::retire::ancestor(repo, sha, &fetch(repo)?) != Some(true) {
+    if fenced != sha || ancestor(repo, sha, &fetch(repo)?) != Some(true) {
         return Err("Queue needs the reserved merge on main".into());
     }
-    let reservation = root.join("landing-install.json");
+    let reservation = reserved(root);
     if reservation.try_exists()? {
         let record = read(&reservation)?;
         if record["report"] != work.report
@@ -336,14 +226,16 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     if verdict != "pass" {
         return Err(format!("Installation review held. {detail}").into());
     }
-    if !manual::decision_for(
+    if !manual::installation(
         &view,
         &work.task,
         report,
         &hold["screens"],
-        mode(report).as_deref() == Some("decision"),
+        mode_of(report).as_deref() == Some("decision"),
         head,
-    )? {
+    )?
+    .clear
+    {
         return Err("Installation decision no longer clear".into());
     }
     let running = installer::holding(root, repo, sha);
@@ -354,7 +246,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
 }
 
 fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) -> Result<()> {
-    super::share::clean(repo)?;
+    clean(repo)?;
     line(repo, &["merge", "--ff-only", sha])?;
     if line(repo, &["rev-parse", "HEAD"])? != sha {
         return Err("Primary main differs from verified merge".into());
@@ -367,7 +259,7 @@ fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) ->
         sha,
         &env::current_exe()?,
         Path::new(&runner),
-        Some(receipt),
+        receipt,
     )?;
     Ok(())
 }
@@ -394,13 +286,10 @@ pub(super) fn advance(
     rerun: Option<(Option<&str>, u64)>,
 ) -> Result<Value> {
     let root = app.root;
-    let repo = checkout()?;
-    let gh = GitHub {
-        repository: REPO,
-        executable: Path::new("gh"),
-    };
+    let repo = checkout::primary()?;
+    let gh = ours();
     github_publish::verify_remote(Path::new("git"), &repo, REPO)?;
-    super::share::ensure_commit(&repo, &work.commit)?;
+    ensure_commit(&repo, &work.commit)?;
     let pending = repo.join(PENDING);
     let observe = |result: Result<Value>| match result {
         Ok(value) => value,
@@ -475,9 +364,12 @@ pub(super) fn advance(
 }
 
 pub(super) fn cleanup(root: &Path, work: &Work) -> Result<()> {
-    let launched = root.join("landing-install.json");
+    let launched = reserved(root);
     let launched = launched.try_exists()?.then_some(launched);
-    for path in launched.into_iter().chain([checkout()?.join(PENDING)]) {
+    for path in launched
+        .into_iter()
+        .chain([checkout::primary()?.join(PENDING)])
+    {
         if read(&path)?["report"] != work.report {
             return Err("Unexpected landing hold after completion".into());
         }
@@ -486,7 +378,3 @@ pub(super) fn cleanup(root: &Path, work: &Work) -> Result<()> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "serial_tests.rs"]
-mod tests;

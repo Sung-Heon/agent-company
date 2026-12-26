@@ -1,6 +1,10 @@
-use super::{Checkout, hold_head, main_ref, reports, survey};
+use super::{Checkout, hold_head, reports, survey};
 use crate::{
-    landing::{Result, github::GitHub, github_publish, manual::REPO},
+    landing::{
+        Result,
+        checkout::main_ref,
+        github_publish::{REPO, ours, verify_remote},
+    },
     storage,
 };
 use serde_json::{Value, json};
@@ -14,11 +18,8 @@ pub fn integrations(store: &Path) -> Result<Value> {
         Some(path) => PathBuf::from(path),
         None => env::current_dir()?,
     };
-    github_publish::verify_remote(Path::new("git"), &repo, REPO)?;
-    let gh = GitHub {
-        repository: REPO,
-        executable: Path::new("gh"),
-    };
+    verify_remote(Path::new("git"), &repo, REPO)?;
+    let gh = ours();
     let main = main_ref(&repo)?;
     let db = storage::read_database(&store.join("journal.sqlite3"))?;
     let at = Checkout {

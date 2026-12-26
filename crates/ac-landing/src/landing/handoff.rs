@@ -1,12 +1,13 @@
 use super::{
-    Application, LandingLock, Result, Work, generated, repair,
-    supervisor::{Scope, queue_scope},
+    Application, LandingLock, Result, Work, generated,
+    queue::{Scope, scope},
+    repair,
 };
 use crate::{
     journal::{self, Evidence, Expected, Verdict},
     lifecycle, repositories, storage,
     types::{Command, Request},
-    worker::{handoff_branch, holdings, resume},
+    worker::{handoff_branch, holdings, resume, this_machine::now_ms},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -42,19 +43,14 @@ fn starting(id: &str, holders: Option<&Holders>) -> bool {
 }
 
 fn restarting(id: &str, holders: Option<&Holders>) -> bool {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
+    let now = now_ms();
     holders.is_some_and(|holders| {
         holders.iter().any(|(holder, _, began)| {
             holder.starts_with(&holdings::prefix(id))
                 && began.is_some_and(|began| {
-                    let began = u128::from(began.max(0).unsigned_abs()) * 1000;
-                    let window = u128::from(generated::restarting_ms());
-                    began <= now + window
-                        && generated::is_restarting(Some(
-                            u64::try_from(now.saturating_sub(began)).unwrap_or(u64::MAX),
-                        ))
+                    let began = began.max(0).unsigned_abs().saturating_mul(1000);
+                    began <= now + generated::restarting_ms()
+                        && generated::is_restarting(Some(now.saturating_sub(began)))
                 })
         })
     })
@@ -358,7 +354,7 @@ fn observe(db: &Connection, scope: &Scope, holders: Option<&Holders>) -> Result<
     if found.is_empty() {
         return Ok(Reaches::new());
     }
-    let fetched = super::share::fetch_worker_refs(&scope.checkout, Duration::from_secs(10))
+    let fetched = super::checkout::fetch_worker_refs(&scope.checkout, Duration::from_secs(10))
         .map_err(|error| error.to_string());
     Ok(found
         .into_iter()
@@ -380,7 +376,7 @@ pub(super) fn pass(
         if lifecycle::main_session(&db)?.as_deref() != Some(main) {
             return Ok(Vec::new());
         }
-        let scope = queue_scope(&db)?;
+        let scope = scope(&db)?;
         settle(app, &mut db, main, &scope, holders)
     })();
     settled.unwrap_or_else(|error| vec![format!("Repair handoff held. {error}")])

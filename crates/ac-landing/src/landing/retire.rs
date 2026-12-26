@@ -1,21 +1,15 @@
 use super::{
     Result,
+    checkout::{self, PENDING, ancestor, main_ref},
     generated::{self, Retirement},
     github::GitHub,
-    github_publish,
-    manual::{PENDING, REPO},
-    oid, serial,
+    github_publish::{self, ours},
+    queue,
 };
-use crate::{slots::line, storage};
+use crate::{slots::line, storage, worker::this_machine::now_ms};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
-use std::{
-    collections::HashMap,
-    fs,
-    path::Path,
-    process::{Command, Stdio},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{collections::HashMap, fs, path::Path};
 
 const PREFIX: &str = "ac-report-";
 const RECORD: &str = "landing-retired.json";
@@ -59,20 +53,6 @@ fn open(gh: &GitHub) -> Result<(Vec<Value>, bool)> {
     Ok((all, false))
 }
 
-pub(super) fn ancestor(repo: &Path, commit: &str, main: &str) -> Option<bool> {
-    let status = Command::new("git")
-        .current_dir(repo)
-        .args(["merge-base", "--is-ancestor", commit, main])
-        .stderr(Stdio::null())
-        .status()
-        .ok()?;
-    match status.code() {
-        Some(0) => Some(true),
-        Some(1) => Some(false),
-        _ => None,
-    }
-}
-
 type Reports = HashMap<String, Vec<(String, String)>>;
 
 fn reports(db: &Connection) -> Result<Reports> {
@@ -98,8 +78,7 @@ fn reports(db: &Connection) -> Result<Reports> {
 
 fn owner(at: &Checkout, branch: &str, base: &str, source: &str) -> Result<Option<(Value, String)>> {
     for (task, report) in at.reports.get(source).into_iter().flatten() {
-        let identity = storage::digest(format!("{report}:{base}").as_bytes());
-        if github_publish::branch(&identity).is_ok_and(|name| name == branch) {
+        if super::stale::branch(report, base).is_ok_and(|name| name == branch) {
             let document: String =
                 at.db
                     .query_row("SELECT document FROM tasks WHERE id=?1", [task], |row| {
@@ -149,7 +128,7 @@ fn identify(
 ) -> Result<std::result::Result<(Value, String, String), &'static str>> {
     let commit = format!("{head}^{{commit}}");
     if line(at.repo, &["cat-file", "-e", &commit]).is_err()
-        && (!at.fetch || serial::fetch_ref(at.repo, &format!("refs/heads/{branch}")).is_err())
+        && (!at.fetch || checkout::fetch_ref(at.repo, &format!("refs/heads/{branch}")).is_err())
     {
         return Ok(Err("its head is not in the checkout"));
     }
@@ -167,7 +146,7 @@ fn identify(
     row["task"] = task["id"].clone();
     row["report"] = json!(report);
     row["phase"] = task["state"]["phase"].clone();
-    Ok(match serial::integrate(at.repo, base, source) {
+    Ok(match checkout::integrate(at.repo, base, source) {
         Ok(Some(built)) if built.0 == head => Ok((task, report, source.to_owned())),
         Ok(_) => Err("its head differs from the queue's integration of its parents"),
         Err(_) => Err("the checkout could not rebuild its integration"),
@@ -204,7 +183,7 @@ fn judge(at: &Checkout, repository: &str, pr: &Value) -> Result<Option<(Retireme
             });
             let current = phase == "reported"
                 && task["latest_report"] == report.as_str()
-                && delivered.is_some_and(|item| serial::eligible(at.db, item).unwrap_or(true));
+                && delivered.is_some_and(|item| queue::eligible(at.db, item).unwrap_or(true));
             let finished = matches!(phase, "accepted" | "cancelled");
             let held = held(at, &task, &report, finished, head)?;
             let decided = generated::retirement(true, on_main, held, current, finished);
@@ -284,14 +263,6 @@ fn close(gh: &GitHub, row: &Value, main: &str) -> Result<()> {
         return Err("GitHub did not confirm the closure".into());
     }
     Ok(())
-}
-
-fn main_ref(repo: &Path) -> Result<String> {
-    let main = line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])?;
-    if !oid(&main) {
-        return Err("Fetched main is not a commit".into());
-    }
-    Ok(main)
 }
 
 fn hold_head(repo: &Path) -> Option<String> {
@@ -409,7 +380,7 @@ fn pass(
         || moved(&db, &record);
     let pending = repo.join(PENDING);
     let red = pending.with_extension("red").try_exists()?;
-    let installing = root.join("landing-install.json").try_exists()?;
+    let installing = super::installer::reserved(root).try_exists()?;
     if !generated::retirement_due(changed, pending.try_exists()?, installing, red) {
         let mut lines: Vec<String> =
             serde_json::from_value(record["lines"].clone()).unwrap_or_default();
@@ -434,15 +405,9 @@ fn pass(
 }
 
 pub(super) fn sweep(root: &Path, queue: &[(String, String)]) -> Vec<String> {
-    let gh = GitHub {
-        repository: REPO,
-        executable: Path::new("gh"),
-    };
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    serial::checkout()
-        .and_then(|repo| pass(root, &repo, &gh, queue, now, BATCH))
+    let now = now_ms() / 1000;
+    checkout::primary()
+        .and_then(|repo| pass(root, &repo, &ours(), queue, now, BATCH))
         .unwrap_or_else(|error| vec![format!("Integration PR sweep held. {error}")])
 }
 

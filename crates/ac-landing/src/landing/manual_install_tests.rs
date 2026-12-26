@@ -1,5 +1,3 @@
-//! How `decision_for` reads install decisions out of the landing decision view. The rules themselves are
-//! proved in Landing.lean; these cases cover only the JSON each rule input comes from.
 use super::*;
 
 const OLDER: &str = "6666666666666666666666666666666666666666";

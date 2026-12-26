@@ -1,7 +1,7 @@
 //! Review snapshots schedule work. They never authorize a merge.
 use super::evidence::{decision_view, in_transaction};
 use super::stale::{Base, Status, awaiting_of, other_awaiting, relation};
-use super::{Result, Work, generated, manual, serial};
+use super::{Result, Work, generated, manual, queue};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
@@ -110,7 +110,7 @@ impl Pass {
         if let Some(known) = bases.get(base) {
             return Ok(*known);
         }
-        let known = relation(&serial::checkout()?, base, main);
+        let known = relation(&super::checkout::primary()?, base, main);
         bases.insert(base.to_owned(), known);
         Ok(known)
     }
@@ -154,7 +154,7 @@ impl Pass {
                 &work.task,
                 report,
                 &check["screens"],
-                serial::mode(report).as_deref() == Some("decision"),
+                queue::mode_of(report).as_deref() == Some("decision"),
                 check["head"].as_str().ok_or("Missing review head")?,
             )?;
             let safe_choice = (choice.clear || choice.needs_main) && !choice.open_offer;
@@ -184,7 +184,7 @@ impl Pass {
             &work.task,
             report,
             &check["screens"],
-            serial::mode(report).as_deref() == Some("decision"),
+            queue::mode_of(report).as_deref() == Some("decision"),
             check["head"].as_str().ok_or("Missing decision head")?,
         )?;
         // Only a missing main choice needs an ancestry check.
@@ -314,11 +314,7 @@ pub(super) fn recover(
                         && work.commit == owner.commit
                 }) =>
         {
-            db.execute(
-                "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
-                params![owner.task, owner.report],
-            )?;
-            Ok(())
+            super::block::release_fence(db, owner)
         }
         _ => Err(
             "Reconcile the merge hold, installation and database fence before continuing".into(),

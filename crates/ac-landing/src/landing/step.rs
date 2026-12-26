@@ -1,25 +1,25 @@
 //! One landing pass for one report: reserve, observe, publish, record and finalize.
+use super::block::{block, release_fence};
 use super::repair::{
     bump, comment, install_notices, limit_body, limit_comment, retry_body, review_comment, rounds,
 };
-use super::{Application, Result, Work, checks, serial, supervisor::queue_scope};
+use super::{Application, Result, Work, checkout, checks, queue, serial};
 use crate::{credentials, journal, lifecycle, repositories, storage};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::path::Path;
 
 pub(super) fn merging(root: &Path) -> bool {
-    let pending = match serial::checkout() {
+    let pending = match checkout::primary() {
         Ok(repo) => {
-            let pending = repo.join(super::manual::PENDING);
+            let pending = repo.join(checkout::PENDING);
             pending.try_exists().unwrap_or(true)
                 || pending.with_extension("red").try_exists().unwrap_or(true)
         }
         Err(_) => true,
     };
     pending
-        || root
-            .join("landing-install.json")
+        || super::installer::reserved(root)
             .try_exists()
             .unwrap_or(true)
 }
@@ -65,7 +65,7 @@ pub(super) fn step(
                     })
                 })
         });
-    let scope = queue_scope(&tx)?;
+    let scope = queue::scope(&tx)?;
     if current
         .as_deref()
         .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
@@ -78,13 +78,7 @@ pub(super) fn step(
     }
     let reserved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status='active')", params![work.task, work.report], |r| r.get(0))?;
     let authenticated = credentials::authenticate(root, token)?.as_deref() == Some(actor);
-    let authority = crate::authority::find(
-        &tx,
-        actor,
-        Some(&format!("task:{}", work.task)),
-        crate::generated::Capability::Manage,
-    )?
-    .is_some();
+    let authority = queue::manages(&tx, actor, &work.task)?;
     if !valid
         || !authority
         || !reserved
@@ -137,10 +131,10 @@ pub(super) fn step(
             let tx = journal::store::begin(&mut db)?;
             let current = checks::snapshot(&tx, work)?;
             if current["binding"].is_null() && current["claim_version"] == 1 {
-                super::block::block(&tx, work, &error.to_string())?;
+                block(&tx, work, &error.to_string())?;
             }
             if !merging(root) {
-                super::block::release_fence(&tx, work)?;
+                release_fence(&tx, work)?;
             }
             tx.commit()?;
             return Err(error);
@@ -184,28 +178,16 @@ pub(super) fn step(
             rerun_after = super::rerun::record(&tx, work, &observed)?;
         }
         Some("done") => {
-            tx.execute(
-                "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            tx.execute(
-                "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
+            release_fence(&tx, work)?;
+            super::rerun::forget(&tx, work)?;
             tx.execute(
                 "UPDATE landing_progress SET status='done' WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
         }
         Some("retry") => {
-            tx.execute(
-                "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            tx.execute(
-                "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
+            release_fence(&tx, work)?;
+            super::rerun::forget(&tx, work)?;
             retry(&tx, app, actor, work, &observed)?;
         }
         Some("wait")
@@ -216,10 +198,7 @@ pub(super) fn step(
                     super::generated::Action::Wait,
                 ) =>
         {
-            tx.execute(
-                "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
+            release_fence(&tx, work)?;
         }
         _ => (),
     }

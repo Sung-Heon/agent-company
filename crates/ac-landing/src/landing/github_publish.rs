@@ -31,6 +31,19 @@ impl std::fmt::Display for ClosedUnmerged {
 }
 impl std::error::Error for ClosedUnmerged {}
 
+pub(super) const REPO: &str = "spilist/agent-company";
+
+pub(super) fn ours() -> super::github::GitHub<'static> {
+    super::github::GitHub {
+        repository: REPO,
+        executable: Path::new("gh"),
+    }
+}
+
+pub(super) fn identity(report: &str, base: &str) -> String {
+    crate::storage::digest(format!("{report}:{base}").as_bytes())
+}
+
 pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
     let mut parts = repo.split('/');
     let owner = parts.next().unwrap_or_default();
@@ -208,9 +221,7 @@ fn push_report(
     reference: &str,
     before_effect: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    if repo.eq_ignore_ascii_case("spilist/agent-company")
-        && !ac_docs::docs::public::push(checkout, commit)?
-    {
+    if repo.eq_ignore_ascii_case(REPO) && !ac_docs::docs::public::push(checkout, commit)? {
         return Err("Report commit failed public repository admission".into());
     }
     before_effect()?;

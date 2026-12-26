@@ -1,18 +1,13 @@
 use super::{Result, Work, checks};
+use crate::worker::this_machine::now_ms;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-
-fn now_seconds() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
 
 pub(super) fn parked(check: &Value) -> bool {
     check["blocked"].as_str().is_some_and(|s| !s.is_empty())
         && check["blocked_until"]
             .as_u64()
-            .is_none_or(|at| at > now_seconds())
+            .is_none_or(|at| at > now_ms() / 1000)
 }
 
 pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
@@ -31,10 +26,7 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
             |r| r.get(0),
         )
         .optional()?;
-    let until = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-        + 300;
+    let until = now_ms() / 1000 + 300;
     let mut snapshot = after
         .or(prior)
         .as_deref()

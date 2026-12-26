@@ -1,4 +1,4 @@
-use super::{Result, manual, queue_blocked, serial, supervisor};
+use super::{Result, block, manual, queue};
 use crate::{
     board::{Landing, Queued},
     worker::usage::Installed,
@@ -16,7 +16,7 @@ pub fn standing(db: &Connection) -> Result<Landing> {
     if !db.table_exists(None, "landing_progress")? || !db.table_exists(None, "landing_checks")? {
         return Ok(landing);
     }
-    landing.enabled = serial::enabled();
+    landing.enabled = queue::enabled();
     let mut rows = db.prepare(
         "SELECT r.value,p.status,c.snapshot FROM tasks t
          JOIN json_each(t.document,'$.reports') r
@@ -37,9 +37,9 @@ pub fn standing(db: &Connection) -> Result<Landing> {
         landing.reports.insert(
             report["id"].as_str().ok_or("Missing report")?.to_owned(),
             Queued {
-                eligible: serial::eligible(db, &report)?,
-                ended: !supervisor::pending(status.as_deref()),
-                blocked: queue_blocked(&check),
+                eligible: queue::eligible(db, &report)?,
+                ended: !queue::pending(status.as_deref()),
+                blocked: block::parked(&check),
                 status,
                 check,
             },

@@ -67,7 +67,9 @@ fn clear(v: &Value) -> bool {
 
 fn decision(v: &Value, requested: bool) -> bool {
     let report = report(v, "task").unwrap();
-    decision_for(v, "task", report, &Value::Null, requested, HEAD).unwrap()
+    installation(v, "task", report, &Value::Null, requested, HEAD)
+        .unwrap()
+        .clear
 }
 
 #[test]

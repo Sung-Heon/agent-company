@@ -1,12 +1,11 @@
 //! A parked integration may need main even after the review request was delivered.
 use super::{
-    Result, Work,
+    Result, Work, checkout,
     external::{self, Receipt},
-    manual, repair, serial,
+    manual, queue, repair,
 };
 use crate::{
-    board, conversation, delivery::Notices, lifecycle, repositories, slots::line, storage,
-    types::Thread,
+    board, conversation, delivery::Notices, lifecycle, repositories, storage, types::Thread,
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -20,23 +19,15 @@ fn key(work: &Work, check: &Value) -> String {
     )
 }
 
-/// Main as the primary checkout last fetched it.
-fn main_ref() -> Result<String> {
-    let main = line(
-        &serial::checkout()?,
-        &["rev-parse", "--verify", "refs/remotes/origin/main"],
-    )?;
-    if !super::oid(&main) {
-        return Err("Fetched main is not a commit".into());
-    }
-    Ok(main)
-}
-
 pub(super) type Main = OnceCell<std::result::Result<String, String>>;
 
 pub(super) fn fetched(cache: &Main) -> Result<&str> {
     cache
-        .get_or_init(|| main_ref().map_err(|e| e.to_string()))
+        .get_or_init(|| {
+            checkout::primary()
+                .and_then(|repo| checkout::main_ref(&repo))
+                .map_err(|e| e.to_string())
+        })
         .as_deref()
         .map_err(|error| format!("Fetched main unreadable, decision kept waiting. {error}").into())
 }
@@ -133,7 +124,7 @@ fn sources(db: &Connection) -> Result<Vec<String>> {
 // As for ended duty posts, suppress obsolete notices before reserving delivery.
 // Read the questions and comments in the claim transaction, without a recursive show.
 fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<String>) -> Result<()> {
-    if !serial::enabled() || !db.table_exists(None, "landing_checks")? {
+    if !queue::enabled() || !db.table_exists(None, "landing_checks")? {
         return Ok(());
     }
     let mut pending = db.prepare(
@@ -161,7 +152,7 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
         if report["id"] != task["latest_report"]
             || report["outcome"] != "delivered"
             || repositories::task_repository(db, &task)? != "ac"
-            || !serial::eligible(db, report)?
+            || !queue::eligible(db, report)?
         {
             continue;
         }
@@ -185,7 +176,7 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
                 &work.task,
                 report,
                 &check["screens"],
-                serial::mode(report).as_deref() == Some("decision"),
+                queue::mode_of(report).as_deref() == Some("decision"),
                 check["head"].as_str().unwrap_or_default(),
             )?
             .needs_main
@@ -236,7 +227,7 @@ fn live_assessments<C>(
     threads: &[Thread<C>],
     live: &mut Vec<String>,
 ) -> Result<()> {
-    if !serial::enabled() || !db.table_exists(None, "landing_progress")? {
+    if !queue::enabled() || !db.table_exists(None, "landing_progress")? {
         return Ok(());
     }
     let mains = lifecycle::Mains::read(db)?;

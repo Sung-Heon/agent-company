@@ -1,7 +1,6 @@
-use super::{Result, Work, generated, github::GitHub, manual::REPO};
+use super::{Result, Work, generated, github_publish::ours};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::path::Path;
 
 pub(super) fn recorded(db: &Connection, work: &Work) -> Result<Option<(Option<String>, u64)>> {
     let row: Option<(Option<String>, i64)> = db
@@ -85,12 +84,16 @@ pub(super) fn withdrawn(db: &Connection, work: &Work, ended: &Value) -> Result<b
     Ok(row.is_some_and(|(run, age)| unseen(Some((run.as_deref(), age.unsigned_abs())), ended)))
 }
 
+pub(super) fn forget(db: &Connection, work: &Work) -> Result<()> {
+    db.execute(
+        "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
+        params![work.task, work.report],
+    )?;
+    Ok(())
+}
+
 pub(super) fn request(run_id: &str) -> Result<()> {
-    GitHub {
-        repository: REPO,
-        executable: Path::new("gh"),
-    }
-    .rerun(run_id)
+    ours().rerun(run_id)
 }
 
 #[cfg(test)]

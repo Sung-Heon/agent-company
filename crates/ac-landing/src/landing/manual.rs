@@ -1,17 +1,14 @@
-use super::{Result, external, generated, github::GitHub, github_publish, oid, screens};
+use super::{
+    Result,
+    checkout::PENDING,
+    external, generated,
+    github::GitHub,
+    github_publish::{self, REPO, ours},
+    oid, screens,
+};
 use crate::{client, worker};
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
-
-pub(super) const REPO: &str = "spilist/agent-company";
-pub(super) const PENDING: &str = ".git/ac-landing-pending";
-
-fn github() -> GitHub<'static> {
-    GitHub {
-        repository: REPO,
-        executable: Path::new("gh"),
-    }
-}
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     Ok(v[key]
@@ -49,12 +46,10 @@ impl std::fmt::Display for Blocker {
     }
 }
 impl std::error::Error for Blocker {}
-#[path = "manual_receipt.rs"]
-mod receipts;
-use receipts::receipt;
 pub fn review(number: u64, head: &str) -> Result<Value> {
-    let gh = github();
-    Ok(receipt(&gh, number, head, &pull(&gh, number, head)?)?.evidence)
+    let gh = ours();
+    let pr = pull(&gh, number, head)?;
+    Ok(external::collect(&gh, number, head, field(&pr["base"], "sha")?)?.evidence)
 }
 
 fn get(gh: &GitHub, path: &str) -> Result<Value> {
@@ -154,7 +149,7 @@ pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
 
 #[path = "manual_decision.rs"]
 mod decision;
-pub(super) use decision::{decision_for, installation, report_wait};
+pub(super) use decision::{installation, report_wait};
 
 pub(super) struct Integration<'a> {
     pub work: &'a super::Work,
@@ -213,7 +208,7 @@ pub(super) fn submit(
     {
         let work = (task, field(original, "id")?);
         if let Some(facts) =
-            verification::judged(gh, git, work, (number, head), &pr, &first, &**error)?
+            verification::judged(gh, git, work, (number, head, base), &first, &**error)?
         {
             return Ok(facts);
         }
@@ -229,15 +224,15 @@ pub(super) fn submit(
         merge: &tested.merge,
         tree: &tested.tree,
     };
-    let read_review = |pull: &Value| match integration {
+    let read_review = || match integration {
         Some(i) => super::absence::collect(gh, git, i.work, number, head, base),
-        None => receipt(gh, number, head, pull),
+        None => external::collect(gh, number, head, base),
     };
     if let Some(i) = integration
         && screens::missing(git, &pair, screen)?
     {
         verify(gh, base, None, &red)?;
-        read_review(&pr)?;
+        read_review()?;
         if let Err(error) = screens::prepare(git, number, &pair, i.stage) {
             return Ok(
                 json!({"terminal_hold":format!("Screen comparison for {} failed. {error}", pair.merge)}),
@@ -247,14 +242,14 @@ pub(super) fn submit(
     }
     let screens = screens::read(git, &pair, screen)?;
     verify(gh, base, None, &red)?;
-    let first_review = read_review(&pr)?;
+    let first_review = read_review()?;
     let latest = pull(gh, number, head)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == base;
-    let refreshed = same_base.then(|| read_review(&latest)).transpose()?;
+    let refreshed = same_base.then(|| read_review()).transpose()?;
     let view = state()?;
     let current = report(&view, task)?;
-    let clear = decision_for(&view, task, current, &screens, requested, head)?;
+    let choice = installation(&view, task, current, &screens, requested, head)?;
     let recorded = rows(current, "evidence")?;
     if let Some(last) = &refreshed {
         let (verdict, detail) = last.verdict(&view, task, field(current, "id")?);
@@ -268,7 +263,6 @@ pub(super) fn submit(
             }
             "blocker" => return Err(Blocker(detail).into()),
             _ if integration.is_some() => {
-                let choice = installation(&view, task, current, &screens, requested, head)?;
                 let id = field(current, "id")?;
                 let resumed = integration.is_some_and(|i| i.resumed);
                 if generated::serial_review_wait(
@@ -301,9 +295,7 @@ pub(super) fn submit(
                 && first["actor"] == view["actor"]
                 && *row == first_review.evidence
                 && *row == last.evidence
-                && recorded
-                    .iter()
-                    .any(|old| receipts::renewed(old, last, head, base));
+                && recorded.iter().any(|old| last.renewed(old, head, base));
         }
         recorded
             .iter()
@@ -319,15 +311,16 @@ pub(super) fn submit(
             latest["head"]["sha"] == head,
         )
     };
-    if !allowed(clear) {
+    if !allowed(choice.clear) {
         let evidence = if screens.is_null() {
             String::new()
         } else {
             format!(". See .git/ac-screens/{}/screens.json", pair.merge)
         };
         let reason = format!(
-            "Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}{evidence}",
-            current == original
+            "Merge held. Report unchanged={}, decision clear={}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}{evidence}",
+            current == original,
+            choice.clear
         );
         if integration.is_some() && allowed(true) {
             if !external::main_decided(&view, task, field(current, "id")?)
@@ -435,7 +428,7 @@ pub fn land(
         _ => return Err("Expected --review REPORT FILE".into()),
     };
     submit(
-        &github(),
+        &ours(),
         Path::new(PENDING),
         task,
         number,
@@ -463,7 +456,7 @@ fn matching_ci(hold: &Value, merge: &str) -> Option<Ci> {
 }
 
 pub fn merged() -> Result<Value> {
-    check_merged(&github(), Path::new(PENDING))
+    check_merged(&ours(), Path::new(PENDING))
 }
 
 pub(super) fn check_merged(gh: &GitHub, pending: &Path) -> Result<Value> {

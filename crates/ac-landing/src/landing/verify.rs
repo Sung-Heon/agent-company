@@ -1,4 +1,4 @@
-use super::{GitHub, Path, Result, Value, field, generated, get, reserve, rows};
+use super::{GitHub, Path, Result, Value, external, field, generated, get, reserve, rows};
 
 use crate::task_time::timestamp;
 use serde::{Deserialize, Serialize};
@@ -250,8 +250,7 @@ pub(super) fn judged(
     gh: &GitHub,
     git: &Path,
     (task, report): (&str, &str),
-    (number, head): (u64, &str),
-    pr: &Value,
+    (number, head, base): (u64, &str, &str),
     view: &Value,
     error: &(dyn std::error::Error + 'static),
 ) -> Result<Option<Value>> {
@@ -260,7 +259,7 @@ pub(super) fn judged(
     if pending {
         super::super::absence::reset(git, task)?;
     }
-    let review = match super::receipt(gh, number, head, pr) {
+    let review = match external::collect(gh, number, head, base) {
         Ok(review) => review,
         Err(error) if facts.is_some() && !pending && !super::review_pending(&*error) => {
             return Err(error);

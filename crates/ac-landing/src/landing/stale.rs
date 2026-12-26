@@ -1,6 +1,5 @@
 //! Whether a parked decision still waits once main may have moved past its base.
-use super::generated;
-use crate::slots::line;
+use super::{checkout::ancestor, generated};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -53,7 +52,7 @@ impl Status {
 pub(super) fn relation(repo: &Path, base: &str, main: &str) -> Base {
     if base == main {
         Base::Current
-    } else if line(repo, &["merge-base", "--is-ancestor", base, main]).is_ok() {
+    } else if ancestor(repo, base, main) == Some(true) {
         Base::Moved
     } else {
         Base::Unknown
@@ -131,8 +130,7 @@ pub(super) fn closed(
 }
 
 pub(super) fn branch(report: &str, base: &str) -> super::Result<String> {
-    let identity = crate::storage::digest(format!("{report}:{base}").as_bytes());
-    super::github_publish::branch(&identity)
+    super::github_publish::branch(&super::github_publish::identity(report, base))
 }
 
 fn abandoned(

@@ -37,7 +37,7 @@ pub(in crate::workspace) fn workers_view(root: &Path, viewer: &str) -> Result<Va
         "threads": threads,
         "questions": questions,
         "conditions": conditions,
-        "seat": {"automatic_queue": landing::serial::enabled()},
+        "seat": {"automatic_queue": landing::queue::enabled()},
         "own_report_sequence": readings::report_sequence(&tx, viewer)?,
     }))
 }
@@ -126,7 +126,7 @@ pub(in crate::workspace) fn worker_rows(
         "threads": threads,
         "questions": questions,
         "conditions": conditions,
-        "seat": {"automatic_queue": landing::serial::enabled()},
+        "seat": {"automatic_queue": landing::queue::enabled()},
         "own_report_sequence": readings::report_sequence(&tx, viewer)?,
     }))
 }

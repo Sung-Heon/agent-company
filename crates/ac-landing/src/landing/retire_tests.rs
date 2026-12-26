@@ -69,7 +69,7 @@ impl World {
     }
 
     fn integration(&self, source: &str) -> String {
-        serial::integrate(self.repo(), &self.base, source)
+        checkout::integrate(self.repo(), &self.base, source)
             .unwrap()
             .unwrap()
             .0

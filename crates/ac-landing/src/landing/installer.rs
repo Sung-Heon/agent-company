@@ -4,7 +4,7 @@ use super::Result;
 use std::{path::Path, process::Command};
 
 /// Refuse a moved or dirty checkout immediately before executing the upgrade.
-pub fn job(checkout: &Path, commit: &str) -> Result<()> {
+fn job(checkout: &Path, commit: &str) -> Result<()> {
     if !super::oid(commit) {
         return Err("Installer needs a full lowercase commit ID".into());
     }
@@ -47,19 +47,15 @@ pub fn fenced_job(store: &Path, checkout: &Path, commit: &str) -> Result<()> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     let task: Option<String> = rusqlite::OptionalExtension::optional(db.query_row("SELECT f.task FROM landing_install_fence f JOIN landing_progress p ON p.task=f.task AND p.report=f.report AND p.status='active' JOIN tasks t ON t.id=f.task WHERE f.merged_commit=?1 AND json_extract(t.document,'$.state.phase')='reported' AND json_extract(t.document,'$.latest_report')=f.report", [commit], |row| row.get(0)))?;
     let task = task.ok_or("Installer has no current fenced report")?;
-    let main =
-        super::super::lifecycle::main_session(&db)?.ok_or("Installer has no current main")?;
-    if crate::authority::find(
-        &db,
-        &main,
-        Some(&format!("task:{task}")),
-        crate::generated::Capability::Manage,
-    )?
-    .is_none()
-    {
+    let main = crate::lifecycle::main_session(&db)?.ok_or("Installer has no current main")?;
+    if !super::queue::manages(&db, &main, &task)? {
         return Err("Installer main lacks current authority".into());
     }
     job(checkout, commit)
+}
+
+pub(super) fn reserved(store: &Path) -> std::path::PathBuf {
+    store.join("landing-install.json")
 }
 
 /// Reserve once before invoking systemd-run. A lost response or manager restart is uncertain and
@@ -71,8 +67,8 @@ pub(super) fn launch_reviewed(
     commit: &str,
     ac: &Path,
     systemd_run: &Path,
-    review: Option<&serde_json::Value>,
-) -> Result<String> {
+    review: &serde_json::Value,
+) -> Result<()> {
     use std::{fs::OpenOptions, io::Write};
     crate::journal::store::validate_key(report)?;
     if !super::oid(commit) {
@@ -95,11 +91,8 @@ pub(super) fn launch_reviewed(
     let mut reservation = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(store.join("landing-install.json"))?;
-    let mut record = serde_json::json!({"report":report,"commit":commit,"checkout":checkout,"unit":unit,"settings":settings,"path":path});
-    if let Some(receipt) = review {
-        record["review"] = receipt.clone();
-    }
+        .open(reserved(store))?;
+    let record = serde_json::json!({"report":report,"commit":commit,"checkout":checkout,"unit":unit,"settings":settings,"path":path,"review":review});
     reservation.write_all(serde_json::to_string(&record)?.as_bytes())?;
     reservation.sync_all()?;
     std::fs::File::open(store)?.sync_all()?;
@@ -121,15 +114,13 @@ pub(super) fn launch_reviewed(
     super::bounded(command, b"").map_err(
         |_| "Installer launch outcome is unknown; inspect its reservation and unit before retrying",
     )?;
-
-    Ok(unit)
+    Ok(())
 }
 
-pub const RETRIES: usize = 2;
+const RETRIES: usize = 2;
 
 fn reservation(store: &Path) -> Result<(serde_json::Value, String, String)> {
-    let reservation: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(store.join("landing-install.json"))?)?;
+    let reservation: serde_json::Value = serde_json::from_slice(&std::fs::read(reserved(store))?)?;
     let unit = reservation["unit"]
         .as_str()
         .ok_or("Invalid installer reservation")?
@@ -149,7 +140,7 @@ pub(super) fn holding(store: &Path, repo: &Path, sha: &str) -> Option<String> {
     let pending = store.join("runtime/upgrade-pending").try_exists();
     let running = std::fs::read_to_string(store.join("runtime/current/revision")).ok()?;
     let running = running.trim();
-    (!pending.unwrap_or(true) && super::retire::ancestor(repo, sha, running) == Some(true))
+    (!pending.unwrap_or(true) && super::checkout::ancestor(repo, sha, running) == Some(true))
         .then(|| running.to_owned())
 }
 
@@ -161,7 +152,7 @@ pub(super) fn outcome(sha: &str, running: Option<&str>) -> String {
 }
 
 /// A missing or reset unit is unknown, never evidence that a launch did not run.
-pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
+fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let (_, unit, commit) = reservation(store)?;
     let mut command = Command::new(systemctl);
     command.args([
@@ -283,7 +274,7 @@ fn exit_code(value: &serde_json::Value) -> Option<u8> {
 
 const REQUESTS: u64 = 3;
 
-pub fn supervise(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
+pub(super) fn supervise(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let mut state = status(store, systemctl)?;
     if state["status"] != "failed" {
         return Ok(state);
@@ -323,8 +314,7 @@ pub fn supervise(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let mut file = tempfile::NamedTempFile::new_in(store)?;
     std::io::Write::write_all(&mut file, serde_json::to_string(&record)?.as_bytes())?;
     file.as_file().sync_all()?;
-    file.persist(store.join("landing-install.json"))
-        .map_err(|e| e.error)?;
+    file.persist(reserved(store)).map_err(|e| e.error)?;
     std::fs::File::open(store)?.sync_all()?;
     let mut command = Command::new(systemctl);
     command.args(["--user", "--no-block", "start", &unit]);

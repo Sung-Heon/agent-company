@@ -1,4 +1,8 @@
-use super::{Result, Work, bounded_for, github_publish, manual::REPO, serial, share};
+use super::{
+    Result, Work, bounded_for,
+    checkout::{ensure_commit, fetch, integrate},
+    github_publish::{REPO, verify_remote},
+};
 use crate::{slots::line, storage};
 use ac_agents::worker::ARRIVAL_PROVIDERS as PROVIDERS;
 use rusqlite::Connection;
@@ -173,7 +177,7 @@ pub(super) fn off_lane(
 }
 
 pub(super) fn remote_main(repo: &Path) -> Result<String> {
-    serial::fetch(repo)
+    fetch(repo)
 }
 
 fn checkout_lock(root: &Path) -> Result<super::LandingLock> {
@@ -184,14 +188,14 @@ fn checkout_lock(root: &Path) -> Result<super::LandingLock> {
 
 fn prepare(root: &Path, repo: &Path, work: &Work, author: &str, request: &Value) -> Result<()> {
     let lock = checkout_lock(root)?;
-    github_publish::verify_remote(Path::new("git"), repo, REPO)?;
-    let base = serial::fetch(repo)?;
+    verify_remote(Path::new("git"), repo, REPO)?;
+    let base = fetch(repo)?;
     let file = receipt(root, work, &base);
     if file.try_exists()? {
         return Ok(());
     }
-    share::ensure_commit(repo, &work.commit)?;
-    let integration = serial::integrate(repo, &base, &work.commit)?;
+    ensure_commit(repo, &work.commit)?;
+    let integration = integrate(repo, &base, &work.commit)?;
     drop(lock);
     let mut row = if let Some((head, tree)) = integration {
         let mut row = review(root, repo, author, request, &base, &head)?;
@@ -203,7 +207,7 @@ fn prepare(root: &Path, repo: &Path, work: &Work, author: &str, request: &Value)
     };
     if row["verdict"] == "block" {
         let _lock = checkout_lock(root)?;
-        if serial::fetch(repo)? != base {
+        if fetch(repo)? != base {
             return Ok(());
         }
     }

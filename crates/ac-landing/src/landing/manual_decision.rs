@@ -27,17 +27,6 @@ fn install_option(q: &Value) -> Result<Option<&str>> {
     }))
 }
 
-pub(in crate::landing) fn decision_for(
-    view: &Value,
-    task: &str,
-    report: &Value,
-    screens: &Value,
-    requested: bool,
-    head: &str,
-) -> Result<bool> {
-    Ok(installation(view, task, report, screens, requested, head)?.clear)
-}
-
 pub(in crate::landing) struct Installation {
     pub clear: bool,
     pub approved: bool,

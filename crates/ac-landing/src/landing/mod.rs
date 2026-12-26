@@ -2,6 +2,7 @@ mod absence;
 mod arrival;
 mod block;
 pub mod board;
+pub mod checkout;
 pub mod checks;
 mod evidence;
 pub mod external;
@@ -12,12 +13,12 @@ pub mod handoff;
 pub mod installer;
 pub mod manual;
 pub mod notice;
+pub mod queue;
 pub mod repair;
 mod rerun;
 pub mod retire;
 pub mod screens;
 pub mod serial;
-pub mod share;
 mod stale;
 pub mod step;
 pub mod supervisor;
@@ -40,10 +41,6 @@ pub struct Work {
     pub task: String,
     pub report: String,
     pub commit: String,
-}
-
-fn queue_blocked(check: &Value) -> bool {
-    block::parked(check)
 }
 
 #[derive(Clone, Copy)]

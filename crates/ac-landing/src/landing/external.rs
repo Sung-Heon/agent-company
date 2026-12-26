@@ -37,6 +37,24 @@ fn verdict_line(body: &str) -> Option<&str> {
     (v.next().is_none() && matches!(value, "merge" | "changes")).then_some(value)
 }
 
+pub(super) fn quiet(gh: &GitHub, number: u64) -> Result<bool> {
+    for channel in ["reviews", "comments"] {
+        let endpoint = format!(
+            "repos/{}/pulls/{number}/{channel}?per_page=1",
+            gh.repository
+        );
+        let rows = gh.projected(&endpoint, "map({id})", super::runner::OUTPUT_LIMIT)?;
+        if !rows
+            .as_array()
+            .ok_or("Incomplete pull discussion")?
+            .is_empty()
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn snapshot(
     repo: &str,
     number: u64,
@@ -90,17 +108,8 @@ pub(super) fn snapshot(
         .flatten()
         .map(|v| format!(", Verdict: {v}"));
     if let (Some(_), Some(gh)) = (&tail, gate) {
-        for channel in ["reviews", "comments"] {
-            let endpoint = format!(
-                "repos/{}/pulls/{number}/{channel}?per_page=1",
-                gh.repository
-            );
-            let rows = gh.projected(&endpoint, "map({id})", super::runner::OUTPUT_LIMIT)?;
-            let rows = rows.as_array().ok_or("Incomplete pull discussion")?;
-            if !rows.is_empty() {
-                tail = None;
-                break;
-            }
+        if !quiet(gh, number)? {
+            tail = None;
         }
     }
     let tail = tail.unwrap_or_default();
@@ -163,7 +172,7 @@ fn facts(view: &Value, task: &str, report: &str) -> (bool, bool) {
         .as_array()
         .and_then(|ts| ts.iter().find(|t| t["id"] == task))
         .and_then(|t| t["reports"].as_array()?.iter().find(|r| r["id"] == report))
-        .is_some_and(|r| super::serial::mode(r).as_deref() == Some("routine"));
+        .is_some_and(|r| super::queue::mode_of(r).as_deref() == Some("routine"));
     (routine, main_decided(view, task, report))
 }
 
@@ -179,7 +188,7 @@ impl Receipt {
 
     pub(super) fn names_external(&self, head: &str, base: &str) -> bool {
         let reference = self.evidence["reference"].as_str().unwrap_or_default();
-        let prefix = format!("https://github.com/{}/pull/", super::manual::REPO);
+        let prefix = format!("https://github.com/{}/pull/", super::github_publish::REPO);
         let reference_ok = reference
             .strip_prefix(&prefix)
             .and_then(|s| s.split_once("#issuecomment-"))
@@ -199,6 +208,31 @@ impl Receipt {
                 .and_then(|s| s.split(", Verdict: ").next())
                 .and_then(|s| s.split_once(", discussion SHA256 "))
                 .is_some_and(|(review, discussion)| digest(review) && digest(discussion))
+    }
+
+    // A supplementary receipt still needs a fresh main decision on both live reads.
+    pub(super) fn renewed(&self, row: &Value, head: &str, base: &str) -> bool {
+        let Some(rest) = row["observation"]
+            .as_str()
+            .and_then(|s| s.strip_prefix(&format!("Reviewed head: {head}, Base: ")))
+        else {
+            return false;
+        };
+        let sha256 = |s: &str| {
+            s.split(',')
+                .next()
+                .is_some_and(|s| s.len() == 64 && super::oid(s))
+        };
+        self.evidence["reference"] == row["reference"]
+            && rest
+                .split_once(", review SHA256 ")
+                .is_some_and(|(old, hashes)| {
+                    super::oid(old)
+                        && old != base
+                        && hashes
+                            .split_once(", discussion SHA256 ")
+                            .is_some_and(|(body, discussion)| sha256(body) && sha256(discussion))
+                })
     }
 
     pub(super) fn undecided(&self, view: &Value, task: &str, report: &str) -> bool {

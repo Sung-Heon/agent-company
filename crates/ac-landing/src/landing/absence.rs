@@ -56,21 +56,7 @@ pub(super) fn collect(
     if !items.is_empty() {
         return external::snapshot(gh.repository, number, head, base, &items, Some(gh));
     }
-    let mut empty = true;
-    for channel in ["reviews", "comments"] {
-        let endpoint = format!(
-            "repos/{}/pulls/{number}/{channel}?per_page=1",
-            gh.repository
-        );
-        let rows = gh.projected(&endpoint, "map({id})", super::runner::OUTPUT_LIMIT)?;
-        empty = rows
-            .as_array()
-            .ok_or("Incomplete pull discussion")?
-            .is_empty();
-        if !empty {
-            break;
-        }
-    }
+    let empty = external::quiet(gh, number)?;
     let boot = boot_id()?;
     if boot.trim().is_empty() {
         return Err("Missing controller boot identifier".into());

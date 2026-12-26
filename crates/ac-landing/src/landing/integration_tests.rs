@@ -1,4 +1,6 @@
 use super::*;
+use serde_json::{Value, json};
+use std::fs;
 
 #[test]
 fn an_advanced_main_rebuilds_the_report_while_a_conflict_or_a_replaced_main_holds_it() {

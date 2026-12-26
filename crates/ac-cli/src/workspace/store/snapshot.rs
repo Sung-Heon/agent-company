@@ -388,7 +388,7 @@ fn project(
         let cards = super::linked::cards(open.map(|t| &t.thread), &interpretations, &journal);
         board::preview::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
     }
-    let seat = worker::machines::seat(root, tx, &journal, &sessions, landing::serial::enabled())?;
+    let seat = worker::machines::seat(root, tx, &journal, &sessions, landing::queue::enabled())?;
     let links = match kind {
         SnapshotKind::Look | SnapshotKind::First => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),

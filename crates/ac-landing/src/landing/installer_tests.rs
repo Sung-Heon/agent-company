@@ -80,7 +80,7 @@ fn timed_out_unit_command_keeps_the_reservation_and_returns() {
             &"1".repeat(40),
             Path::new("/fake/ac"),
             &runner,
-            None
+            &serde_json::Value::Null
         )
         .is_err()
     );
@@ -113,8 +113,20 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
     let args = temp.path().join("args");
     fixture(&fake);
     let ac = Path::new("/fake/ac");
-    let launch = || launch_reviewed(temp.path(), "report", &repo, &rev, ac, &fake, None);
-    let unit = launch().unwrap();
+    let launch = || {
+        launch_reviewed(
+            temp.path(),
+            "report",
+            &repo,
+            &rev,
+            ac,
+            &fake,
+            &serde_json::json!("review"),
+        )
+    };
+    launch().unwrap();
+    let (record, unit, _) = reservation(temp.path()).unwrap();
+    assert_eq!(record["review"], "review");
     let recorded = fs::read_to_string(args).unwrap();
     assert!(
         recorded.contains(&format!("--unit={unit}")) && recorded.contains("landing-install-job")

@@ -28,9 +28,7 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
     }
     let reply = json!({"id":13,"user":{"login":"worker"},"body":"Evidence in the test."});
     store(dir, "comments", json!([review, reply]));
-    let evidence = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
-        .unwrap()
-        .evidence;
+    let evidence = external::collect(&gh, 7, HEAD, BASE).unwrap().evidence;
     view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([evidence]);
     let decision = |v: &str| {
         json!({"thread":"task","report":"report","landing_review":true,"main_at_write":true,
@@ -106,8 +104,6 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
 fn receipt_for_another_base_stops_before_reservation() {
     let (tmp, gh) = site();
     let (dir, gh) = (tmp.path(), github(&gh));
-    let mut previous = pull(&gh, 7, HEAD).unwrap();
-    previous["base"]["sha"] = json!(TRIAL);
     store(
         dir,
         "comments",
@@ -117,7 +113,7 @@ fn receipt_for_another_base_stops_before_reservation() {
     let mut view = workspace();
     approve(&mut view);
     view["journal"]["tasks"][0]["reports"][0]["evidence"] =
-        json!([receipt(&gh, 7, HEAD, &previous).unwrap().evidence]);
+        json!([external::collect(&gh, 7, HEAD, TRIAL).unwrap().evidence]);
     fake(dir);
     let hold = dir.join("hold");
     let err = attempt(&gh, &hold, "task", 7, true, || Ok(view.clone()))
@@ -126,9 +122,7 @@ fn receipt_for_another_base_stops_before_reservation() {
     assert!(err.contains("review evidence matches=false"), "{err}");
     assert!(!dir.join("sent").exists() && !hold.exists());
 
-    let fresh = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
-        .unwrap()
-        .evidence;
+    let fresh = external::collect(&gh, 7, HEAD, BASE).unwrap().evidence;
     let run = |v: &Value, id: &str, row: &Value| {
         submit(
             &gh,
@@ -225,9 +219,7 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
         json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("**Blocker** fix this")}]),
     );
     assert!(run(&view, &candidate).unwrap()["review_request"].is_string());
-    let review = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
-        .unwrap()
-        .evidence;
+    let review = external::collect(&gh, 7, HEAD, BASE).unwrap().evidence;
     view["comments"][1]["body"] = json!(json!({"verdict":"blocker","review":review}).to_string());
     assert!(run(&view, &candidate).unwrap_err().is::<Blocker>());
     approve(&mut view);

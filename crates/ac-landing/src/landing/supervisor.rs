@@ -1,60 +1,11 @@
 use super::step::step;
-use super::{Application, Result, Work, checks, repair, serial};
+use super::{Application, Result, Work, checkout, checks, queue, repair};
 use crate::{credentials, journal, lifecycle, repositories, storage};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    time::Duration,
-};
-
-/// Only progress for the current report counts. A repair retires that report too.
-pub(super) fn pending(status: Option<&str>) -> bool {
-    matches!(status, None | Some("active"))
-}
-
-pub struct Scope {
-    pub slug: String,
-    pub checkout: PathBuf,
-}
-
-pub(super) fn queue_scope(db: &Connection) -> Result<Scope> {
-    let slug = std::env::var("AC_LANDING_GITHUB_SLUG")
-        .map_err(|_| "Set AC_LANDING_GITHUB_SLUG to the registered repository")?;
-    let checkout = std::fs::canonicalize(
-        std::env::var_os("AC_LANDING_GITHUB_CHECKOUT").ok_or("Set AC_LANDING_GITHUB_CHECKOUT")?,
-    )?;
-    if repositories::checkout(&slug).as_deref() != Some(checkout.as_path()) {
-        return Err("GitHub checkout must match the configured repository mapping".into());
-    }
-    let record: Option<String> = db
-        .query_row(
-            "SELECT document FROM workspace_repositories WHERE slug=?1",
-            [&slug],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let record: Value =
-        serde_json::from_str(&record.ok_or("GitHub repository slug is not registered")?)?;
-    if let Some(remote) = record["remote"].as_str() {
-        let repo = std::env::var("AC_LANDING_GITHUB_REPO")?;
-        if !super::github_publish::remote_matches(remote, &repo) {
-            return Err("Registered repository remote does not match GitHub provider".into());
-        }
-    }
-    Ok(Scope { slug, checkout })
-}
+use std::{fs, path::Path, time::Duration};
 
 fn failed_gate(db: &Connection, report: &str) -> Result<Option<String>> {
-    let has_table = db
-        .prepare(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='workspace_report_gates'",
-        )?
-        .exists([])?;
-    if !has_table {
-        return Ok(None);
-    }
     Ok(db
         .query_row(
             "SELECT observation FROM workspace_report_gates WHERE report=?1 AND status='fail'",
@@ -77,7 +28,7 @@ pub(super) fn request_gate_retry(
     let Some(observed) = failed_gate(db, report)? else {
         return Ok(false);
     };
-    if serial::mode(item).is_none() {
+    if queue::mode_of(item).is_none() {
         return Ok(false);
     }
     let work = Work {
@@ -104,14 +55,10 @@ fn arrival_block_reason(main: &Result<String>, block: &Value) -> Option<String> 
 }
 
 fn arrival_authority(db: &Connection, actor: &str, work: &Work) -> Result<()> {
-    crate::authority::find(
-        db,
-        actor,
-        Some(&format!("task:{}", work.task)),
-        crate::generated::Capability::Manage,
-    )?
-    .ok_or("Arrival requires task management authority")?;
-    Ok(())
+    if queue::manages(db, actor, &work.task)? {
+        return Ok(());
+    }
+    Err("Arrival requires task management authority".into())
 }
 
 struct ArrivalCheck<'a> {
@@ -163,7 +110,7 @@ fn tick(
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
-    let scope = queue_scope(&tx)?;
+    let scope = queue::scope(&tx)?;
     let mains = crate::lifecycle::Mains::read(&tx)?;
     let mut candidates = Vec::new();
     // A notice that cannot be written never stops the queue; it is reported like a hold.
@@ -211,7 +158,7 @@ fn tick(
             if status.as_deref() == Some("retry") {
                 continue;
             }
-            if !serial::eligible(&tx, item)? {
+            if !queue::eligible(&tx, item)? {
                 if request_gate_retry(&tx, app, &actor, id, report, commit, item)? {
                     untold.push(format!(
                         "Report {report} gate failed; automatic verification retry requested for commit {commit}"
@@ -219,7 +166,7 @@ fn tick(
                 }
                 continue;
             }
-            if !pending(status.as_deref()) {
+            if !queue::pending(status.as_deref()) {
                 if status.as_deref() == Some("done")
                     && let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
                 {
@@ -275,12 +222,12 @@ fn tick(
     pass.reasons.extend(untold);
     pass.reasons.extend(handoff);
     checks::prepare(&tx)?;
-    let checkout = serial::checkout()?;
+    let checkout = checkout::primary()?;
     if checked.is_some_and(|check| check.checkout != checkout) {
         return Err("Arrival checkout changed during main check".into());
     }
-    let held = checkout.join(super::manual::PENDING).try_exists()?;
-    let installing = root.join("landing-install.json").try_exists()?;
+    let held = checkout.join(checkout::PENDING).try_exists()?;
+    let installing = super::installer::reserved(root).try_exists()?;
     checks::recover(&tx, &candidates, held, installing)?;
     // An unreadable saved check is held by selection; for the bound it counts as awaiting.
     pass.survey(
@@ -410,7 +357,7 @@ pub fn configured(app: Application, last_hold: &mut Option<String>) -> Result<Op
     if std::env::var_os("AC_LANDING_PROVIDER").is_none() {
         return Ok(Some(Duration::MAX));
     }
-    if !serial::enabled() {
+    if !queue::enabled() {
         return Err("Landing serves only the ac queue: set AC_LANDING_PROVIDER, AC_LANDING_GITHUB_REPO, AC_LANDING_GITHUB_SLUG and AC_LANDING_MANAGED_INSTALL as Provider.md lists them".into());
     }
     let Some((_, key)) = crate::credentials::main_key(root)? else {

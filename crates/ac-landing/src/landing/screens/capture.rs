@@ -174,7 +174,7 @@ pub(in crate::landing) fn prepare(
     stage: Stage,
 ) -> Result<()> {
     let repo = git.parent().ok_or("Missing primary checkout")?;
-    super::super::serial::fetch_ref(repo, &format!("refs/pull/{number}/merge"))?;
+    crate::landing::checkout::fetch_ref(repo, &format!("refs/pull/{number}/merge"))?;
     let ids = bounded_line(repo, &["show", "-s", "--format=%H %P %T", "FETCH_HEAD"])?;
     if ids != [pair.merge, pair.base, pair.head, pair.tree].join(" ") {
         return Err("Fetched merge, parents or tree differ from Verify".into());

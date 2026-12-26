@@ -1,5 +1,9 @@
 use super::*;
-use crate::landing::{github::GitHub, github_publish, rerun, stale};
+use crate::landing::{
+    github::GitHub,
+    github_publish::{self, REPO, ours},
+    rerun, stale,
+};
 
 pub(in crate::landing) fn single_lane() -> Result<bool> {
     match std::env::var("AC_LANDING_LANES").as_deref() {
@@ -44,15 +48,15 @@ fn withdraw(
 ) -> Result<()> {
     let revision = |key: &str| binding[key].as_str().ok_or("Missing publication binding");
     let (base, head) = (revision("base")?, revision("head")?);
-    let identity = crate::storage::digest(format!("{}:{base}", work.report).as_bytes());
-    let repo = serial::checkout()?;
-    let found = github_publish::lookup(manual::REPO, &identity, head, &repo, gh.executable);
+    let identity = github_publish::identity(&work.report, base);
+    let repo = super::super::checkout::primary()?;
+    let found = github_publish::lookup(REPO, &identity, head, &repo, gh.executable);
     let runless = match found {
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => true,
         found => match found? {
             Some(pr) => {
                 confirm(db, work, base, head)?;
-                github_publish::confirm_observed(store, manual::REPO, &identity, head, &pr)?;
+                github_publish::confirm_observed(store, REPO, &identity, head, &pr)?;
                 let age: Option<i64> = db.query_row(
                     "SELECT unixepoch('now')-unixepoch(?1)",
                     [pr["created_at"].as_str()],
@@ -89,10 +93,7 @@ pub(in crate::landing) fn stop_withdrawn(
     withdrawn: Vec<(Work, Value)>,
     pass: &mut Pass,
 ) -> Result<()> {
-    let gh = GitHub {
-        repository: manual::REPO,
-        executable: Path::new("gh"),
-    };
+    let gh = ours();
     for (work, binding) in withdrawn {
         if let Err(error) = withdraw(db, store, &gh, &work, &binding) {
             pass.reasons

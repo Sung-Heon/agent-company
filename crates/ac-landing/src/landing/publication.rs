@@ -1,5 +1,5 @@
 use super::*;
-use crate::{authority, credentials, lifecycle};
+use crate::{credentials, landing::queue, lifecycle};
 
 pub(in crate::landing) fn authorized(
     db: &Connection,
@@ -14,13 +14,7 @@ pub(in crate::landing) fn authorized(
     Ok(current
         && lifecycle::main_session(db)?.as_deref() == Some(actor)
         && credentials::authenticate(root, token)?.as_deref() == Some(actor)
-        && authority::find(
-            db,
-            actor,
-            Some(&format!("task:{}", work.task)),
-            crate::generated::Capability::Manage,
-        )?
-        .is_some())
+        && queue::manages(db, actor, &work.task)?)
 }
 
 pub(in crate::landing) fn unresolved(check: &Value) -> bool {
