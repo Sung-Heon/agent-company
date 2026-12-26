@@ -27,7 +27,7 @@ pub(super) async fn table(
 ) -> ApiResult {
     blocking(move || {
         let q = question(&app.root, &id)?;
-        let (_, whole) = super::rule_decision::split_rule_changes(&q.rule_changes);
+        let (_, whole) = super::conversation::split_rule_changes(&q.rule_changes);
         let html = super::wiki::markdown_grounds(whole.ok_or("No whole table")?);
         Ok(json!({"evidence_html": html}))
     })

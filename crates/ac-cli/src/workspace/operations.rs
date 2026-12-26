@@ -1,11 +1,14 @@
 mod notice;
-pub(crate) mod support;
 mod take;
-pub(crate) use super::authority::decision_authority;
 use super::{
-    Result, authority, conversation,
+    Result,
+    authority::{self, decision_authority},
+    conversation,
     generated::{self, Facts},
-    store, threads,
+    messages::{
+        self, append_comment, append_with_images, authority_text, nonblank, validate_consumer,
+    },
+    session_list, threads,
     types::*,
     wiki,
 };
@@ -14,10 +17,6 @@ pub(super) use notice::insert as insert_report_or_wait_notice;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
-pub(super) use support::{
-    Anchor, append_anchored, append_comment, append_notice, append_with_images, authority_text,
-    event, nonblank, validate_consumer,
-};
 
 pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
     if request.key.len() > 96 {
@@ -29,7 +28,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 .into(),
         );
     }
-    let target = support::target_key(db, request)?;
+    let target = messages::target_key(db, request)?;
     let registered = |name: &str| authority::registered(db, name);
     let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";
@@ -48,9 +47,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
         Ok((commander || session) && found.is_some())
     };
-    let main_pickup = support::company_main_pickup(db, request, assigned.as_deref())?;
+    let main_pickup = take::company_main_pickup(db, request, assigned.as_deref())?;
     let resume_pickup = take::resume_pickup(db, request, assigned.as_deref())?;
-    let route_return = support::company_route_return(db, request, assigned.as_deref())?;
+    let route_return = take::company_route_return(db, request, assigned.as_deref())?;
     let mut facts = Facts {
         authenticated: administrator || session,
         commander,
@@ -90,11 +89,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
             super::lifecycle::execute(db, root, request, at)
         }
-        Command::Question { .. } => {
-            let asked = conversation::execute(db, root, request, at)?;
-            super::tailscale::record_plan(db, &request.key, &asked, at)?;
-            Ok(asked)
-        }
+        Command::Question { .. } => super::tailscale::ask(db, request, at),
         Command::Answer { question, .. } | Command::RecognizeAnswer { question, .. } => {
             let answered = conversation::execute(db, root, request, at)?;
             super::tailscale::record_choice(db, question)?;
@@ -117,9 +112,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             }
             conversation::execute(db, root, request, at)
         }
+        Command::Interpret { mission, .. } => {
+            if mission.is_none() {
+                super::wip::require_room(db)?;
+            }
+            conversation::execute(db, root, request, at)
+        }
         Command::Frame { .. }
         | Command::WithdrawQuestion { .. }
-        | Command::Interpret { .. }
         | Command::Reconcile { .. }
         | Command::ConcludeGoal { .. } => conversation::execute(db, root, request, at),
         Command::Revoke {
@@ -154,7 +154,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         } => {
             super::wip::require_room(db)?;
             if let Some(session) = session {
-                store::load_session(db, session)?;
+                session_list::load_session(db, session)?;
             }
             super::repositories::require(db, repository)?;
             validate_consumer(db, consumer)?;

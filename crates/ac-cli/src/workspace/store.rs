@@ -1,4 +1,12 @@
-use super::{Result, operations, types::*, wiki};
+use super::{
+    Result, authority, operations,
+    retro::Retro,
+    session_list::{load_session, schema, sessions},
+    types::*,
+    uncertain::ReceiptUncertain,
+    wiki,
+    wip::Wip,
+};
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -17,18 +25,15 @@ mod scope;
 mod screen;
 mod seat_view;
 mod selection_view;
-mod session_list;
 mod snapshot;
 mod standing;
 #[path = "store_task.rs"]
 mod task_view;
-mod uncertain;
 mod wake_view;
 mod workers_view;
 pub(super) use comments::{comments_for, read_comments, said_about_wait};
 pub(super) use find::{Links, find};
 pub(super) use history::journal as read_journal;
-pub(super) use history::terminal;
 pub use recent::Recent;
 use replay::replay;
 pub(super) use scope::scope_value;
@@ -36,20 +41,13 @@ pub use screen::ScreenProgress;
 pub(super) use screen::{amendment_cursors, comment_cursors};
 pub(super) use seat_view::seat_view;
 pub(super) use selection_view::selection_view;
-pub use session_list::load_session;
-pub(super) use session_list::schema;
-pub(super) use session_list::sessions;
 #[cfg(test)]
 pub(super) use snapshot::WHOLE;
 pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
-pub(super) fn copied_from_terminal(thread: &str, comment: &str) -> bool {
-    terminal::copied(thread, comment)
-}
 
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;
-pub use uncertain::ReceiptUncertain;
 pub(super) use wake_view::WakeReads;
 pub(super) use workers_view::{WorkerRows, worker_rows, workers_view};
 
@@ -342,7 +340,7 @@ pub(super) fn apply_from(
     }
     let request = if left_out.is_empty() { request } else { &noted };
     super::drafts::leave(&tx, request)?;
-    let authority = operations::decision_authority(&tx, request)?;
+    let authority = authority::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
     let mut result = operations::execute(&tx, root, request, &at)?;
     super::report_handoff::attach(&tx, &request.command, &mut result)?;

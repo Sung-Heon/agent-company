@@ -6,7 +6,7 @@ use crate::workspace::reply_config;
 use crate::{
     journal::store::validate_key,
     storage,
-    workspace::{Result, client, credentials, store},
+    workspace::{Result, client, credentials, session_list},
 };
 use ac_agents::{Agent, Hook, Moment};
 use ac_sessions::fault::{Faults, Limit, folder, remember, reply_file, with_notice};
@@ -60,7 +60,7 @@ pub(in crate::workspace) fn mark(
     }
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
     for (id, needs_hook) in &mut waiting {
-        let session = store::load_session(db, id)?;
+        let session = session_list::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
         *needs_hook = generated::hooked(*needs_hook, limited);
@@ -74,7 +74,7 @@ pub(in crate::workspace) fn mark(
     }
     let main = crate::workspace::lifecycle::main_session(db)?;
     if let Some(main) = &main {
-        let session = store::load_session(db, main)?;
+        let session = session_list::load_session(db, main)?;
         validate_key(&session.provider_session)?;
         let credential = credentials::file(root, &session.id)?;
         wanted.insert(
@@ -103,7 +103,7 @@ pub(in crate::workspace) fn mark(
 
 pub fn hand(root: &Path, actor: &str, provider: &str, checks: Checks) -> Result<Value> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
-    let adapter = ac_agents::agent(&store::load_session(&db, actor)?.engine);
+    let adapter = ac_agents::agent(&session_list::load_session(&db, actor)?.engine);
     let limit = adapter.and_then(|agent| agent.limit());
     let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
     let known = generated::Receiver::Ready;
@@ -122,7 +122,7 @@ pub fn hand(root: &Path, actor: &str, provider: &str, checks: Checks) -> Result<
 pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> Result<Value> {
     let conn = storage::read_database(&root.join("journal.sqlite3"))?;
     let db = conn.unchecked_transaction()?;
-    let session = store::load_session(&db, actor)?;
+    let session = session_list::load_session(&db, actor)?;
     if session.provider_session != provider {
         return Err("The hook session does not match this credential".into());
     }

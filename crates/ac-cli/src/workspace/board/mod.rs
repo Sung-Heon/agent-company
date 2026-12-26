@@ -9,6 +9,7 @@ mod fold;
 mod home;
 pub use home::*;
 mod mark;
+pub(in crate::workspace) mod preview;
 mod resumer;
 pub use mark::mark;
 pub(in crate::workspace) mod row;
@@ -19,7 +20,7 @@ pub use view::*;
 use super::repositories::{Shown, generated as repository, placement};
 use super::{Result, delivery, types::*, wiki::Wiki};
 use crate::journal::{Journal, outcomes};
-use generated::Asking;
+use crate::workspace::generated::Asking;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -366,7 +367,8 @@ fn deciding<'a>(
             Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
             _ => None,
         };
-        generated::decides(q.state, work.map(|t| t.state.phase)).then_some((q, thread))
+        crate::workspace::generated::decides(q.state, work.map(|t| t.state.phase))
+            .then_some((q, thread))
     })
 }
 
@@ -394,7 +396,8 @@ pub fn decisions(
                 Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
                 _ => None,
             };
-            generated::decides(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
+            crate::workspace::generated::decides(q.state, work.map(|t| t.state.phase))
+                .then_some((q, thread, work))
         })
         .map(|(asked, thread, work)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);

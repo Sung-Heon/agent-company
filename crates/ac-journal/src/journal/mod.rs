@@ -6,7 +6,7 @@ pub mod prerequisites;
 pub mod store;
 pub mod types;
 
-pub use operations::{evidence, numbered_condition};
+pub use operations::{evidence, numbered_condition, oid};
 use std::{fs, io::Write, path::Path};
 pub use store::{apply, show};
 pub use types::{

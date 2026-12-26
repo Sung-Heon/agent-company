@@ -29,7 +29,7 @@ pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
 }
 
 pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> Result<()> {
-    if !super::landing::oid(commit) {
+    if !crate::journal::oid(commit) {
         return Err(
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
         );

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import claude from './recordings/claude.txt?raw';
   import codex from './recordings/codex.txt?raw';
-  import { createView, type SnapshotView } from './terminal';
+  import { terminalReady, type SnapshotView } from './terminal';
 
   let claudeBox: HTMLDivElement;
   let claudeRoot: HTMLDivElement;
@@ -13,15 +13,19 @@
 
   onMount(() => {
     const views: SnapshotView[] = [];
-    for (const [text, box, root, canvas] of [
-      [claude, claudeBox, claudeRoot, claudeCanvas],
-      [codex, codexBox, codexRoot, codexCanvas],
-    ] as const) {
-      const view = createView(box, root, canvas);
-      views.push(view);
-      view.render({ pane: 'atlas', text, width: 100, height: text.split('\n').length, mouse: false, mode: '' }, false);
-    }
-    return () => views.forEach((view) => view.dispose());
+    let mounted = true;
+    void terminalReady.then((createView) => {
+      if (!mounted) return;
+      for (const [text, box, root, canvas] of [
+        [claude, claudeBox, claudeRoot, claudeCanvas],
+        [codex, codexBox, codexRoot, codexCanvas],
+      ] as const) {
+        const view = createView(box, root, canvas);
+        views.push(view);
+        view.render({ pane: 'atlas', text, width: 100, height: text.split('\n').length, mouse: false, mode: '' }, false);
+      }
+    });
+    return () => { mounted = false; views.forEach((view) => view.dispose()); };
   });
 </script>
 

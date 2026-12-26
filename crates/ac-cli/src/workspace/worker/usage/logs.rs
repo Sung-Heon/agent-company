@@ -16,7 +16,7 @@ fn millis(text: &str) -> Option<u64> {
 /// timed by its own receipt or record. Enrollment and manage grants hold no role.
 fn registered(root: &Path) -> Result<Sessions> {
     let journal = storage::read_database(&root.join("journal.sqlite3"))?;
-    crate::workspace::delivery::main_history::ensure(&journal)?;
+    crate::workspace::main_history::ensure(&journal)?;
     let mut stmt = journal.prepare("WITH spans AS (
       SELECT b.session, 1 AS main, s.receipt->>'recorded_at' AS start, e.receipt->>'recorded_at' AS finish
       FROM main_binds b JOIN workspace_requests s ON s.sequence=b.sequence

@@ -18,7 +18,7 @@
   import FileDrawer from './FileDrawer.svelte';
   import type { EditorHandle } from './cm-editor';
   import type { DrawerRoute, FileRoute } from './route';
-  import type { SnapshotView } from './terminal';
+  import type { CreateView, SnapshotView } from './terminal';
   import { buildPaintFrame, computeLinkMenuPosition, detailNotice, fetchFileText, findGitDiffPath, holdTouchSelection, httpFileError, isViewportSettled, postFileSave, samePaintFrame, shouldWaitForResize, type PaintFrame } from './detail-logic';
   import { attachRightSplitHandle, DEFAULT_RIGHT_PCT, loadRightPct, saveRightPct } from './split-pane';
   import { hasOpenModal, isCoarsePointer, prefersReducedMotion } from './dom-guards';
@@ -83,7 +83,7 @@
   let box = $state<HTMLDivElement>(), root = $state<HTMLDivElement>(), canvas = $state<HTMLCanvasElement>(), textarea = $state<HTMLTextAreaElement>();
   let watcher: ScreenWatch | null = null, controller: ReturnType<typeof gestures> | null = null;
   // The canvas renderer keeps the device pixel ratio it was created with.
-  let terminal: typeof import('./terminal') | null = null, viewRatio = 0;
+  let createView: CreateView | null = null, viewRatio = 0;
   let generation = 0, lastPaint: PaintFrame | null = null, mounted = false, sizeTimer: ReturnType<typeof setTimeout> | undefined;
   let needsLayout = false, flushLayout: (() => void) | null = null;
   const present = $derived(session !== null), enabled = $derived(online && present);
@@ -110,19 +110,19 @@
       // A new stream gets a new viewer token; try the phone size again.
       onViewer() { if (active() && fitToPane && !preview) { if (!resize) setMessage(''); resize = true; } },
     });
-    void import('./terminal').then((module) => {
+    void import('./terminal').then((module) => module.terminalReady).then((create) => {
       if (!active() || !box || !root || !canvas) return;
-      terminal = module;
-      if (!view) { view = module.createView(box, root, canvas); viewRatio = devicePixelRatio; }
+      createView = create;
+      if (!view) { view = create(box, root, canvas); viewRatio = devicePixelRatio; }
       lastPaint = null; paint(); applyViewport();
     }).catch((e: unknown) => { if (active()) { plain = true; setMessage(`Ghostty: ${errorMessage(e)}`); } });
   }
   function ensureViewRatio(): void {
     // Another display or a browser zoom changed the pixel ratio: a renderer built
     // for the old one would stay blurry (or keep reallocating) until reopened.
-    if (!terminal || !root || !canvas || !box || !view || viewRatio === devicePixelRatio) return;
+    if (!createView || !root || !canvas || !box || !view || viewRatio === devicePixelRatio) return;
     view.dispose();
-    view = terminal.createView(box, root, canvas);
+    view = createView(box, root, canvas);
     viewRatio = devicePixelRatio;
     lastPaint = null;
   }

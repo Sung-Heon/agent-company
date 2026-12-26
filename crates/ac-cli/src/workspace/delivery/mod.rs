@@ -18,7 +18,7 @@ pub(super) enum Mark {
 pub use hook::{ask, hand, replies};
 pub use overlord::host;
 pub(super) use panes::facts;
-pub(super) use store::{Backlog, check_report, hosts::reach::reach, main_history};
+pub(super) use store::{Backlog, check_report, hosts::reach::reach};
 pub use store::{Only, held, of_session, project, started, stopped_refreshed, tick};
 pub(super) use store::{Within, pending_for};
 pub(super) use types::Pending;

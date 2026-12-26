@@ -2,7 +2,7 @@ use super::{Bridge, Phase, VERSION, error};
 use super::{client, valid_status};
 use crate::{
     storage,
-    workspace::{Result, credentials},
+    workspace::{Result, credentials, relay, server::headers::bearer},
 };
 use axum::{
     Json, Router,
@@ -77,7 +77,7 @@ impl Entry {
         }
     }
     fn admits(&self, headers: &HeaderMap) -> bool {
-        credentials::bearer(headers)
+        bearer(headers)
             .zip(token(&self.token))
             .is_some_and(|(given, token)| {
                 storage::digest(given.as_bytes()) == storage::digest(token.as_bytes())
@@ -265,7 +265,7 @@ impl Bridge<'_> {
             let own = latest["body"]
                 .as_str()
                 .filter(|_| latest["actor"].is_string() && latest["actor"] == status["viewer"])
-                .and_then(|body| super::metadata(body.split_once("\n\n")?.0))
+                .and_then(|body| relay::metadata(body.split_once("\n\n")?.0))
                 .is_some_and(|sent| sent["conversation"] == id);
             if let Some(officer) = status.get_mut("officer") {
                 if !own {

@@ -3,8 +3,7 @@ use super::{
     tick::{Action, Candidate, key},
 };
 use crate::workspace::{
-    conversation,
-    operations::append_comment,
+    messages::append_comment,
     threads,
     types::{Command, Request},
 };
@@ -114,8 +113,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 command,
             };
             let before = super::super::push::outbox::start(&tx, root, &request.command);
-            let asked = conversation::execute(&tx, root, &request, &at)?;
-            super::record_plan(&tx, &request.key, &asked, &at)?;
+            super::ask(&tx, &request, &at)?;
             super::super::push::outbox::finish(&tx, root, before, &at);
         }
     }

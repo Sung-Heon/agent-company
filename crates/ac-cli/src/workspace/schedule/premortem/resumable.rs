@@ -79,7 +79,9 @@ pub(super) fn refresh<C>(
     let asked = questions.as_deref().unwrap_or_default();
     let undecided = board::row::asks(threads, asked)
         .iter()
-        .any(|(target, affects, state)| board::generated::undecided(task, target, affects, *state));
+        .any(|(target, affects, state)| {
+            crate::workspace::generated::undecided(task, target, affects, *state)
+        });
     if !undecided && super::pause(db, threads, asked, task, "", true)?.is_none() {
         db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
     }

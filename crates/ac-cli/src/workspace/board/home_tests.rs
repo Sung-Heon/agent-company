@@ -1,5 +1,5 @@
 use super::*;
-use crate::workspace::{brief::Brief, types::Wip};
+use crate::workspace::{brief::Brief, wip::Wip};
 
 fn goal(mission: &str, closed: bool, work: Vec<super::super::GoalWork>) -> Goal {
     Goal {

@@ -77,14 +77,6 @@ def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Boo
   | some choice => some choice
   | none => if vetoed then none else main
 
-/-- Only a question for the commander may replace one asked of the commander, open or answered,
-so another actor cannot clear a pending or held decision by asking again. -/
-def displacesCommander (replaces lastCommander nextCommander : Bool) : Bool :=
-  replaces && lastCommander && !nextCommander
-
-theorem only_a_commander_question_replaces_a_commander_question (replaces next : Bool)
-    (h : displacesCommander replaces true next = false) : replaces = false ∨ next = true := by grind [AcLanding.displacesCommander]
-
 /-- The whole installation decision as land and the queue evaluate it. A commander hold, an
 unsettled commander question or any recorded choice asks for a decision just as changed pixels and
 a decision report do, and only the resulting choice can approve. -/
@@ -275,7 +267,6 @@ rust_module rules where
   emit_type Retirement
   emit_fn retirement
   emit_fn retirementDue
-  emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay
   emit_fn serialEntry

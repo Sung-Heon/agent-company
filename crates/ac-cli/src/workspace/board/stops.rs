@@ -20,7 +20,7 @@ pub fn stops<'a, C>(
     for work in works {
         if work.undecided {
             match super::resumer::deciding(&work.task, asked, threads) {
-                Some(q) if q.state == super::generated::Asking::Stale => {
+                Some(q) if q.state == crate::workspace::generated::Asking::Stale => {
                     work.why = Some("The question no longer fits and must be asked again".into());
                 }
                 Some(q) => work.asked = Some(super::PendingAnswer::of(&q.question)),
@@ -154,7 +154,7 @@ pub fn requests(
     questions: &[super::QuestionView],
 ) -> super::Result<Vec<String>> {
     use rusqlite::OptionalExtension;
-    crate::workspace::delivery::main_history::ensure_binds(db)?;
+    crate::workspace::main_history::ensure_binds(db)?;
     let mut said = db.prepare(
         "WITH said AS (SELECT c.id,max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
              FROM workspace_amendments a WHERE a.comment=c.id),'')) AS at

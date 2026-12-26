@@ -13,3 +13,25 @@ fn the_reader_limit_and_a_vanished_store_hold_without_a_workspace() {
     let gone = terminal_after(&dir.path().join("absent.sqlite3"), "prov-1", 20, 0);
     assert_eq!(gone["state"], "unknown");
 }
+
+#[test]
+fn task_unix_prefers_work_then_journal() {
+    let v = json!({
+        "threads": [{"id": "t1", "session": "main", "target": {"kind": "task", "id": "task-1"}}],
+        "sessions": [{"id": "main", "provider_session": "prov-1"}],
+        "work_sources": [],
+        "interpretations": [{"kind": "work", "object": "task-1", "thread": "t9", "actor": "main", "recorded_at": "2026-12-11T00:22:39.783Z"}],
+        "journal": {"tasks": [{"id": "task-1", "revisions": [{"recorded_at": "2026-12-10T21:11:06.774Z"}]}]},
+        "comments": [],
+    });
+    assert_eq!(task_unix(&v, "task-1"), Some(1796948559));
+    let open = json!({
+        "threads": [{"id": "t1", "session": "main", "target": {"kind": "task", "id": "task-1"}}],
+        "sessions": [{"id": "main", "provider_session": "prov-1"}],
+        "work_sources": [],
+        "interpretations": [],
+        "journal": {"tasks": [{"id": "task-1", "revisions": [{"recorded_at": "2026-12-10T21:11:06.774Z"}]}]},
+        "comments": [],
+    });
+    assert_eq!(task_unix(&open, "task-1"), Some(1796937066));
+}

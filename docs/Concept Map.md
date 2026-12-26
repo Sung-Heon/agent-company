@@ -141,8 +141,8 @@ Rules open from many phases are not drawn:
 | goal-placement | mission.group | area.lookup | A task inherits its goal’s recorded area. Missing placement stays visible. | Lean `AcBoard.areaOf` | Lean name resolves |
 | lasting-area | mission.check | area.place | Closing a mission leaves its area available for future goals. | Design [docs/design/Areas.md](<../docs/design/Areas.md>) | cited, unchecked |
 | binding-fences | relief.bind | session.act | Only a current binding can exercise the commission within its delegated scope. | Lean `AcWorkspace.commissioned` | Lean name resolves |
-| main-route-follows | relief.bind | conversation.assign | Binding reroutes every conversation that follows main to the new holder and advances its route generation. Existing sorties keep their owners. | Code [crates/ac-cli/src/workspace/lifecycle.rs](<../crates/ac-cli/src/workspace/lifecycle.rs>) | cited, unchecked |
-| reply-survives | conversation.comment | relief.inherit | On a main route a valid reply still counts after relief because the author held main when writing it. | Lean `AcDelivery.responder_exactly` | Lean name resolves |
+| main-route-follows | relief.bind | conversation.assign | Binding reroutes every conversation that follows main to the new holder and advances its route generation. Existing sorties keep their owners. | Code [crates/ac-threads/src/threads/lifecycle.rs](<../crates/ac-threads/src/threads/lifecycle.rs>) | cited, unchecked |
+| reply-survives | conversation.comment | relief.inherit | On a main route a valid reply still counts after relief because the author held main when writing it. | Lean `AcWorkspace.responder_exactly` | Lean name resolves |
 | receipts-survive | conversation.acknowledge | relief.inherit | On main duty an exact receipt keeps that version in history without presenting it again as incoming. | Lean `AcDelivery.incoming_exactly` | Lean name resolves |
 | report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` | Lean name resolves |
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
@@ -154,7 +154,7 @@ Rules open from many phases are not drawn:
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | wake-returns-route | wake.release | conversation.return | Before choosing work and after a turn, the wake tries to return each task conversation the session still holds whose task is ready, reported, accepted, cancelled. | Lean `AcWorker.cronReturn` | Lean name resolves |
 | message-wakes | conversation.comment | wake.select | An unread message from anyone but the session, written or amended after the take, lets the wake continue the session’s own task in these phases: running, waiting. A message offered in three resumed turns wakes a waiting task no more. Open prerequisites that a wait names still hold it. Without such a message the phases are: running. | Lean `AcWorker.cronResume` | Lean name resolves |
-| relay-enters-thread | memory.relay | conversation.comment | A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations. | Code [crates/ac-cli/src/workspace/owed_messages.rs](<../crates/ac-cli/src/workspace/owed_messages.rs>) | cited, unchecked |
+| relay-enters-thread | memory.relay | conversation.comment | A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations. | Code [crates/ac-threads/src/threads/owed_messages.rs](<../crates/ac-threads/src/threads/owed_messages.rs>) | cited, unchecked |
 | web-follow-up | memory.correct | conversation.comment | A different author posts a new message because only the author can amend the original. | Lean `AcWorkspace.only_its_author_amends_a_message` | Lean name resolves |
 | missing-return-link | memory.correct | memory.return | AC still needs to connect the web follow-up to the original relay so Grok Bot can retrieve the corrected result. | Intended, not verified | intended, unverified |
 | amendment-reaches-receiver | conversation.amend | memory.deliver | A receiver holding older text is due a correction. A receiver holding nothing is due the latest text as its first delivery. | Lean `AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text` | Lean name resolves |
@@ -474,7 +474,7 @@ When the requested edition changes, the successor should see the correction befo
 - Lean `AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text`
 - Code [web/src/Conversation.svelte](<../web/src/Conversation.svelte>)
 - Code [crates/ac-cli/src/workspace/mcp.rs](<../crates/ac-cli/src/workspace/mcp.rs>)
-- Code [crates/ac-cli/src/workspace/owed_messages.rs](<../crates/ac-cli/src/workspace/owed_messages.rs>)
+- Code [crates/ac-threads/src/threads/owed_messages.rs](<../crates/ac-threads/src/threads/owed_messages.rs>)
 - Code [crates/ac-cli/src/workspace/delivery/store/selection.rs](<../crates/ac-cli/src/workspace/delivery/store/selection.rs>)
 - Code [crates/ac-cli/src/workspace/delivery/unread.rs](<../crates/ac-cli/src/workspace/delivery/unread.rs>)
 - Design [docs/Roadmap.md](<../docs/Roadmap.md>)

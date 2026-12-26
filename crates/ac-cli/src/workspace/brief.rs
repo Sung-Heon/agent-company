@@ -1,7 +1,5 @@
 use super::{
-    Result,
-    board::generated as board,
-    delivery, lifecycle,
+    Result, delivery, generated, lifecycle,
     types::{QuestionView, Target, Thread},
 };
 use crate::journal::{self, generated::Phase};
@@ -173,7 +171,7 @@ pub fn possible_answers(
             Some(Target::Task { id }) => journal.tasks.iter().find(|t| t.id == *id),
             _ => None,
         };
-        if !board::review_answers(
+        if !generated::review_answers(
             viewer.is_some() && viewer == main.as_deref(),
             q.question.respondent == "commander",
             q.state,
@@ -189,7 +187,7 @@ pub fn possible_answers(
         )?;
         let mut rows = stmt.query([&q.question.id])?;
         while let Some(row) = rows.next()? {
-            if board::possible_answer(
+            if generated::possible_answer(
                 row.get::<_, String>(1)? == "commander",
                 row.get::<_, String>(2)? == "comment",
                 row.get::<_, String>(3)? == q.question.thread,
@@ -227,7 +225,7 @@ pub fn project(
             continue;
         }
         let mut rows = commander_rows(db, &thread.id)?;
-        rows.retain(|row| !super::store::copied_from_terminal(&thread.id, &row.id));
+        rows.retain(|row| !super::terminal::copied(&thread.id, &row.id));
         let last_sequence = rows.last().map(|row| row.sequence);
         // Every instruction sees the same ordered rows and the coverage
         // already computed by threads::all in this read transaction.

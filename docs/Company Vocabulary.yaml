@@ -37,17 +37,17 @@ bindings:
   contract: ../crates/ac-journal/src/journal/Journal Contract.md
 - concept: thread
   scope: Typed task, document, mission, session and main conversations with source-backed delegation, routing and explicit inbox pickup; the session binding owns delivery.
-  semantics_and_proofs: ../crates/ac-cli/src/workspace/spec/Workspace.lean
-  generated_code: ../crates/ac-cli/src/workspace/generated.rs
+  semantics_and_proofs: ../crates/ac-threads/src/threads/spec/Workspace.lean
+  generated_code: ../crates/ac-threads/src/threads/generated.rs
   storage: ../crates/ac-cli/src/workspace/store.rs
   verification: ../crates/ac-cli/src/workspace/command_test.rs
   contract: ../crates/ac-cli/src/workspace/Workspace Contract.md
 - concept: document
   scope: Reviewed Markdown conclusions from task and general conversations, complete message coverage, delegated adoption, independent-review evidence and original-authority recovery.
-  semantics_and_proofs: ../crates/ac-cli/src/workspace/spec/Publication.lean
-  generated_code: ../crates/ac-cli/src/workspace/wiki/generated.rs
-  storage: ../crates/ac-cli/src/workspace/wiki/publication.rs
-  contract: ../crates/ac-cli/src/workspace/wiki/Wiki Contract.md
+  semantics_and_proofs: ../crates/ac-threads/src/threads/spec/Publication.lean
+  generated_code: ../crates/ac-threads/src/threads/wiki/generated.rs
+  storage: ../crates/ac-threads/src/threads/wiki/publication.rs
+  contract: ../crates/ac-threads/src/threads/wiki/Wiki Contract.md
 - concept: session
   scope: Local delivery typed once through overlord into the pane that runs a registered provider session, recorded before it is sent; installation evidence is tracked separately from other hosts and main lifecycle.
   semantics_and_proofs: ../crates/ac-cli/src/workspace/spec/Delivery.lean

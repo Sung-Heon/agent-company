@@ -1,7 +1,6 @@
 use super::super::{
     Result, authority,
     board::Goal,
-    board::generated as board_generated,
     lifecycle,
     types::{Capability, QuestionView, Target, Thread},
 };
@@ -167,7 +166,7 @@ fn goal_question<C>(mission: &str, threads: &[Thread<C>], questions: &[QuestionV
         id: mission.to_owned(),
     };
     questions.iter().any(|q| {
-        board_generated::unsettled(q.state)
+        crate::workspace::generated::unsettled(q.state)
             && (q.question.affects.contains(&goal)
                 || threads
                     .iter()

@@ -187,44 +187,6 @@ pub fn concerned(names: &[String], journal: &[Work]) -> Vec<String> {
     [names.to_owned(), (&journal.iter().filter(|&work_1| touches(names, work_1)).cloned().collect::<Vec<_>>()).iter().flat_map(|work| vec![work.task.to_owned(), work.mission.to_owned()]).collect::<Vec<_>>()].concat()
 }
 
-/// How a question reads to the one looking at it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Asking {
-    Answered,
-    Withdrawn,
-    Superseded,
-    Stale,
-    Waiting,
-    Yours,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn asking(answered: bool, withdrawn: bool, superseded: bool, current: bool, mine: bool) -> Asking {
-    if answered {
-        Asking::Answered
-    } else if withdrawn {
-        Asking::Withdrawn
-    } else if superseded {
-        Asking::Superseded
-    } else if !current {
-        Asking::Stale
-    } else if !mine {
-        Asking::Waiting
-    } else {
-        Asking::Yours
-    }
-}
-
-/// A question the viewer must decide: open, current and asked of the viewer, in a conversation
-/// whose work, if it has any, was not cancelled.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn decides(state: Asking, work: Option<Phase>) -> bool {
-    (state == Asking::Yours) && !(work == Some(Phase::Cancelled))
-}
-
 /// The goal a question belongs to: the mission its conversation is about, or the mission of the
 /// task it is about.
 #[rustfmt::skip]
@@ -294,91 +256,6 @@ pub fn condition_square(phase: Phase, undecided: bool) -> Square {
             _ => Square::Unmet,
         }
     }
-}
-
-/// A question nobody has settled: still awaiting a response or a new proposal.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn unsettled(x: Asking) -> bool {
-    match x {
-        Asking::Answered => false,
-        Asking::Withdrawn => false,
-        Asking::Superseded => false,
-        _ => true,
-    }
-}
-
-/// An explicit link can cross retro periods. Older stores also have unlinked questions.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn successor(answered: bool, withdrawn: bool, linked: &Option<String>, later: &Option<String>) -> Option<String> {
-    if withdrawn {
-        None
-    } else if linked.is_some() {
-        linked.to_owned()
-    } else if answered {
-        None
-    } else {
-        later.to_owned()
-    }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn can_withdraw(same_thread: bool, state: Asking) -> bool {
-    same_thread && unsettled(state)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Replacement {
-    Refuse,
-    Reuse,
-    Replace,
-    Fresh,
-}
-
-/// A correction can still cite the last answered question when no other ask intervened.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn replacement(explicit: bool, matches_last: bool, same_content: bool, state: Asking) -> Replacement {
-    if explicit {
-        if matches_last && (unsettled(state) || (state == Asking::Answered)) {
-            Replacement::Replace
-        } else {
-            Replacement::Refuse
-        }
-    } else if !unsettled(state) {
-        Replacement::Fresh
-    } else if (state == Asking::Waiting) || (state == Asking::Yours) {
-        if same_content {
-            Replacement::Reuse
-        } else {
-            Replacement::Refuse
-        }
-    } else {
-        Replacement::Replace
-    }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn review_answers(main: bool, commander: bool, state: Asking, work: Option<Phase>) -> bool {
-    ((main && commander) && (state == Asking::Waiting)) && !(work == Some(Phase::Cancelled))
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn possible_answer(commander: bool, comment: bool, same_thread: bool, later: bool) -> bool {
-    ((commander && comment) && same_thread) && later
-}
-
-/// Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
-/// about that work or names the work among what it affects. The work's phase plays no part, so a
-/// question on accepted work still shows.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn undecided(task: &str, target: &Option<String>, affects: &[String], state: Asking) -> bool {
-    unsettled(state) && (&[target.to_owned().into_iter().collect::<Vec<_>>(), affects.to_owned()].concat()).iter().any(|candidate| *candidate == *task)
 }
 
 /// How much of a goal's work its consumer accepted, and how much was cancelled.
@@ -671,20 +548,6 @@ pub struct Thread {
     pub pending: bool,
 }
 
-/// Whether a completed conversation owes its conclusion wiki: completed and not published.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn wiki_outstanding(completed: bool, published: bool) -> bool {
-    completed && !published
-}
-
-/// Whether a new proposal is needed: outstanding without a current proposal; this only hides the action.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn needs_new_proposal(outstanding: bool, proposed: bool) -> bool {
-    outstanding && !proposed
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn assessing(consumer: bool, question_open: bool, held: bool, queued: bool, phase: Phase) -> bool {
@@ -763,17 +626,6 @@ pub fn phase_label(x: Phase) -> String {
     }
 }
 
-/// The words an owed wiki is listed with.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn wiki_owed_label(owner: &str, proposed: bool) -> String {
-    [["Wiki owed · owner: ".to_owned(), owner.to_owned()].concat(), (if proposed {
-        " · proposal exists".to_owned()
-    } else {
-        " · proposal needed".to_owned()
-    })].concat()
-}
-
 /// The words a goal's work is listed with. A question the viewer must answer replaces them, and
 /// another unsettled question comes before them; reported work awaits its judge. Ready work stays
 /// ready in the journal, but a new start refuses it while an earlier start still holds it in the slot
@@ -848,29 +700,6 @@ pub fn status_label(spoken: bool, x: Status) -> String {
     }
 }
 
-/// How a message stands against what has been adopted and interpreted so far.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Mark {
-    Uncovered,
-    Recent,
-    Covered,
-}
-
-/// `adopted` and `interpreted` count the messages the adopted knowledge and the latest
-/// interpretation read; `index` is the message's place in its conversation from zero.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn mark(adopted: Option<u64>, interpreted: Option<u64>, index: u64) -> Mark {
-    if adopted.is_some_and(|x_1| (x_1 <= index)) {
-        Mark::Uncovered
-    } else if interpreted.is_some_and(|x| (x <= index)) {
-        Mark::Recent
-    } else {
-        Mark::Covered
-    }
-}
-
 /// The order standing conditions are listed in; lower comes first.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -879,75 +708,6 @@ pub fn urgency(x: Level) -> u64 {
         Level::Attention => 0,
         Level::Unknown => 1,
         Level::Ok => 2,
-    }
-}
-
-/// Whether a comment may name a report: only when it names one, that report exists, and it
-/// belongs to the same work the comment's conversation is about. An unbound comment is allowed.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn report_bound(has_report: bool, found: bool, same_work: bool) -> bool {
-    !has_report || (found && same_work)
-}
-
-/// The review status one line on a report card shows for that report's own commit, computed by
-/// the server from the reviews on the proposals of the task's conversations. A commitless report is
-/// unknown. Any unresolved finding on any of those reviews, whatever head or plan it was delivered
-/// on, is blocked, whatever else passed; so is a delivered block without findings at the report's
-/// commit, which only a stored record from before such blocks were refused can be. Coverage counts only
-/// reviews recorded with the report's exact commit, per proposal: fewer credited reviews than that
-/// proposal's critique selection, or a selection of zero, is unknown, never a pass; the server reads
-/// the card as covered when some proposal of the task meets its own selection, and shows the receipt
-/// of that proposal's first credited review. A block delivered at the report's commit is shown as
-/// overruled once all its findings are settled, by a fix without a new head or by a rejection, so a
-/// disposition never turns a reviewer's block into a pass. The web client draws the
-/// status and repeats no rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReviewStatus {
-    Unknown,
-    Pass,
-    Overruled,
-    Blocked,
-}
-
-/// A delivered finding stays unresolved until it has a disposition, and a disposition that
-/// promises a fix (Act Before Ship or Bundle Anyway) needs resolution evidence too.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn finding_unresolved(disposed: bool, promises_fix: bool, resolved: bool) -> bool {
-    !disposed || (promises_fix && !resolved)
-}
-
-/// A review blocks when it delivered a block without naming a finding, or any of its findings is
-/// unresolved.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn review_blocking(block_verdict: bool, findings_empty: bool, any_unresolved: bool) -> bool {
-    (block_verdict && findings_empty) || any_unresolved
-}
-
-/// Credited reviews cover a commit when the proposal selected review at all and at least that
-/// many distinct contexts and perspectives were credited at that commit.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn review_covered(needed: u64, credited: u64) -> bool {
-    (0 < needed) && (needed <= credited)
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn review_status(has_commit: bool, blocked: bool, covered: bool, delivered_block: bool) -> ReviewStatus {
-    if !has_commit {
-        ReviewStatus::Unknown
-    } else if blocked {
-        ReviewStatus::Blocked
-    } else if !covered {
-        ReviewStatus::Unknown
-    } else if delivered_block {
-        ReviewStatus::Overruled
-    } else {
-        ReviewStatus::Pass
     }
 }
 
@@ -1108,32 +868,6 @@ impl crate::test_lean::Case for Work {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for Asking {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Answered" => Self::Answered,
-            "Withdrawn" => Self::Withdrawn,
-            "Superseded" => Self::Superseded,
-            "Stale" => Self::Stale,
-            "Waiting" => Self::Waiting,
-            "Yours" => Self::Yours,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Answered => serde_json::json!(["Answered"]),
-            Self::Withdrawn => serde_json::json!(["Withdrawn"]),
-            Self::Superseded => serde_json::json!(["Superseded"]),
-            Self::Stale => serde_json::json!(["Stale"]),
-            Self::Waiting => serde_json::json!(["Waiting"]),
-            Self::Yours => serde_json::json!(["Yours"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 impl crate::test_lean::Case for Square {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -1150,28 +884,6 @@ impl crate::test_lean::Case for Square {
             Self::Unmet => serde_json::json!(["Unmet"]),
             Self::Undecided => serde_json::json!(["Undecided"]),
             Self::Dropped => serde_json::json!(["Dropped"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for Replacement {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Refuse" => Self::Refuse,
-            "Reuse" => Self::Reuse,
-            "Replace" => Self::Replace,
-            "Fresh" => Self::Fresh,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Refuse => serde_json::json!(["Refuse"]),
-            Self::Reuse => serde_json::json!(["Reuse"]),
-            Self::Replace => serde_json::json!(["Replace"]),
-            Self::Fresh => serde_json::json!(["Fresh"]),
         }
     }
 }
@@ -1319,48 +1031,6 @@ impl crate::test_lean::Case for Thread {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for Mark {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Uncovered" => Self::Uncovered,
-            "Recent" => Self::Recent,
-            "Covered" => Self::Covered,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Uncovered => serde_json::json!(["Uncovered"]),
-            Self::Recent => serde_json::json!(["Recent"]),
-            Self::Covered => serde_json::json!(["Covered"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for ReviewStatus {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Unknown" => Self::Unknown,
-            "Pass" => Self::Pass,
-            "Overruled" => Self::Overruled,
-            "Blocked" => Self::Blocked,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Unknown => serde_json::json!(["Unknown"]),
-            Self::Pass => serde_json::json!(["Pass"]),
-            Self::Overruled => serde_json::json!(["Overruled"]),
-            Self::Blocked => serde_json::json!(["Blocked"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -1381,19 +1051,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),
         "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
         "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
-        "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
-        "decides" => decides(Case::read(&args[0]), Case::read(&args[1])).show(),
         "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "board_of" => board_of(&<Option<String>>::read(&args[0])).show(),
         "area_of" => area_of(&<Option<String>>::read(&args[0]), &<Vec<(String, String)>>::read(&args[1])).show(),
         "condition_square" => condition_square(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "unsettled" => unsettled(Case::read(&args[0])).show(),
-        "successor" => successor(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3])).show(),
-        "can_withdraw" => can_withdraw(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "replacement" => replacement(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "review_answers" => review_answers(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "possible_answer" => possible_answer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
         "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
@@ -1411,24 +1072,15 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "latest_known" => latest_known(Case::read(&args[0]), Case::read(&args[1])).show(),
         "pulse_shown" => pulse_shown().show(),
         "dates_acceptance" => dates_acceptance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "assessing" => assessing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "status" => status(&<Thread>::read(&args[0])).show(),
         "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
         "also_needs_me" => also_needs_me(&<Thread>::read(&args[0])).show(),
         "phase_label" => phase_label(Case::read(&args[0])).show(),
-        "wiki_owed_label" => wiki_owed_label(&<String>::read(&args[0]), Case::read(&args[1])).show(),
         "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "status_name" => status_name(Case::read(&args[0])).show(),
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "urgency" => urgency(Case::read(&args[0])).show(),
-        "report_bound" => report_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "finding_unresolved" => finding_unresolved(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "review_blocking" => review_blocking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "review_covered" => review_covered(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "review_status" => review_status(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "offerable" => offerable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "idle_seconds" => idle_seconds(Case::read(&args[0]), Case::read(&args[1])).show(),
         "selection_rank" => selection_rank(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

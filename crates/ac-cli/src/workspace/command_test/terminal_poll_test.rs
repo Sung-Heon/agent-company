@@ -202,7 +202,9 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         notice,
         said("noticed", 5, "end_turn", "About the notification."),
     ]);
+    let path = home.join("moved.jsonl");
     log(&path, &after_the_seat(&rows));
+    hook(&home, &[(A, &path, at(2))]);
     settles(&[json!("The first answer.")]);
 
     rows.extend([

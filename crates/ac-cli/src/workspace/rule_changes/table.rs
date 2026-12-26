@@ -1,7 +1,10 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::rule_decision::{NO_RULES, TABLE_HEADER, WHOLE_TABLE, fits_phone, width};
+use super::super::{
+    conversation::WHOLE_TABLE,
+    rule_decision::{NO_RULES, TABLE_HEADER, fits_phone, width},
+};
 use super::words::*;
 use super::{Result, Samples};
 

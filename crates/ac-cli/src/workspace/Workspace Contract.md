@@ -1,5 +1,5 @@
 The workspace connects preserved conversations, delegated decisions and named consumer assessment through one authenticated controller.
-The [Lean definition](spec/Workspace.lean) generates command shapes and authority predicates; the [journal contract](<../../../ac-journal/src/journal/Journal Contract.md>) owns task transitions and the [wiki contract](<wiki/Wiki Contract.md>) owns adoption.
+The [Lean definition](../../../ac-threads/src/threads/spec/Workspace.lean) generates command shapes and authority predicates; the [journal contract](<../../../ac-journal/src/journal/Journal Contract.md>) owns task transitions and the [wiki contract](<../../../ac-threads/src/threads/wiki/Wiki Contract.md>) owns adoption.
 
 ## Identity and writer ownership
 
@@ -275,7 +275,7 @@ To stay independent, name the commander or a session that never held main.
 Naming a former main is allowed because revisions carry the consumer over, and views show the holder at once.
 The board, waiting list, pulse, installed-report notice, premortem, retro summary and wiki conclusion name the same seat.
 They name former main while vacant (marked former by the pulse).
-The bind history decides, and [Seat.lean](spec/Workspace/Seat.lean) holds the rules.
+The bind history decides, and [Seat.lean](../../../ac-threads/src/threads/spec/Workspace/Seat.lean) holds the rules.
 
 The assessment records the judging session, and usage counts an accepted change judged from the seat.
 Only actual human input establishes human acceptance; credential access is not evidence of one.
@@ -299,8 +299,8 @@ Routing provenance is separate from session identity; historical routes are neve
 
 - `open` preserves the exact body and atomically creates mission, task, conversation and receipt. Delegated creation keeps it an assistant message and takes the mission's user source from the grant.
 - `discuss` opens a non-task conversation. `comment` and `acknowledge` identify `thread`, and an acknowledgement names the digest its session read. It records receipt of that text only and never lowers what it holds.
-- In a main-routed conversation another registered session may set `request_reply: true` on a comment, checked by the [rule](spec/Workspace.lean).
-- A request stays owed across vacancy, is not owed to a sender that becomes main, and is owed again to another main. [reply obligations](owed.rs) name sender `actor` and receiver `session`.
+- In a main-routed conversation another registered session may set `request_reply: true` on a comment, checked by the [rule](../../../ac-threads/src/threads/spec/Workspace.lean).
+- A request stays owed across vacancy, is not owed to a sender that becomes main, and is owed again to another main. [reply obligations](../../../ac-threads/src/threads/owed.rs) name sender `actor` and receiver `session`.
 - An MCP quote or goal proposal without `request_reply` is owed the same while main-routed with a non-main author, staying unverified and never becoming a mission or approval.
 - Decisions shows a pending session goal proposal once in place of its reply card, its key reproducing the comment ID, adding no commander question and linking to its conversation.
 - Main answers with `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`. Both need the exact pending version, and an amendment reopens the corrected version.
@@ -323,7 +323,7 @@ State and `show` expose drafts only to their identity.
 Keeping or removing needs the revision read and refuses another identity, ids over 96 bytes and unknown images.
 
 Posting under a draft's id sends it when the command matches the stored one, removing the draft in the same commit.
-One identity keeps at most 200 drafts within a message's size, and [Compose.lean](<spec/Compose.lean>) holds the rest.
+One identity keeps at most 200 drafts within a message's size, and [Compose.lean](<../../../ac-threads/src/threads/spec/Compose.lean>) holds the rest.
 Images are authenticated, content-addressed stored bytes linked to their message and downloadable through `workspace image`.
 Optional `image_releases` stores one full Git revision or null per image as client-reported [attachment context](../../../../web/Workspace.md#page-updates), missing revisions staying unknown.
 
@@ -508,7 +508,7 @@ Mismatch between brief and journal fails the read without changing notices, ackn
 
 Questions carry `state` (`answered`, `superseded`, `stale`, `waiting`, `yours`).
 Messages carry `mark` (`uncovered`, `recent`, `covered`), and attempts carry `label` and `note`.
-Proposals and conclusions carry status as [Delivery.lean](spec/Delivery.lean) and [Publication.lean](spec/Publication.lean) hold.
+Proposals and conclusions carry status as [Delivery.lean](spec/Delivery.lean) and [Publication.lean](../../../ac-threads/src/threads/spec/Publication.lean) hold.
 `conditions` order attention, unknown, fine, then byte-order subject with source ties.
 `inbox` filters assignments and waits up to 60 seconds for ready work or unacknowledged input.
 Source origin follows [SourceOrigin.lean](../../../ac-sessions/src/conversations/spec/SourceOrigin.lean): no verified observation is unknown, internal observation excludes human eligibility, and conflicts stay visible.
@@ -630,7 +630,7 @@ Retracted worker rows stay unknown past validity, old rows clear by manual empty
 ### Occurrences
 
 An occurrence is one stretch in which a standing condition needs someone; the [design](<../../../../docs/design/Duty Run.md>) records the choice.
-[Duty.lean](duty/spec/Duty.lean) defines it.
+[Duty.lean](../../../ac-threads/src/threads/duty/spec/Duty.lean) defines it.
 It begins when an unattended condition is at attention or unknown longer than its `unknown_seconds` (900 default).
 It ends after `settle_seconds` of fine reports (300 default, 0 to 86400) or when no longer reported.
 
@@ -671,7 +671,7 @@ The snapshot puts open occurrences as `occurrence` or outages beside silent repo
 It uses `no owner · raised to main` and `nobody notified · waiting`.
 `occurrences` counts last seven days apart from `outages`, with ownerless as `told_main` plus `untold`.
 
-The formal [Duty.tla](duty/spec/Duty.tla) and [Outage.tla](duty/spec/Outage.tla) models check at most one initial post per occurrence, reordered or lost reports, repeat requests, restarts, and main ending by sequence without removing newer reports.
+The formal [Duty.tla](../../../ac-threads/src/threads/duty/spec/Duty.tla) and [Outage.tla](../../../ac-threads/src/threads/duty/spec/Outage.tla) models check at most one initial post per occurrence, reordered or lost reports, repeat requests, restarts, and main ending by sequence without removing newer reports.
 Fixed follow-ups and partial retract selection are outside them.
 The round interval may be one second because rounds report only on change, validity covers two rounds plus ten seconds per check, and checks run serially.
 

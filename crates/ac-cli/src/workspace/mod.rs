@@ -1,6 +1,4 @@
-mod amendments;
 mod ask_command;
-mod authority;
 mod board;
 mod board_text;
 #[cfg(test)]
@@ -8,35 +6,21 @@ mod board_text_tests;
 mod board_time;
 mod brief;
 mod client;
-mod conversation;
-mod credentials;
 mod delivery;
 mod describe;
-mod drafts;
-pub(crate) mod duty;
 mod evidence;
-mod generated;
 mod idle_offer;
-mod images;
 mod landing;
-mod lifecycle;
 mod links;
 pub mod look;
 mod mcp;
 mod next_work;
 mod officer;
 mod operations;
-mod owed;
 mod perf;
-mod promise_generated;
-mod promise_outcomes;
-mod promises;
 mod push;
-mod readings;
-mod reply_config;
 mod report_commit;
 mod report_handoff;
-mod repositories;
 mod retro;
 mod rule_changes;
 mod rule_decision;
@@ -49,18 +33,11 @@ mod store;
 pub mod tailscale;
 mod task_origin;
 mod task_sources;
-mod task_time;
-mod threads;
-#[cfg(unix)]
-mod types;
 mod upgrade;
 pub mod vault;
-mod verdict_delivery;
 mod watch;
-mod wiki;
 mod wip;
 mod work_index;
-mod work_sources;
 pub mod worker;
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
@@ -69,19 +46,20 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
         &[
             ("board", board::generated::rule),
             ("delivery", delivery::generated::rule),
-            ("wiki", wiki::generated::rule),
             ("worker", worker::generated::rule),
             ("landing", landing::generated::rule),
             ("rotation", worker::rotation_generated::rule),
-            ("workspace", generated::rule),
-            ("promise", promise_generated::rule),
-            ("compose", drafts::generated::rule),
-            ("repository", repositories::generated::rule),
         ],
     );
 }
 
 use ac_agents::{Result, copy, provider};
+use ac_threads::threads::{
+    self, amendments, authority, conversation, credentials, drafts, duty, generated, images,
+    lifecycle, main_history, messages, owed, promise_generated, promise_outcomes, promises,
+    readings, relay, reply_config, repositories, session_list, task_time, terminal, types,
+    uncertain, verdict_delivery, wiki, work_sources,
+};
 pub use delivery::ask as ask_hook;
 use std::{
     fs,

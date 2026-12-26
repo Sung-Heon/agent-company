@@ -4,7 +4,7 @@ use crate::{
     delivery::delivery_relief::key,
     success,
 };
-#[path = "../owed_messages.rs"]
+#[path = "../../../../ac-threads/src/threads/owed_messages.rs"]
 mod messages;
 use serde_json::{Value, json};
 use std::{fs, process::Command};
@@ -168,7 +168,7 @@ fn finding_debts_seeks_its_rows_and_leaves_the_history_other_readers_loaded() {
         json!({"operation":"acknowledge","thread":thread,"comment":owed[0]["comment"],"digest":owed[0]["digest"]}),
     );
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let history = include_str!("../delivery/main_history.sql");
+    let history = include_str!("../../../../ac-threads/src/threads/main_history.sql");
     db.execute_batch(history).unwrap();
     for (session, peers) in [(Some("worker-a"), true), (Some("worker-b"), false)] {
         let plan = plan(

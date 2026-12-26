@@ -8,8 +8,10 @@ mod tick;
 
 use super::{
     Result,
+    conversation::{self, Asked},
+    rule_decision,
     types::{
-        Question,
+        Question, Request,
         question::{AclEffect, AclPreview, Effect, SetupEffect},
     },
 };
@@ -61,15 +63,22 @@ pub fn tick(root: &std::path::Path) -> Result<Option<std::time::Duration>> {
     tick::tick(root)
 }
 
-pub(in crate::workspace) fn record_plan(
+pub(in crate::workspace) fn ask(
     db: &Connection,
-    key: &str,
-    asked: &serde_json::Value,
+    request: &Request,
     at: &str,
-) -> Result<()> {
-    let asked = Question::deserialize(asked)?;
-    let new = asked.id == key && asked.recorded_at == at;
-    let Some(effect) = asked.tailscale.as_ref().filter(|_| new) else {
+) -> Result<serde_json::Value> {
+    let rules = rule_decision::shown(db, &request.command)?;
+    let asked = match conversation::ask(db, request, rules, at)? {
+        Asked::Open(asked) => return Ok(serde_json::to_value(asked)?),
+        Asked::New(asked) => asked,
+    };
+    record_plan(db, &asked)?;
+    Ok(serde_json::to_value(asked)?)
+}
+
+fn record_plan(db: &Connection, asked: &Question) -> Result<()> {
+    let Some(effect) = &asked.tailscale else {
         return Ok(());
     };
     policy::validate_question_effect(effect, &asked.respondent, &asked.options)?;
@@ -81,7 +90,7 @@ pub(in crate::workspace) fn record_plan(
     };
     db.execute(
         "INSERT INTO workspace_tailscale_plans(question, document) VALUES (?1, ?2)",
-        rusqlite::params![key, serde_json::to_string(&plan)?],
+        rusqlite::params![asked.id, serde_json::to_string(&plan)?],
     )?;
     Ok(())
 }

@@ -1,9 +1,9 @@
 use crate::workspace::{
     Result,
     board::Goal,
-    delivery::main_history::ensure_binds,
     lifecycle::Mains,
-    mcp, owed,
+    main_history::ensure_binds,
+    owed, relay, terminal,
     threads::MESSAGE,
     types::{QuestionView, Target, Thread},
 };
@@ -107,12 +107,12 @@ pub(super) fn read(
     ))?;
     let mut rows = rows.query([viewer, &serde_json::to_string(&threads)?])?;
     let waiting = owed::waiting(tx, asked)?;
-    let live = mains.live.as_deref().map(super::terminal::conversation);
+    let live = mains.live.as_deref().map(terminal::conversation);
     let mut said = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, thread): (String, String) = (row.get(0)?, row.get(1)?);
         let (text, relay): (String, bool) = (row.get(3)?, row.get(7)?);
-        let quote = mcp::relay(&thread, &row.get::<_, String>(8)?, &text).filter(|_| relay);
+        let quote = relay::read(&thread, &row.get::<_, String>(8)?, &text).filter(|_| relay);
         let quoted = |field: &str| quote.as_ref().and_then(|quote| quote[field].as_str());
         let tasked = visible
             .iter()

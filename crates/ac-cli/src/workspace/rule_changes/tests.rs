@@ -1,7 +1,4 @@
-use super::{
-    super::rule_decision::{WHOLE_TABLE, fits_phone},
-    *,
-};
+use super::{super::conversation::WHOLE_TABLE, super::rule_decision::fits_phone, *};
 use serde_json::json;
 
 const JUDGES: &str = include_str!("../../../../../web/tests/fixtures/judge-rule-changes.txt");
@@ -24,7 +21,7 @@ fn section(before: &[Value], after: &[Value], generated: &[&str]) -> String {
 
 fn judges(reporter: bool) -> Value {
     json!([
-        "workspace::judges",
+        "threads::judges",
         [
             [false, true, true, false, !reporter],
             [false, true, true, true, reporter],
@@ -81,7 +78,7 @@ fn nothing_uncompared_is_left_out() {
         "※ 비교한 규칙 1개에서 바뀐 결과 없음\n\n\
          ※ 없어져 새 빌드와 비교하지 못한 규칙 1개: compose::limits(코드 이름)\n"
     );
-    let file = "crates/ac-cli/src/workspace/spec/generated/ReceiptRules.tla";
+    let file = "crates/ac-threads/src/threads/spec/generated/ReceiptRules.tla";
     let shown = "※ 표에서 비교하지 않은 생성 파일 1개: generated/ReceiptRules.tla\n";
     assert_eq!(section(&[], &[], &[file]), shown);
     assert_eq!(

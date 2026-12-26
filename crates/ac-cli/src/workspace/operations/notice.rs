@@ -1,5 +1,8 @@
-use super::{Command, append_notice};
-use crate::workspace::types::Request;
+use crate::workspace::{
+    messages::append_notice,
+    types::{Command, Idle, Request},
+    worker::outcome::{Episode, idle_key, millis, notice_key, qualifies},
+};
 use rusqlite::Connection;
 use serde_json::Value;
 
@@ -227,7 +230,7 @@ pub(super) fn observation(
         "SELECT document FROM missions WHERE id=?1",
         &work.mission,
     )?;
-    let session = super::store::load_session(db, &request.actor)?;
+    let session = super::session_list::load_session(db, &request.actor)?;
     let current = work
         .sorties
         .iter()
@@ -258,17 +261,13 @@ pub(super) fn observation(
         && crate::workspace::worker::machines::retire::revoked(db, &request.actor, task)?
             == Some(false);
     let body = if let Some(idle) = worker_idle {
-        use crate::workspace::worker::{
-            generated::Idle,
-            outcome::{Episode, millis},
-        };
         let last = Episode::last(db, task, sortie)?;
         if worker_limit.is_some()
             || !limit_notice(
-                millis(at).is_some_and(|time| idle.valid(&current.recorded_at, time, &last)),
+                millis(at).is_some_and(|time| last.admits(idle, &current.recorded_at, time)),
                 assigned,
                 session.provider_session == idle.provider_session,
-                request.key == idle.key(sortie),
+                request.key == idle_key(sortie, idle.finished_at, idle.stage),
             )
         {
             return Err("Invalid or superseded idle observation".into());
@@ -284,10 +283,10 @@ pub(super) fn observation(
     } else {
         let limit = worker_limit.as_ref().ok_or("Missing worker limit")?;
         if !limit_notice(
-            limit.qualifies(&current.recorded_at, Standing::Stalled, true, true),
+            qualifies(limit, &current.recorded_at, Standing::Stalled, true, true),
             assigned,
             session.engine == "opencode" && session.provider_session == limit.provider_session,
-            request.key == limit.notice_key(sortie),
+            request.key == notice_key(limit, sortie),
         ) {
             return Err(
             "Worker limit requires the current assigned OpenCode sortie and its observation key"

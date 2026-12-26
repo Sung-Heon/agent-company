@@ -34,7 +34,7 @@ The queue records one main-only notice keyed by task and report.
 The notice is included only while report is current and installed, main is its consumer and the Board's `assessing` holds, so a question or recorded wait blocks it.
 The scan uses the Board's own row, and a three-hour premortem notice names the same action but is not typed while this notice is deliverable or acknowledged.
 
-The [recipient rules](../spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order rebuilt each read.
+The [recipient rules](../spec/Delivery/Recipient.lean) use [binding history](../../../../ac-threads/src/threads/main_history.sql) in request order rebuilt each read.
 Main's hook always asks the server to claim its input.
 A skip from a published negative could hide a commander message committed between the read and the publication.
 Another session's hook reads its own marker first, so a session with no marker starts no request.
@@ -231,6 +231,7 @@ What each main heard in its terminal while it held the role is copied, with the 
 A tenure is read until a day after it ended, because its last words can arrive after the role moved; words said before or after a tenure are not copied.
 Words that no reply follows are delivered to the next main; what follows is decided by when it was said, never by when it was copied.
 The server copies them on its own two-second pass, adding only what the conversation lacks; a screen read neither writes them nor waits for the log.
+A large log that grew is read whole again only when its new part holds a person's words or a finished answer, or is too long to look through; until then its state reads unverified.
 A reply answers the message whose turn it closed.
 The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief and the home's open requests.
 Main promises against one by naming its comment from `ac workspace show`.
