@@ -1,0 +1,292 @@
+//! Optional local supervisor for workers waiting on a newer main or commander message.
+use super::{Result, client, generated, holdings, pass, sweep};
+use crate::{authority, journal::prerequisites, slots, storage, threads};
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
+use std::{fs, path::Path, time::Duration};
+
+mod asked;
+pub use asked::valid_trigger;
+pub(super) use asked::{asked, sortie_owner, waiting_owner};
+
+pub fn held() -> Result<Vec<(String, Option<String>)>> {
+    Ok(holdings::slot_holders(&slots::list()?)?
+        .into_iter()
+        .map(|slot| (slot.owner, slot.task))
+        .collect())
+}
+
+/// Local slots and open peer reservations: every starter on the controller must see both.
+pub fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
+    Ok(holdings::locked(store)?.into_held())
+}
+
+pub type HeldSince = (String, Option<String>, Option<i64>);
+
+pub fn held_saved(store: &Path) -> Result<Vec<HeldSince>> {
+    Ok(holdings::saved(store)?.into_held_since())
+}
+
+pub(super) const AUTOMATIC: &str = "ar-";
+
+pub fn prefix(task: &str) -> String {
+    format!("{AUTOMATIC}{}-", &storage::digest(task.as_bytes())[..16])
+}
+
+pub fn serialize_launches(store: &Path) -> Result<fs::File> {
+    let lock = fs::File::create(store.join("worker-launch.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+/// Include a partially recorded automatic start when looking for a collision.
+pub(super) fn already_held(held: &[(String, Option<String>)], task: &str, automatic: bool) -> bool {
+    holder(held, task, automatic).is_some()
+}
+
+/// The first holder `already_held` finds: a session named for the task, or one whose record
+/// names it.
+pub fn holder<'a>(
+    held: &'a [(String, Option<String>)],
+    task: &str,
+    automatic: bool,
+) -> Option<&'a str> {
+    let prefix = prefix(task);
+    held.iter()
+        .find(|(owner, held_task)| {
+            owner.starts_with(&prefix) || (automatic && held_task.as_deref() == Some(task))
+        })
+        .map(|(owner, _)| owner.as_str())
+}
+
+pub(super) fn launch_lock(store: &Path, task: &str) -> Result<fs::File> {
+    let lock = serialize_launches(store)?;
+    if already_held(&held_all(store)?, task, false) {
+        return Err(format!("A worker already holds a slot for task {task}").into());
+    }
+    Ok(lock)
+}
+
+pub fn repair_key(task: &str, report: &str) -> String {
+    format!(
+        "repair-{}",
+        &storage::digest(format!("{task}:{report}").as_bytes())[..32]
+    )
+}
+
+pub(super) fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
+    let db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; DROP TABLE IF EXISTS retry_after;")?;
+    Ok(db)
+}
+
+pub(super) fn next_attempt(
+    db: &rusqlite::Connection,
+    task: &str,
+    report: &str,
+    trigger: &str,
+) -> Result<Option<(u64, u64)>> {
+    let previous: Option<(String, String, String, i64)> = db
+        .query_row(
+            "SELECT report,trigger,last,count FROM attempts WHERE task=?1",
+            [task],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let same = previous
+        .as_ref()
+        .is_some_and(|(r, t, _, _)| r == report && t == trigger);
+    let count = u64::try_from(previous.as_ref().map_or(0, |(_, _, _, count)| *count))?;
+    if !generated::retry_allowed(same, count) {
+        return Ok(None);
+    }
+    let last = previous
+        .as_ref()
+        .map(|(_, _, last, _)| last.parse::<u64>())
+        .transpose()?
+        .unwrap_or(0);
+    Ok(Some((last, if same { count + 1 } else { 1 })))
+}
+
+pub fn until_text(deadline: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp(deadline)
+        .map(|t| {
+            let (h, m, s) = t.to_hms();
+            format!("{} {h:02}:{m:02}:{s:02}", t.date())
+        })
+        .unwrap_or_else(|_| deadline.to_string())
+}
+
+/// Reserve a monotonically numbered name before making any external request. The store keeps one
+/// row per task: an interrupted launch consumes an attempt, and a changed basis resets the cap.
+pub fn reserve(
+    store: &Path,
+    task: &str,
+    report: &str,
+    trigger: &str,
+    generation: u64,
+    sessions: &Value,
+) -> Result<Option<String>> {
+    let mut db = attempts_db(store)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let Some((last, next_count)) = next_attempt(&tx, task, report, trigger)? else {
+        return Ok(None);
+    };
+    let prefix = prefix(task);
+    let registered = sessions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["id"].as_str())
+        .filter_map(|name| {
+            name.strip_prefix(&prefix)
+                .and_then(|suffix| suffix.parse::<u64>().ok())
+        })
+        .max()
+        .unwrap_or(0);
+    let number = generation
+        .max(last)
+        .max(registered)
+        .checked_add(1)
+        .ok_or("Worker attempt numbers exhausted")?;
+    tx.execute("INSERT INTO attempts(task,report,trigger,last,count) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(task) DO UPDATE SET report=excluded.report,trigger=excluded.trigger,last=excluded.last,count=excluded.count", params![task,report,trigger,number.to_string(),i64::try_from(next_count)?])?;
+    tx.commit()?;
+    Ok(Some(format!("{prefix}{number}")))
+}
+
+const TICK: Duration = Duration::from_secs(2);
+const REST: Duration = Duration::from_secs(60);
+
+/// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
+pub(super) fn tick(
+    store: &Path,
+    endpoint: &str,
+    main: &str,
+    key: &Path,
+) -> Result<Option<Duration>> {
+    let lock = fs::File::create(store.join("worker-resume.lock"))?;
+    if lock.try_lock().is_err() {
+        return Ok(Some(TICK));
+    }
+    let db = storage::read_database(&store.join("journal.sqlite3"))?;
+    let view = client::json_call(endpoint, key, client::RESUME, None)?;
+    let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;
+    let active = held()?;
+    let mut problems = Vec::new();
+    let mut attempted_pass = false;
+    // Follow resumed workers at every phase, and finish the waiting worker before replacement.
+    for (owner, task) in &active {
+        let Some(task) = task else { continue };
+        let is_auto = owner.starts_with(&prefix(task));
+        if is_auto || waiting_owner(tasks, owner, task) {
+            if !attempted_pass {
+                // Make room for a first warning even when all fifty subjects were occupied.
+                sweep::from_view(endpoint, key, store, &view, std::time::Instant::now());
+                attempted_pass = true;
+            }
+            let outcome = pass(
+                store,
+                endpoint,
+                key.to_str().ok_or("Invalid credential path")?,
+                owner,
+            );
+            match outcome {
+                Ok(standing) if standing["act"] == "look" => problems.push(format!(
+                    "{owner}: {}",
+                    standing["says"]
+                        .as_str()
+                        .unwrap_or("worker needs attention")
+                )),
+                Ok(_) => (),
+                Err(error) => problems.push(format!("{owner}: {error}")),
+            }
+        }
+    }
+    let mut rest = REST;
+    // A hand-released last worker can leave a row even with no holders.
+    if attempted_pass || sweep::may_have_worker_rows(&view) || sweep::has_retained(store) {
+        sweep::sweep_ended(endpoint, key, store);
+        rest = TICK;
+    }
+    let _launch = serialize_launches(store)?;
+    let decoded = prerequisites::decoded(tasks);
+    for task in tasks {
+        let (Some(id), Some(work)) = (task["id"].as_str(), asked(&db, task, &decoded, main)?)
+        else {
+            continue;
+        };
+        let owner = sortie_owner(task).unwrap_or_default();
+        let standing = super::selection::company_work(&authority::held_by(&db, owner)?, owner);
+        if standing && task["state"]["phase"] == "waiting" {
+            continue;
+        }
+        rest = TICK;
+        let active = held_all(store)?;
+        let any_held = already_held(&active, id, true) || active.iter().any(|(o, _)| o == owner);
+        if generated::resume(true, true, any_held, false)
+            && let Err(error) = return_answered(&db, endpoint, key, id, &work)
+        {
+            problems.push(format!("{id}: {error}"));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(format!("Worker supervisor needs attention: {}", problems.join("; ")).into());
+    }
+    Ok(Some(rest))
+}
+
+fn return_answered(
+    db: &rusqlite::Connection,
+    endpoint: &str,
+    key: &Path,
+    id: &str,
+    asked::Asked { report, trigger }: &asked::Asked,
+) -> Result<()> {
+    let thread = json!(threads::some(db, &[id.to_owned()])?)[0].take();
+    let digest = storage::digest(format!("{report}:{trigger}").as_bytes());
+    let request = json!({"key": format!("return-{}", &digest[..32]), "command": {
+        "operation": "assign", "thread": thread["id"], "generation": thread["generation"],
+        "expected": thread["basis"]["task"]["expected"], "session": null,
+        "reason": "The wait or repair was answered; returning the task to ready",
+        "resume_report": report, "resume_trigger": trigger}});
+    client::json_call(endpoint, key, "commands", Some(&request))?;
+    Ok(())
+}
+
+pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {
+    let Some((main, key)) = crate::credentials::main_key(store)? else {
+        return Ok(Some(Duration::MAX));
+    };
+    tick(store, endpoint, &main, &key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn attempts_are_durable_bounded_and_advance_past_registered_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let task = "sample-task";
+        let prefix = prefix(task);
+        let sessions = json!([{"id":format!("{prefix}9")}]);
+        assert_eq!(
+            reserve(dir.path(), task, "report", "message", 1, &sessions).unwrap(),
+            Some(format!("{prefix}10"))
+        );
+        assert_eq!(
+            reserve(dir.path(), task, "report", "message", 1, &sessions).unwrap(),
+            Some(format!("{prefix}11"))
+        );
+        assert_eq!(
+            reserve(dir.path(), task, "report", "message", 1, &sessions).unwrap(),
+            None
+        );
+        let name = reserve(dir.path(), task, "report", "new-message", 1, &sessions)
+            .unwrap()
+            .unwrap();
+        assert_eq!(name, format!("{prefix}12"));
+    }
+}

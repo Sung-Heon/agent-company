@@ -197,9 +197,9 @@ def concepts : List Concept := [
       allowing AcWorker.cronHold "a registered process group" "a passed deadline" ++ ". It tries to release a slot when it finds " ++
       allowing AcWorker.cronRelease "a busy process group" "a busy work tree" ++ "; a failed observation keeps the slot held."
     evidence := [.lean ``AcWorker.cronQuiet, .lean ``AcWorker.cronCovers, .lean ``AcWorker.cronAdmit,
-      .lean ``AcWorker.cronHold, .lean ``AcWorker.cronRelease, .lean ``AcBoard.selectionRank, .code "crates/ac-cli/src/workspace/worker/cron.rs",
-      .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
-      .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
+      .lean ``AcWorker.cronHold, .lean ``AcWorker.cronRelease, .lean ``AcBoard.selectionRank, .code "crates/ac-worker/src/worker/cron.rs",
+      .code "crates/ac-worker/src/worker/cron_recovery.rs",
+      .code "crates/ac-worker/src/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
   { id := "session", name := "Session", alias := "registered session", vocabulary := some "session",
     purpose := "Give one CLI context an identity for receiving messages and acting on delegated work."

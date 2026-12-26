@@ -105,7 +105,7 @@ Preserve an existing positive hold and verify the result.
   Never bulk-acknowledge history or discard messages by age.
   Do not post a test comment.
 - Read every machine with `ac workspace reach ENDPOINT KEY` before acting on one or reporting that it cannot be reached, and quote its line for that machine.
-  It shows which panes are registered sessions and which are not ac's, which you treat as a person's; see [every machine in one reading](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>).
+  It shows which panes are registered sessions and which are not ac's, which you treat as a person's; see [every machine in one reading](<../../../crates/ac-worker/src/worker/Worker Contract.md#every-machine-in-one-reading>).
   Do not guess SSH or call Overlord's `keys` or `terminal-create` by hand.
   To turn a CLI off on one machine, ask the commander for a `CLI@HOST` skip entry in Settings instead of editing that machine's files.
   A machine's `settings.peer_request` there is its worker loop's last request to this controller, and `settings.peer_refusal` the last read refused one of its workers; a problem or a request older than two minutes means that loop is refused or stopped, and a refusal older than two minutes is past.
@@ -185,7 +185,7 @@ The worker designs the method.
 Before starting overlapping work, check the task, current destination and any session the commander identified.
 [Coordinate with the existing session](<../../../docs/design/Relief.md#coordinate-an-existing-session>) when it already owns part of the result.
 Steer changes to current work through a supported active-turn channel. Queue independent follow-ups only.
-For an authorized live terminal handoff use the [worker shortcuts](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>). Never guess a key or substitute an unsupported action.
+For an authorized live terminal handoff use the [worker shortcuts](<../../../crates/ac-worker/src/worker/Worker Contract.md#coordinating-active-work>). Never guess a key or substitute an unsupported action.
 A queued message is still waiting. Track it until the receiver acknowledges the ID. Never rely on the commander to submit it.
 Keep one publisher per destination and hold conflicting actions until acknowledgement. Record the method and verified result in ac.
 

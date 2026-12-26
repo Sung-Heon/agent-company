@@ -106,7 +106,7 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 - Use `ac workspace show` to inspect existing reports, questions, assignments and worker names.
 - To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` every few seconds until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report. Use the controller's slot count and Overlord settings.
 - For an existing worker run only `pass` with its registered name, once per worker.
-- On refusal inspect the [worker standing](<../crates/ac-cli/src/workspace/worker/Worker Contract.md>) and `ac slot list`, fix the reported condition and resume pass.
+- On refusal inspect the [worker standing](<../crates/ac-worker/src/worker/Worker Contract.md>) and `ac slot list`, fix the reported condition and resume pass.
   A lost reply may already have released the slot.
 
 ## Review decision

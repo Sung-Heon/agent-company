@@ -1,4 +1,4 @@
-One Overlord daemon observes the five [worker CLIs](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) without installing an observer per CLI.
+One Overlord daemon observes the five [worker CLIs](<../../../crates/ac-worker/src/worker/Worker Contract.md#automatic-rotation>) without installing an observer per CLI.
 The seat loop still requires a matching, current balance.
 The [Rust installer](../../../tools/xtask/overlord.rs) supplies the complete daemon, including independent Go profiles.
 Upstream changes and releases have no role in the installation.
@@ -28,7 +28,7 @@ Repeat the comparison for any different baseline before replacing it.
 Check usage on each machine even if `ac worker list` recognizes the CLI and the observer is enabled.
 Those checks can pass while the daemon cannot run the CLI.
 For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can identify an account and return `codex CLI not found by the service` before sending any request.
-Check the affected host in [Capacity](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) because a shared subscription can show a successful reading from another host.
+Check the affected host in [Capacity](<../../../crates/ac-worker/src/worker/Worker Contract.md#machine-evidence>) because a shared subscription can show a successful reading from another host.
 
 1. Identify the local profile and check the running daemon's PATH separately from the starter's.
    Inspect only PATH, keeping other environment values private.
@@ -47,7 +47,7 @@ Check the affected host in [Capacity](<../../../crates/ac-cli/src/workspace/work
    A failed request, malformed response or duplicate match leaves recovery unconfirmed.
    Poll through the [collector's](../../../vendor/overlord/src/quota.rs) ten-minute interval plus collection time.
    Require exactly one matching row in the local `accounts` array with a null error and at least one valid, current window.
-   Check every window and the account's age against the [rotation criteria](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
+   Check every window and the account's age against the [rotation criteria](<../../../crates/ac-worker/src/worker/Worker Contract.md#automatic-rotation>).
    Check the account's `updated_at` against the appropriate baseline below.
    Ignore shared accounts and the outer timestamp.
    If no qualifying update appears, leave recovery unconfirmed.

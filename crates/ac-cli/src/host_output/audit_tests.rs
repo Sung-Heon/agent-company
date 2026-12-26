@@ -353,7 +353,7 @@ fn an_uncommitted_slot_reading_counts_entries_without_naming_them() {
             .contains(TOKEN)
     );
     assert_eq!(crate::slots::uncommitted_count(dir.path()).unwrap(), 2);
-    let reading = crate::workspace::worker::reclaim::dirty_summary("w", dir.path()).unwrap();
+    let reading = ac_worker::worker::reclaim::dirty_summary("w", dir.path()).unwrap();
     assert_eq!(
         reading,
         "Worker w ended with 2 uncommitted changes in its slot"

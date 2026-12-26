@@ -382,9 +382,9 @@ A wake can continue owned stopped work only when it finds neither a live slot no
 - Lean `AcWorker.cronHold`
 - Lean `AcWorker.cronRelease`
 - Lean `AcBoard.selectionRank`
-- Code [crates/ac-cli/src/workspace/worker/cron.rs](<../crates/ac-cli/src/workspace/worker/cron.rs>)
-- Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
-- Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)
+- Code [crates/ac-worker/src/worker/cron.rs](<../crates/ac-worker/src/worker/cron.rs>)
+- Code [crates/ac-worker/src/worker/cron_recovery.rs](<../crates/ac-worker/src/worker/cron_recovery.rs>)
+- Code [crates/ac-worker/src/worker/cron_work.rs](<../crates/ac-worker/src/worker/cron_work.rs>)
 - Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>)
 
 ## Session

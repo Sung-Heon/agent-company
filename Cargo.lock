@@ -44,6 +44,7 @@ dependencies = [
  "ac-journal",
  "ac-sessions",
  "ac-threads",
+ "ac-worker",
  "aes-gcm",
  "axum",
  "base64 0.22.1",
@@ -51,7 +52,6 @@ dependencies = [
  "getrandom 0.4.3",
  "hkdf 0.12.4",
  "http-body",
- "macstate-sys",
  "p256",
  "png",
  "ra-ap-rustc_lexer",
@@ -148,6 +148,31 @@ dependencies = [
  "serde_json",
  "tempfile",
  "time",
+]
+
+[[package]]
+name = "ac-worker"
+version = "0.1.0"
+dependencies = [
+ "ac-agents",
+ "ac-board",
+ "ac-delivery",
+ "ac-journal",
+ "ac-sessions",
+ "ac-threads",
+ "aes-gcm",
+ "flate2",
+ "getrandom 0.4.3",
+ "macstate-sys",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "time",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]

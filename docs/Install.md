@@ -165,10 +165,10 @@ ac worker survey | jq '.agents | {codex, opencode} | map_values({profile, observ
 
 Each CLI to be used shows `recognized: true`.
 Inspect the complete output for observer and model errors.
-If a recognized CLI has `configured: false`, check its enabled flag, local account selection and model in [automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
+If a recognized CLI has `configured: false`, check its enabled flag, local account selection and model in [automatic rotation](<../crates/ac-worker/src/worker/Worker Contract.md#automatic-rotation>).
 Verify the [native observers](<design/reviews/Native Worker Observations.md>) before upgrading ac.
 
-[Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) also needs its enabled observer and a current positive usage reading.
+[Automatic rotation](<../crates/ac-worker/src/worker/Worker Contract.md#automatic-rotation>) also needs its enabled observer and a current positive usage reading.
 Install another CLI only when the commander asks.
 Find where it lives, because a non-interactive `ssh` shell and a login shell may not have it on `PATH`:
 
@@ -279,13 +279,13 @@ Add `NEW` to the existing service on a Linux `MAIN`:
 
 ### Let the machine start workers
 
-Main enrolls `NEW` once for [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>): an SSH key limited to one command on `MAIN`, and a timer on `NEW`.
+Main enrolls `NEW` once for [peer starts](<../crates/ac-worker/src/worker/Worker Contract.md#peer-starts>): an SSH key limited to one command on `MAIN`, and a timer on `NEW`.
 The commander's **Automatic starts** switch then covers every machine.
-For OpenCode, put its [model pair](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-opencode-model-pair>) in the timer's environment.
+For OpenCode, put its [model pair](<../crates/ac-worker/src/worker/Worker Contract.md#automatic-opencode-model-pair>) in the timer's environment.
 
 Enrollment is complete when a real task on `NEW`, started by its peer timer and not by hand, is taken, reported and its slot released.
 Check for `seat_start: true` on that task; a manual start or a test report alone cannot establish it.
-Read [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) when a CLI is missing.
+Read [machine evidence](<../crates/ac-worker/src/worker/Worker Contract.md#machine-evidence>) when a CLI is missing.
 
 ### Start the session and register it
 
@@ -338,7 +338,7 @@ This is the manual fallback and the way to try a machine before enrolling it; `a
 
 After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it.
 Release the slot with its token on `NEW`; main revokes the grant with `revoke`, sent like `grant` in step 3.
-Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
+Use [machine evidence](<../crates/ac-worker/src/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
 
 ## Start workers automatically
 

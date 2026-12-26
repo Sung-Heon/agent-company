@@ -1,11 +1,9 @@
 mod ask_command;
-mod client;
 mod describe;
 mod evidence;
 mod landing;
 pub mod look;
 mod mcp;
-mod next_work;
 mod operations;
 mod perf;
 mod push;
@@ -22,32 +20,23 @@ pub mod tailscale;
 mod task_origin;
 mod task_sources;
 mod upgrade;
-pub mod vault;
 mod watch;
 mod work_index;
-pub mod worker;
 mod worker_command;
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
-    crate::test_lean::compare(
-        "workspace",
-        &[
-            ("worker", worker::generated::rule),
-            ("landing", landing::generated::rule),
-            ("rotation", worker::rotation_generated::rule),
-        ],
-    );
+    crate::test_lean::compare("workspace", &[("landing", landing::generated::rule)]);
 }
 
-use ac_agents::{Result, copy, provider};
+use ac_agents::{Result, copy};
 use ac_board::board::{self, brief, idle_offer, links, officer, retro, schedule, wip};
 use ac_delivery::delivery;
 use ac_threads::threads::{
     self, amendments, authority, connection, conversation, credentials, drafts, duty, generated,
-    images, lifecycle, main_history, messages, owed, promise_outcomes, promises, readings, relay,
-    reply_config, repositories, session_list, task_time, terminal, types, uncertain,
-    verdict_delivery, wiki,
+    images, lifecycle, messages, owed, promise_outcomes, promises, readings, relay, reply_config,
+    repositories, session_list, task_time, terminal, types, uncertain, verdict_delivery, wiki,
 };
+use ac_worker::{client, next_work, vault, worker};
 pub use delivery::{ask as ask_hook, recorded as recorded_deliveries};
 use std::{
     fs,

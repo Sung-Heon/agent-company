@@ -1,12 +1,10 @@
 use crate::{
     slots,
+    test_child::{in_a_child, repository},
     workspace::{
         credentials,
         store::{self, WorkerRows},
-        worker::{
-            resume,
-            test_child::{in_a_child, repository},
-        },
+        worker::resume,
     },
 };
 use rusqlite::Connection;

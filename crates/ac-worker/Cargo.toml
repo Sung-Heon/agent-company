@@ -1,0 +1,32 @@
+[package]
+name = "ac-worker"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ac-agents = { path = "../ac-agents" }
+ac-board = { path = "../ac-board" }
+ac-delivery = { path = "../ac-delivery" }
+ac-journal = { path = "../ac-journal" }
+ac-sessions = { path = "../ac-sessions" }
+ac-threads = { path = "../ac-threads" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
+time = { version = "0.3.55", features = ["parsing", "formatting"] }
+sha2 = "0.11.3"
+tempfile = "3.27"
+flate2 = "1.1.9"
+getrandom = "0.4.3"
+aes-gcm = "0.10"
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "json"] }
+tokio = { version = "1.54.1", features = ["rt", "signal", "time"] }
+rustix = { version = "=1.1.6", features = ["fs", "process", "termios", "thread"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+macstate-sys = "=0.0.11"
+
+[lints]
+workspace = true
