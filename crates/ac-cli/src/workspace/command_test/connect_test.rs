@@ -172,6 +172,8 @@ fn disconnecting_waits_for_text_being_typed_and_nothing_is_typed_after_it() {
     key(&w, &session);
     let claim = call(&w, &session, "hook-claims", Some(json!({"session":HAND})));
     assert_eq!(claim, (200, json!({"text":null})), "a hook that asks anyway gets nothing");
+    stand.rounds();
+    assert!(!w.directory.path().join("run/agent-company/pending").join(HAND).exists(), "a hook hands it nothing");
     let elsewhere = assign(&w, &other, "main");
     stand.holds(true);
     hand("idle");
@@ -179,7 +181,6 @@ fn disconnecting_waits_for_text_being_typed_and_nothing_is_typed_after_it() {
     let start = Instant::now();
     w.apply("elsewhere", "commander", elsewhere);
     assert!(start.elapsed() < Duration::from_secs(5), "typing here held up another conversation");
-    assert!(!w.directory.path().join("run/agent-company/pending").join(HAND).exists(), "a hook hands it nothing");
     std::thread::scope(|scope| {
         let leaving = scope.spawn(|| leave(&w, "leave", &thread));
         std::thread::sleep(Duration::from_millis(1500));
