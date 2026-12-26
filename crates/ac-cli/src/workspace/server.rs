@@ -191,7 +191,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         2,
         state.clone(),
         "keep what main heard in its terminal",
-        |store| super::terminal::sync::run(store, super::recorded_deliveries),
+        |store| {
+            super::terminal::sync::run(store, super::recorded_deliveries, super::delivery::given)
+        },
     );
     push::start(state.clone());
     let resume_endpoint = local.clone();

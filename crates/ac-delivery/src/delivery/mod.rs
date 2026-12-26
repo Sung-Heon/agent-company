@@ -15,8 +15,8 @@ pub enum Mark {
 pub use hook::{ask, connection, hand, mark, replies, validate_endpoint};
 pub use overlord::host;
 pub use store::{
-    Backlog, Only, View, Within, check_report, held, hosts::reach::reach, of_session, pending_for,
-    project, recorded, started, stopped_refreshed, tick,
+    Backlog, Only, View, Within, check_report, given, held, hosts::reach::reach, of_session,
+    pending_for, project, recorded, started, stopped_refreshed, tick,
 };
 pub use types::{Checks, Notices, Pending, Projection, UNKNOWN, told};
 pub const RULES: &str = generated::RULES;

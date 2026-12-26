@@ -34,7 +34,7 @@ pub mod hosts;
 use hosts::{HostRead, observe, read_hosts, verdict};
 mod observation;
 mod only;
-pub use observation::{recorded, started};
+pub use observation::{given, recorded, started};
 pub use only::Only;
 mod undo;
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {

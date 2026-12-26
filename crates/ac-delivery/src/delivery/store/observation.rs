@@ -23,6 +23,21 @@ pub fn recorded(root: &Path, named: &[String]) -> Result<Option<HashMap<String, 
     Ok(Some(found))
 }
 
+pub fn given(
+    db: &Connection,
+    delivery: &str,
+    (session, thread): (&str, &str),
+) -> Result<Vec<(String, i64)>> {
+    let messages = "SELECT m.value->>'$.id',coalesce((SELECT sequence FROM workspace_amendments
+             WHERE comment=m.value->>'$.id' AND digest=m.value->>'$.digest'),0)
+         FROM workspace_deliveries d, json_each(d.document,'$.messages') m
+         WHERE d.id=?1 AND d.session=?2 AND d.thread=?3";
+    Ok(db
+        .prepare_cached(messages)?
+        .query_map([delivery, session, thread], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn started(db: &Connection) -> Result<&'static str> {
     static STARTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let now: String = db.query_row(NOW, [], |r| r.get(0))?;
