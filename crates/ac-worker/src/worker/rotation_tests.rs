@@ -1,6 +1,9 @@
+use super::super::accounts::{model_quotas, observed};
 use super::*;
-use serde_json::json;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 fn binding(home: &Path, agent: &str, account: &str) -> Binding {
     serde_json::from_value(json!({"agent":agent,"account":account,"home":home})).unwrap()
@@ -22,8 +25,7 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
         Probe {
             available: &mut available,
             binding: &binding,
-            free_blocked: &|_| None,
-            account: &|_| None,
+            free_blocked: &|| None,
             credits: &|_| None,
             models: &Default::default(),
         },
@@ -51,21 +53,21 @@ fn observed_ignores_legacy_enabled_and_rejects_incomplete_or_stale_readings() {
         .as_millis() as u64;
     let muse = json!({"id":"c","provider":"muse","updated_at":now,"windows":muse_windows(now)});
     assert_eq!(choose(dir.path(), &config, &json!({"accounts":[{"id":"a","provider":"claude","updated_at":now,"windows":[{"remaining":1}]}, muse.clone()]})).unwrap(), "claude");
-    assert!(observed(&json!({"id":"c","windows":[],"error":"unavailable"}), now).is_none());
+    assert!(observed(&json!({"id":"c","windows":[],"error":"unavailable"}), now).is_err());
     let mut errored = muse.clone();
     errored["error"] = json!("usage unavailable");
-    assert!(observed(&errored, now).is_none());
+    assert!(observed(&errored, now).is_err());
     let mut sample = muse;
     sample["updated_at"] = json!(now.saturating_sub(1_200_001));
-    assert!(observed(&sample, now).is_none());
+    assert!(observed(&sample, now).is_err());
     sample["updated_at"] = json!(now);
     sample["windows"][0]["remaining"] = json!(0);
     sample["windows"][0]["resets_at"] = json!(1);
-    assert!(observed(&sample, now).is_none());
+    assert!(observed(&sample, now).is_err());
     sample["windows"][0]["remaining"] = json!(50);
     for reset in json!([1, null, 0, "1", -1, u64::MAX]).as_array().unwrap() {
         sample["windows"][0]["resets_at"] = reset.clone();
-        assert!(observed(&sample, now).is_none());
+        assert!(observed(&sample, now).is_err());
     }
 }
 
@@ -101,7 +103,7 @@ fn pair_entry_enables_go_only_when_listed_and_positive() {
     };
     let exhausted = go([0, 30, 50]);
     let positive = go([70, 30, 50]);
-    let pair = launch::Pair::parse("opencode/custom-free", "opencode-go/custom").unwrap();
+    let pair = opencode::Pair::parse("opencode/custom-free", "opencode-go/custom").unwrap();
     let binding = binding(dir.path(), "opencode", "go:a");
     let entry =
         |listed: bool, snapshot: &Value| pair.entry_config(&binding, listed, Some(snapshot));
@@ -139,7 +141,6 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
     .collect();
     let pick = |bound: &str, reading: Option<super::super::machines::credit::Reading>| {
         let mut available = |entry: &Entry| entry.agent == "pi" && entry.account == bound;
-        let account = |agent: &str| (agent == "pi").then(|| "opengateway:listed".into());
         let credits = |agent: &str| (agent == "pi").then(|| reading.clone()).flatten();
         let bindings = [("pi", binding(dir.path(), "pi", bound))];
         let binding = |agent: &str| bindings.iter().find(|(n, _)| *n == agent).map(|(_, b)| b);
@@ -151,8 +152,7 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
             Probe {
                 available: &mut available,
                 binding: &binding,
-                free_blocked: &|_| None,
-                account: &account,
+                free_blocked: &|| None,
                 credits: &credits,
                 models: &models,
             },
@@ -181,16 +181,16 @@ fn google_usage_is_assignable_only_with_matching_account_windows() {
     };
     let mut prior = sample(86.0);
     prior.as_object_mut().unwrap().remove("gemini");
-    assert!(observed(&prior, now).is_none());
+    assert!(observed(&prior, now).is_err());
     for broken in [
         json!([]),
         json!([{"label":"7d","remaining":20,"resets_at":now / 1000 + 600}]),
     ] {
         let mut partial = sample(86.0);
         partial["windows"] = broken;
-        assert!(observed(&partial, now).is_none());
+        assert!(observed(&partial, now).is_err());
     }
-    assert!(observed(&sample(25.0), now).is_some_and(|q| q.positive));
+    assert!(observed(&sample(25.0), now).is_ok_and(|q| q.positive));
 }
 
 #[test]

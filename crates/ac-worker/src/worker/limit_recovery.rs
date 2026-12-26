@@ -1,7 +1,9 @@
 use super::{
-    client,
-    launch::{self, Pair},
-    reclaim, rotation_generated, slot_files, view,
+    accounts, client,
+    opencode::{self, Pair},
+    reclaim, rotation_generated, slot_files,
+    this_machine::now_ms,
+    view,
 };
 use crate::types::WorkerLimit;
 use serde::{Deserialize, Serialize};
@@ -211,21 +213,21 @@ fn ready(
     pane: &super::overlord::Pane,
     limit: &WorkerLimit,
     sortie: &Value,
-) -> std::result::Result<(Pair, launch::Credit), &'static str> {
+) -> super::Result<Pair> {
     if record["agent"] != "opencode" {
-        return Err("the worker is not an OpenCode worker");
+        return Err("the worker is not an OpenCode worker".into());
     }
     if record.get("go_fallback").is_none() {
-        return Err("no automatic Go fallback is recorded for this start");
+        return Err("no automatic Go fallback is recorded for this start".into());
     }
     if record["go_fallback"] != true {
-        return Err("Go fallback was not selected for this start");
+        return Err("Go fallback was not selected for this start".into());
     }
     if record.get("entry_go_fallback").is_none() {
-        return Err("Go was not recorded at entry");
+        return Err("Go was not recorded at entry".into());
     }
     if record["entry_go_fallback"] != true {
-        return Err("Go was not enabled at entry");
+        return Err("Go was not enabled at entry".into());
     }
     let pair = Pair::parse(
         record["model"].as_str().unwrap_or_default(),
@@ -235,19 +237,15 @@ fn ready(
     if pane.agent != "opencode"
         || pane.session_id.as_deref() != Some(limit.provider_session.as_str())
     {
-        return Err("the pane no longer runs the recorded OpenCode session");
+        return Err("the pane no longer runs the recorded OpenCode session".into());
     }
     let capabilities = super::overlord::capabilities(ctx.base)
         .map_err(|_| "the installed Overlord capabilities could not be read before recovery")?;
     if capabilities["delivery_model"].as_bool() != Some(true) {
-        return Err(
-            "the installed Overlord does not support OpenCode model switches; restart or upgrade it",
-        );
+        return Err("the installed Overlord does not support OpenCode model switches; restart or upgrade it".into());
     }
     if capabilities["delivery_restore_model"].as_bool() != Some(true) {
-        return Err(
-            "the installed Overlord cannot restore a model after refused continuation; restart or upgrade it",
-        );
+        return Err("the installed Overlord cannot restore a model after refused continuation; restart or upgrade it".into());
     }
     let binding: ac_agents::account::Binding =
         serde_json::from_value(record["account_binding"].clone())
@@ -258,10 +256,20 @@ fn ready(
         rows(ctx, task).map_err(|_| "the workspace state could not be read before recovery")?;
     authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
     binding
-        .verify(super::rotation::PROVIDER_KEYS)
+        .verify(accounts::PROVIDER_KEYS)
         .map_err(|_| "the OpenCode login no longer matches the start")?;
-    let credit = launch::go_credit(&binding, snapshot.as_ref());
-    Ok((pair, credit))
+    let quota = opencode::go_quota(&binding, snapshot.as_ref())?;
+    if !rotation_generated::free_limit_fallback(
+        true,
+        record["entry_go_fallback"] == true,
+        quota.positive,
+        quota.updated_at,
+        now_ms(),
+        quota.reset_at,
+    ) {
+        return Err("Go reading is not fresh and positive".into());
+    }
+    Ok(pair)
 }
 
 fn free_limit(
@@ -303,8 +311,8 @@ fn free_limit(
         show_condition(ctx, state, &state.reason.clone());
         return state.reason.clone();
     }
-    let (pair, credit) = match ready(ctx, record, pane, limit, sortie) {
-        Ok(values) => values,
+    let pair = match ready(ctx, record, pane, limit, sortie) {
+        Ok(pair) => pair,
         Err(reason) => {
             state.state = "blocked".into();
             state.reason = format!("Go fallback unavailable: {reason}");
@@ -312,24 +320,6 @@ fn free_limit(
             return state.reason.clone();
         }
     };
-    if !rotation_generated::free_limit_fallback(
-        true,
-        record["entry_go_fallback"] == true,
-        credit.positive,
-        credit.at_ms,
-        credit.now,
-        credit.reset,
-    ) {
-        let reason = if credit.reason.is_empty() {
-            "Go reading is not fresh and positive"
-        } else {
-            credit.reason
-        };
-        state.state = "blocked".into();
-        state.reason = format!("Go fallback unavailable: {reason}");
-        show_condition(ctx, state, &state.reason.clone());
-        return state.reason.clone();
-    }
     let retrying = state.had_uncertain;
     state.state = "uncertain".into();
     state.had_uncertain = true;

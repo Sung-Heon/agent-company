@@ -209,8 +209,8 @@ pub(super) fn tick(
     let gate = |board: Result<&Value>, cli: &str, snap: &Value| -> Result<_> {
         let settings = parse_starts(board).map_err(|e| e.to_string());
         ac_agents::worker::worker(cli).ok_or("unsupported CLI")?;
-        let account = super::rotation::discovered_binding(cli)?;
-        let secret = account.verified_provider_key(super::rotation::PROVIDER_KEYS)?;
+        let account = accounts::discovered_binding(cli)?;
+        let secret = account.verified_provider_key(accounts::PROVIDER_KEYS)?;
         let credits = super::admission::uses_credits(cli)
             .then(|| super::machines::live_credits(secret.as_ref()));
         let facts = super::admission::Facts {

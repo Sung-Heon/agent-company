@@ -1,12 +1,10 @@
-use super::super::{
-    admission::{Admitted, CliRefusal, Evidence, admit, uses_credits},
-    launch,
-};
+use super::super::admission::{Admitted, CliRefusal, Evidence, admit, uses_credits};
 use super::{Lane, Profile, Reading, profiled, routed, rules};
+use crate::worker::opencode;
 
 impl Reading {
     pub(super) fn routable(&self, agent: &str, models: &[String]) -> bool {
-        rules::route_ready(routed(agent), self.free) && launch::pair(agent, models).is_ok()
+        rules::route_ready(routed(agent), self.free) && opencode::pair(agent, models).is_ok()
     }
 
     pub(super) fn admit(

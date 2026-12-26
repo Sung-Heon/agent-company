@@ -1,91 +1,21 @@
 use super::Result;
-use super::{launch, overlord, pi_setup, rotation_generated, seat_settings, this_machine};
+use super::{
+    accounts::{
+        self, Entry, PROVIDER_KEYS, configured, discovered_binding, names_account, observable,
+    },
+    opencode, overlord, rotation_generated, seat_settings, this_machine,
+};
 use ac_agents::{
-    account::{Binding, GO_METERS},
+    account::Binding,
     worker::{WORKERS, worker},
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    fs,
     path::Path,
     time::Duration,
 };
-
-#[path = "rotation_blockers.rs"]
-mod rotation_blockers;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Entry {
-    pub agent: String,
-    pub account: String,
-    #[serde(rename = "enabled", default)]
-    _enabled: Option<bool>,
-}
-
-pub(super) fn discovering(path: &Path) -> Result<bool> {
-    if std::env::var_os("AC_WORKER_AGENTS").is_some_and(|v| !v.is_empty()) {
-        return Ok(false);
-    }
-    match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
-        Err(e) => Err(e.into()),
-        Ok(_) => Ok(false),
-    }
-}
-
-pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
-    if discovering(path)? {
-        return Ok(None);
-    }
-    let bytes = fs::read(path)
-        .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
-    if bytes.len() > 65536 {
-        return Err("Worker configuration exceeds 64 KiB".into());
-    }
-    let entries: Vec<Entry> = serde_json::from_slice(&bytes)?;
-    if entries.len() > 128 {
-        return Err("Worker configuration exceeds 128 entries".into());
-    }
-    let mut identities = HashSet::new();
-    for entry in &entries {
-        if entry.agent.trim().is_empty()
-            || entry.account.trim().is_empty()
-            || !identities.insert(&entry.agent)
-        {
-            return Err(
-                "Worker entries must have nonempty agent and account, and distinct agent names"
-                    .into(),
-            );
-        }
-    }
-    Ok(Some(entries))
-}
-
-pub(super) fn names_account(entries: &[Entry], agent: &str, account: &str) -> bool {
-    entries
-        .iter()
-        .any(|e| e.agent == agent && e.account == account)
-}
-
-pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
-    &crate::vault::worker_provider_key;
-
-pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
-    let binding = Binding::discover(agent, PROVIDER_KEYS)?;
-    if agent == "pi" {
-        pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;
-    }
-    Ok(binding)
-}
-
-pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
-    overlord::observes(caps, spec)
-        && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
-}
 
 pub(super) fn inventory() -> Value {
     let caps = this_machine::base()
@@ -117,17 +47,23 @@ pub(super) fn inventory() -> Value {
     )
 }
 
-pub(super) fn usage_unreadable(binding: &Binding) -> bool {
-    binding.route().is_some_and(|route| !route.readable)
-}
-
 /// One automatic choice: the CLI, its bound login and what it may run.
 pub(super) struct Selected {
     pub agent: String,
     pub admitted: super::admission::Admitted,
     pub binding: Binding,
-    pair: Option<launch::Pair>,
+    pair: Option<opencode::Pair>,
     fallback: bool,
+}
+
+impl Selected {
+    /// Writes what `launch::begin` reads back in the pane.
+    pub(super) fn record(&self, record: &mut Value) {
+        if let Some(pair) = &self.pair {
+            record["go_model"] = json!(pair.go);
+            record["go_fallback"] = json!(self.fallback);
+        }
+    }
 }
 
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
@@ -170,8 +106,14 @@ pub(super) fn select_with(
             }
             continue;
         }
-        let Some(binding) = rotation_blockers::discovered(spec.name, &mut opencode_reason) else {
-            continue;
+        let binding = match discovered_binding(spec.name) {
+            Ok(binding) => binding,
+            Err(error) => {
+                if spec.name == "opencode" {
+                    opencode_reason = Some(format!("OpenCode binding is unavailable: {error}"));
+                }
+                continue;
+            }
         };
         if config
             .as_ref()
@@ -186,7 +128,7 @@ pub(super) fn select_with(
             continue;
         }
         let listed = models.get(spec.name).map_or(&[][..], Vec::as_slice);
-        match launch::pair(spec.name, listed) {
+        match opencode::pair(spec.name, listed) {
             Ok(pair) => {
                 bindings.insert(spec.name, (binding, pair));
                 if spec.name == "opencode" {
@@ -224,9 +166,12 @@ pub(super) fn select_with(
                         b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
                     })
             };
-            let blocked =
-                |agent: &str| rotation_blockers::free_blocked(agent, &opencode_reason, &bindings);
-            let account = |agent: &str| bindings.get(agent).map(|(b, _)| b.account().to_string());
+            let blocked = || {
+                opencode_reason.clone().or_else(|| {
+                    let error = bindings.get("opencode")?.0.verify(PROVIDER_KEYS).err()?;
+                    Some(format!("OpenCode login verification failed: {error}"))
+                })
+            };
             let binding = |agent: &str| bindings.get(agent).map(|(b, _)| b);
             choose_with(
                 store,
@@ -237,7 +182,6 @@ pub(super) fn select_with(
                     available: &mut available,
                     binding: &binding,
                     free_blocked: &blocked,
-                    account: &account,
                     credits,
                     models,
                 },
@@ -252,7 +196,7 @@ pub(super) fn select_with(
         let checked = match bindings.get(choice.as_str()) {
             Some((binding, Some(pair))) if failed.is_none() => {
                 let fallback = rotation_generated::go_fallback(true, positive);
-                super::free_check::check(binding, pair, fallback)
+                opencode::check(binding, pair, fallback)
             }
             _ => Ok(()),
         };
@@ -274,96 +218,10 @@ pub(super) fn select_with(
     })
 }
 
-#[derive(serde::Serialize, Deserialize, Debug, Default)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Quota {
-    pub positive: bool,
-    pub updated_at: u64,
-    pub reset_at: Option<u64>,
-}
-
-impl Quota {
-    pub(super) fn fresh(&self, now: u64) -> bool {
-        rotation_generated::reading_fresh(self.updated_at, now, self.reset_at)
-    }
-}
-
-/// An unavailable feed provides no evidence of credit, even for a single CLI.
-pub(super) fn accounts(snapshot: &Value) -> &[Value] {
-    snapshot["accounts"].as_array().map_or(&[], Vec::as_slice)
-}
-
-pub(super) fn matching_account<'a>(
-    accounts: &'a [Value],
-    id: &str,
-    provider: &str,
-) -> Option<&'a Value> {
-    let mut matching = accounts
-        .iter()
-        .filter(|account| account["id"].as_str() == Some(id));
-    let account = matching.next()?;
-    (matching.next().is_none() && account["provider"].as_str() == Some(provider)).then_some(account)
-}
-
-pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
-    if !account["error"].is_null() {
-        return None;
-    }
-    let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
-    let provider = account["provider"].as_str();
-    let required: &[&str] = match provider {
-        Some("google") if account["gemini"] == true => &["7d", "5h"],
-        Some("muse") if windows.len() == 2 => &["window", "weekly"],
-        Some("go") if windows.len() == GO_METERS.len() => &GO_METERS.map(|(_, label)| label),
-        Some("google" | "muse" | "go") => return None,
-        _ => &[],
-    };
-    for label in required {
-        let mut same = windows.iter().filter(|w| w["label"] == *label);
-        let first = same.next()?;
-        let dated =
-            first["resets_at"].as_u64().is_some_and(|at| at > 0) || first["remaining"] == 0.0;
-        if same.next().is_some() || (provider != Some("go") && !dated) {
-            return None;
-        }
-    }
-    let mut positive = true;
-    let mut reset_at = None;
-    for window in windows {
-        if let Some(reset) = window.get("resets_at").filter(|r| !r.is_null()) {
-            let seconds = reset.as_u64()?;
-            if seconds != 0 {
-                let at = seconds.checked_mul(1000)?;
-                reset_at = Some(reset_at.map_or(at, |old: u64| old.min(at)));
-            }
-        }
-        let remaining = window["remaining"]
-            .as_f64()
-            .filter(|n| (0.0..=100.0).contains(n))?;
-        positive &= remaining > 0.0;
-    }
-    let q = Quota {
-        positive,
-        updated_at: account["updated_at"].as_u64()?,
-        reset_at,
-    };
-    q.fresh(now).then_some(q)
-}
-
-pub(super) fn model_quotas(account: &Value, now: u64) -> [Option<Quota>; 2] {
-    let other = account["other_windows"].as_array().map(|windows| {
-        let mut account = account.clone();
-        account["windows"] = windows.clone().into();
-        observed(&account, now).unwrap_or_default()
-    });
-    [observed(account, now), other]
-}
-
 struct Probe<'a> {
     available: &'a mut dyn FnMut(&Entry) -> bool,
     binding: &'a dyn Fn(&str) -> Option<&'a Binding>,
-    free_blocked: &'a dyn Fn(&str) -> Option<String>,
-    account: &'a dyn Fn(&str) -> Option<String>,
+    free_blocked: &'a dyn Fn() -> Option<String>,
     credits: &'a dyn Fn(&str) -> Option<super::machines::credit::Reading>,
     models: &'a BTreeMap<String, Vec<String>>,
 }
@@ -384,13 +242,14 @@ fn choose_with(
             .iter()
             .map(|spec| Entry {
                 agent: spec.name.into(),
-                account: (probe.account)(spec.name).unwrap_or_default(),
+                account: (probe.binding)(spec.name)
+                    .map_or_else(String::new, |b| b.account().to_owned()),
                 _enabled: None,
             })
             .collect()
     });
     let now = this_machine::now_ms();
-    let accounts = accounts(quotas);
+    let accounts = accounts::accounts(quotas);
     let (mut unknown, mut exhausted) = (0, 0);
     tx.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);")?;
     let last: Option<String> = tx
@@ -456,7 +315,7 @@ fn choose_with(
             }
         })
         .collect();
-    let note = (probe.free_blocked)("opencode")
+    let note = (probe.free_blocked)()
         .map(|note| format!("; {note}"))
         .unwrap_or_default();
     let choice = super::rotation_generated::choose(&last, &candidates)

@@ -1,5 +1,5 @@
 use super::{
-    Result, machines, overlord, rotation,
+    Result, accounts, machines, overlord,
     rotation_generated::{self as rules, Allowance, CliVerdict, Switch},
     seat_settings::Settings,
     this_machine,
@@ -89,7 +89,7 @@ impl Facts<'_> {
             cli,
             binding,
             this_machine::agents_path().ok().as_deref(),
-            rotation::accounts(self.quotas),
+            accounts::accounts(self.quotas),
             self.credits,
             now_ms(),
             models,
@@ -126,12 +126,12 @@ pub(super) fn decide(
 ) -> std::result::Result<(Vec<Allowance>, Allowance), CliRefusal> {
     let found = binding
         .is_none()
-        .then(|| rotation::discovered_binding(cli).ok())
+        .then(|| accounts::discovered_binding(cli).ok())
         .flatten();
     let binding = binding.or(found.as_ref());
     let account = binding.map(|b| b.account());
-    let unreadable = !uses_credits(cli) && binding.is_some_and(rotation::usage_unreadable);
-    let entries = match path.map(rotation::configured).transpose() {
+    let unreadable = !uses_credits(cli) && binding.is_some_and(accounts::usage_unreadable);
+    let entries = match path.map(accounts::configured).transpose() {
         Err(error) => {
             return Err(CliRefusal {
                 verdict: CliVerdict::SettingsUnreadable,
@@ -141,7 +141,7 @@ pub(super) fn decide(
         Ok(entries) => entries.flatten(),
     };
     let listed = entries.as_ref().is_some_and(|entries| {
-        account.is_some_and(|account| rotation::names_account(entries, cli, account))
+        account.is_some_and(|account| accounts::names_account(entries, cli, account))
     });
     if !listed && (entries.is_some() || unreadable) {
         let reason = if unreadable {
@@ -156,8 +156,8 @@ pub(super) fn decide(
         });
     }
     let [quota, other] = ac_agents::worker::worker(cli)
-        .and_then(|spec| rotation::matching_account(accounts, account?, spec.provider))
-        .map_or([None, None], |row| rotation::model_quotas(row, now_ms));
+        .and_then(|spec| accounts::matching_account(accounts, account?, spec.provider).ok())
+        .map_or([None, None], |row| accounts::model_quotas(row, now_ms));
     let free = cli == "opencode"
         && (binding.is_none() || models.first().is_some_and(|m| m.starts_with("opencode/")));
     let evidence = Evidence {
@@ -251,8 +251,8 @@ pub(super) fn is_gemini(model: Option<&str>) -> bool {
 
 pub(super) struct Evidence<'a> {
     pub uncounted: bool,
-    pub quota: Option<&'a rotation::Quota>,
-    pub other: Option<&'a rotation::Quota>,
+    pub quota: Option<&'a accounts::Quota>,
+    pub other: Option<&'a accounts::Quota>,
     pub credits: Option<&'a machines::credit::Reading>,
 }
 
@@ -367,7 +367,7 @@ pub(super) fn wake(settings: Result<Settings>) -> Admission {
     let mut admission = here(settings);
     if admission.stop.is_none()
         && let Err(error) =
-            this_machine::agents_path().and_then(|path| rotation::configured(&path).map(|_| ()))
+            this_machine::agents_path().and_then(|path| accounts::configured(&path).map(|_| ()))
     {
         admission.stop = Some(Stop::Unreadable(error.to_string()));
     }

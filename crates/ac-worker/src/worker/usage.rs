@@ -1,4 +1,4 @@
-use super::{Result, overlord, rotation, rotation_generated as rules, this_machine};
+use super::{Result, accounts, overlord, rotation_generated as rules, this_machine};
 use crate::storage;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -63,15 +63,15 @@ fn sample(root: &Path, snapshot: &Value, now: u64) -> Result<()> {
 }
 
 fn record_samples(tx: &Connection, snapshot: &Value, now: u64) -> Result<()> {
-    let accounts = rotation::accounts(snapshot);
+    let accounts = accounts::accounts(snapshot);
     for a in accounts {
         let (Some(id), Some(provider)) = (a["id"].as_str(), a["provider"].as_str()) else {
             continue;
         };
-        if id.is_empty() || rotation::matching_account(accounts, id, provider).is_none() {
+        if id.is_empty() || accounts::matching_account(accounts, id, provider).is_err() {
             continue;
         }
-        let Some(q) = rotation::observed(a, now) else {
+        let Ok(q) = accounts::observed(a, now) else {
             continue;
         };
         let mut windows = a["windows"]

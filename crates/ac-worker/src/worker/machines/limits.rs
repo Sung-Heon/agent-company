@@ -1,4 +1,5 @@
-use super::{BTreeMap, Path, now_ms, readings, rotation, rules};
+use super::{BTreeMap, Path, now_ms, readings, rules};
+use crate::worker::accounts;
 use serde_json::{Value, json};
 
 pub fn panel(root: &Path, snapshot: &Value) -> Value {
@@ -70,7 +71,7 @@ fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) ->
         .enumerate()
         .map(|(index, ((provider, id, cli), rows))| {
             if let Some((_, local)) = rows.iter().find(|(source, _)| *source == "Local")
-                && rotation::matching_account(rotation::accounts(snapshot), id, local["provider"].as_str().unwrap_or_default()).is_none()
+                && accounts::matching_account(accounts::accounts(snapshot), id, local["provider"].as_str().unwrap_or_default()).is_err()
             {
                 return json!({"provider":provider,"cli":cli,"id":index.to_string(),
                     "source":"Local","updated_at":0,"current":false,"windows":[],
@@ -80,7 +81,7 @@ fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) ->
             let mut best = None;
             for (source, a) in rows {
                 let updated = a["updated_at"].as_u64().unwrap_or_default();
-                let valid = rotation::observed(a, at).is_some();
+                let valid = accounts::observed(a, at).is_ok();
                 if !a["error"].is_null() {
                     let why = match a["error"].as_str() {
                         Some("login required") => "login required",

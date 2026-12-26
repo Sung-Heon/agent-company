@@ -93,6 +93,14 @@ impl Settings {
     }
 }
 
+pub(super) fn plain(value: &str) -> bool {
+    !value.is_empty()
+        && value.trim() == value
+        && !value.starts_with('-')
+        && !value.chars().any(char::is_control)
+        && value.len() <= 256
+}
+
 fn setting(db: &Connection, key: &str) -> Result<Option<i64>> {
     Ok(db
         .query_row(
@@ -216,7 +224,7 @@ pub fn execute(db: &Connection, request: &Request) -> Result<Value> {
             if cli == "agy" && (name.contains("neon") || name.contains("carbon")) {
                 return Err("agy cannot use Neon or Carbon models".into());
             }
-            if !super::launch::plain(model) || list.iter().filter(|m| *m == model).count() > 1 {
+            if !plain(model) || list.iter().filter(|m| *m == model).count() > 1 {
                 return Err(format!("Invalid or repeated model {model:?} for {cli}").into());
             }
         }

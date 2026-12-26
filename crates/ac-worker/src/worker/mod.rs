@@ -3,6 +3,7 @@ use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
+mod accounts;
 pub mod admission;
 pub mod commands;
 mod cron;
@@ -18,7 +19,6 @@ pub fn noted(request: Value) -> Result<Value> {
 pub fn retracted(request: &Value) -> Result<()> {
     cron_recovery::retract(request)
 }
-mod free_check;
 mod fresh;
 pub mod generated;
 pub mod holdings;
@@ -29,6 +29,7 @@ mod limit_recovery;
 pub mod machines;
 pub mod next;
 mod next_create;
+mod opencode;
 pub mod outcome;
 pub mod pi_setup;
 pub mod progress;
@@ -41,7 +42,8 @@ mod slot_reuse_tests;
 mod sweep;
 pub mod this_machine;
 mod view;
-use launch::{KEPT, begin, entry_config, record_fallback};
+use launch::{KEPT, begin};
+use opencode::{entry_config, record_fallback};
 use slot_files::held;
 pub use this_machine::base;
 pub use view::repository;
@@ -100,7 +102,7 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5], landing: LandingLoad) -
     };
     let named = match &selected {
         None if ac_agents::account::start_binds_its_login(requested)? => {
-            Some(rotation::discovered_binding(requested)?)
+            Some(accounts::discovered_binding(requested)?)
         }
         _ => None,
     };
@@ -242,7 +244,7 @@ fn enter(name: &str) -> Result<()> {
             return Err(error);
         }
     };
-    let snapshot = launch::entry_quotas(&record);
+    let snapshot = opencode::entry_quotas(&record);
     let mut provider_key = None;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
@@ -255,7 +257,7 @@ fn enter(name: &str) -> Result<()> {
                     return Err(error.into());
                 }
             };
-        match binding.verified_provider_key(rotation::PROVIDER_KEYS) {
+        match binding.verified_provider_key(accounts::PROVIDER_KEYS) {
             Ok(read) => provider_key = read,
             Err(error) => {
                 record_not_started(error.to_string())?;
@@ -394,7 +396,7 @@ fn enter(name: &str) -> Result<()> {
             agent_name,
             binding.as_ref(),
             path.as_deref(),
-            rotation::accounts(&snap),
+            accounts::accounts(&snap),
             credits.as_ref(),
             this_machine::now_ms(),
             &models,

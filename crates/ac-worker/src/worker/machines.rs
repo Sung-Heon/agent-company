@@ -1,6 +1,6 @@
 //! A worker inventory is a reading on one host. No profile, command, account or URL leaves it.
 use super::{
-    Result, overlord, rotation,
+    Result, accounts, overlord, rotation,
     rotation_generated::{self as rules, Mobility},
     seat,
     this_machine::{self, now_ms},
@@ -96,9 +96,9 @@ struct Reading {
     profile: Profile,
     observer: Option<bool>,
     configured: Option<bool>,
-    quota: Option<rotation::Quota>,
+    quota: Option<accounts::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    other_quota: Option<rotation::Quota>,
+    other_quota: Option<accounts::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
     /// A configured OpenCode free route, which starts without a positive Go balance.
@@ -138,19 +138,19 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
     let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
-    let accounts = rotation::accounts(&quotas);
+    let accounts = accounts::accounts(&quotas);
     let config = this_machine::agents_path()
-        .and_then(|path| rotation::configured(&path))
+        .and_then(|path| accounts::configured(&path))
         .ok();
     let checked_at = now_ms();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = rotation::discovered_binding(spec.name);
-        let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
+        let binding = accounts::discovered_binding(spec.name);
+        let observer = caps.as_ref().map(|caps| accounts::observable(caps, spec));
         let verified = binding
             .as_ref()
             .ok()
-            .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok());
+            .and_then(|b| b.verified_provider_key(accounts::PROVIDER_KEYS).ok());
         let profile = match &binding {
             Ok(_) if verified.is_some() => Profile::Recognized,
             Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
@@ -174,7 +174,7 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .map(|b| b.account());
         let free = spec.name == "opencode";
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if rotation::names_account(entries, spec.name, account));
+            if accounts::names_account(entries, spec.name, account));
         let configured = config.as_ref().map(|entries| entries.is_none() || listed);
         let route = binding
             .as_ref()
@@ -186,16 +186,16 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
-            ac_agents::account::profile_account(spec.name, rotation::PROVIDER_KEYS).ok()
+            ac_agents::account::profile_account(spec.name, accounts::PROVIDER_KEYS).ok()
         } else {
             None
         };
         let local = account
             .or(profile_only.as_deref())
-            .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
+            .and_then(|id| accounts::matching_account(accounts, id, spec.provider).ok());
         let [quota, other_quota] = local
             .filter(|_| profile == Profile::Recognized)
-            .map_or([None, None], |a| rotation::model_quotas(a, checked_at));
+            .map_or([None, None], |a| accounts::model_quotas(a, checked_at));
         // A failed refresh can retain older windows and their timestamp.
         let missing_cli_at = local
             .filter(|a| a["error"] == missing)

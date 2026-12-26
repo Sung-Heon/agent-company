@@ -311,7 +311,7 @@ fn each_missing_ground_blocks_the_switch_and_its_reason_leaves_with_the_worker()
         (quota(ACCOUNT, "go", now - 1_300_000, 70.0, None), "the Go reading is stale"),
         (quota(ACCOUNT, "go", u64::MAX, 70.0, None), "the Go reading is stale"),
         (quota(ACCOUNT, "go", now, 70.0, Some(now / 1000)), "the Go quota reset has passed"),
-        (quota("go:other", "go", now, 70.0, None), "no matching Go account in the quota feed"),
+        (quota("go:other", "go", now, 70.0, None), "the Go account is not in the quota feed"),
         (quota(ACCOUNT, "codex", now, 70.0, None), "the Go account provider does not match"),
         (failed, "the Go quota read failed"),
     ] {
