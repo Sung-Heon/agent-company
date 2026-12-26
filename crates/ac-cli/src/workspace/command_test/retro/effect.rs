@@ -67,6 +67,8 @@ fn an_improvement_survives_a_change_of_main() {
     claim(&w, "worker-says", "worker-c", &task, "stopped my own word");
     claim(&w, "not-main-yet", "worker-b", &task, "stopped before main");
     assert!(standing_of(&w, &task).ends_with("효과 미확인"));
+    accept(&w, "ws-seed-task", "unlinked");
+    assert!(!standing_of(&w, "ws-seed-task").contains("효과"));
     claim(
         &w,
         "main-says",

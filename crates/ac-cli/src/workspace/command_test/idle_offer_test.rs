@@ -251,8 +251,13 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
         assert_eq!(pool["resume_when"], next);
     }
     assert_eq!(candidates(&view), vec![json!(free)]);
-    assert!(view["idle_offer"]["goals"][0]["idle_seconds"].is_u64());
+    let idle = &view["idle_offer"]["goals"][0];
+    assert!(idle["idle_seconds"].is_u64());
+    let mut tasks = view["journal"]["tasks"].as_array().unwrap().iter();
+    let first = tasks.find(|t| t["id"] == "ws-request-task").unwrap();
+    assert_eq!(idle["idle_since"], first["reports"][0]["recorded_at"]);
     let pool = held(&view, &waiting).unwrap();
+    assert_eq!(pool["kind"], "waiting");
     assert_eq!(pool["grounds"], "The gate is blocked on CI");
     assert_eq!(pool["by"], "worker-a");
     assert_eq!(pool["resume_when"], "CI signal collected");

@@ -48,7 +48,7 @@ fn rows_stay_inside_the_budget_and_rotate_until_every_acceptance_was_compared() 
         "too-early",
         "commander",
         late,
-        "improved 9/12->1/10 timing",
+        &format!("improved 9/12->1/10 {}", "x".repeat(100)),
     );
     assert!(standing_of(&w, late).contains("비교 기회 없음"));
     claim(
@@ -67,6 +67,8 @@ fn rows_stay_inside_the_budget_and_rotate_until_every_acceptance_was_compared() 
         assert!(!shown(&w, &open).is_empty());
         looks += usize::from(shown(&w, &accepted).contains(late));
         if looks == 2 {
+            let view = w.show();
+            assert!(row(retro_body(&view), late).contains(&"x".repeat(70)));
             return;
         }
     }
