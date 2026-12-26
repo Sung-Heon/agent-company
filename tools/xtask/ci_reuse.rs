@@ -7,6 +7,11 @@ use std::path::Path;
 
 pub(super) const SUITES: [(&str, u64); 4] = [("formal", 1), ("rust", 6), ("web", 5), ("docs", 1)];
 
+pub(super) fn parts() -> Value {
+    let listed = SUITES.map(|(name, parts)| (name.to_owned(), json!(Vec::from_iter(1..=parts))));
+    Value::Object(listed.into_iter().collect())
+}
+
 fn suite_jobs() -> impl Iterator<Item = String> {
     SUITES.into_iter().flat_map(|(name, parts)| {
         (1..=parts).map(move |part| match parts {
@@ -85,13 +90,12 @@ pub(super) fn workflow_cases() -> Result {
             .split_once(&format!("\n  {name}:\n"))
             .ok_or("Missing suite job")?;
         let job = job.split("\n\n").next().unwrap_or_default();
-        let list: Vec<_> = (1..=parts).map(|part| part.to_string()).collect();
         assert!(
-            job.contains(&format!("part: [{}]\n", list.join(", ")))
+            job.contains(&format!("fromJSON(needs.plan.outputs.parts).{name} }}}}"))
                 && job.contains("CI_PART: ${{ matrix.part }}"),
-            "verify.yml must start each of the {parts} {name} parts"
+            "verify.yml must start the {name} parts that the plan lists"
         );
-        assert!(list.iter().all(|text| part_of(parts, text).is_ok()));
+        assert!((1..=parts).all(|part| part_of(parts, &part.to_string()).is_ok()));
         for bad in ["", "0", "all", &(parts + 1).to_string()] {
             assert!(part_of(parts, bad).is_err(), "{bad}");
         }
@@ -124,12 +128,7 @@ pub(super) fn reuse_cases(
         step(format!("Record tree for PR #7 base {base} merge {before}"))
     ]);
     let mut jobs = vec![verify];
-    jobs.extend(
-        [
-            "formal", "docs", "web (1)", "web (2)", "rust (1)", "rust (2)", "rust (3)",
-        ]
-        .map(job),
-    );
+    jobs.extend(suite_jobs().map(|name| job(&name)));
     let check = |base: &str, tree: &str, jobs: &[Value]| {
         matching_run(head, base, tree, 7, Some(9), |path| {
             if path.starts_with("actions/workflows/verify.yml/runs?") {

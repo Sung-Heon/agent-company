@@ -48,6 +48,7 @@ jobs:
       skip: ${{ steps.scope.outputs.skip }}
       tree: ${{ steps.scope.outputs.tree }}
       playwright: ${{ steps.scope.outputs.playwright }}
+      parts: ${{ steps.scope.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -129,11 +130,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     # Each part builds the tests and runs its share of every test binary.
-    # The plan job checks this list against the suite's parts in ci_reuse.rs.
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: ${{ fromJSON(needs.plan.outputs.parts).rust }}
     env:
       CARGO_INCREMENTAL: 0
     steps:
@@ -217,7 +217,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: ${{ fromJSON(needs.plan.outputs.parts).web }}
     env:
       CARGO_INCREMENTAL: 0
     steps:
