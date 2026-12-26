@@ -179,7 +179,7 @@ fn read_rows(file: &Path) -> Result<Vec<Row>> {
 }
 
 fn timings(revision: &str) -> Option<(Option<u64>, Option<Ci>)> {
-    if !super::landing::oid(revision) {
+    if !crate::journal::oid(revision) {
         return None;
     }
     let output = std::process::Command::new("git")
@@ -188,7 +188,7 @@ fn timings(revision: &str) -> Option<(Option<u64>, Option<Ci>)> {
         .ok()?;
     let commit = std::str::from_utf8(&output.stdout).ok()?.trim();
     let tree = commit.split_whitespace().next()?;
-    if !output.status.success() || !super::landing::oid(tree) {
+    if !output.status.success() || !crate::journal::oid(tree) {
         return None;
     }
     let local = text(&Path::new(".git/ac-verify").join(&tree[..2]))

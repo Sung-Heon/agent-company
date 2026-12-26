@@ -1,6 +1,5 @@
 use super::*;
 use crate::journal::generated::Phase;
-use crate::workspace::generated;
 use rusqlite::OptionalExtension;
 
 fn phase(db: &Connection, thread: &str) -> Result<Option<Phase>> {
@@ -64,7 +63,7 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
     let q = view.question;
     let phase = phase(db, thread)?;
     if q.thread != *thread
-        || !board::review_answers(
+        || !generated::review_answers(
             crate::workspace::lifecycle::main_session(db)?.as_ref() == Some(&request.actor),
             q.respondent == "commander",
             view.state,
@@ -85,11 +84,11 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
         later.first().map(String::as_str),
     )?;
     if let Some(text) = rationale {
-        operations::nonblank(text, "Reason for recognizing the answer")?;
+        messages::nonblank(text, "Reason for recognizing the answer")?;
     }
     let install = choice
         .strip_prefix("Install ")
-        .is_some_and(crate::workspace::landing::oid);
+        .is_some_and(crate::journal::oid);
     let reported = report.is_some()
         && phase == Some(Phase::Reported)
         && q.response_basis

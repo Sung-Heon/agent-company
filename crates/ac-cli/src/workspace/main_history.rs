@@ -2,7 +2,7 @@ use crate::workspace::Result;
 use rusqlite::Connection;
 use std::collections::HashSet;
 
-const HISTORY: &str = include_str!("../main_history.sql");
+const HISTORY: &str = include_str!("main_history.sql");
 
 /// Fills main's bind history from this connection's current snapshot for the
 /// queries that follow. Every call refills, so a read never sees history older
@@ -14,7 +14,10 @@ pub(in crate::workspace) fn ensure(db: &Connection) -> Result<()> {
     ensure_for(db, None)
 }
 
-pub(super) fn ensure_for(db: &Connection, only: Option<&HashSet<String>>) -> Result<()> {
+pub(in crate::workspace) fn ensure_for(
+    db: &Connection,
+    only: Option<&HashSet<String>>,
+) -> Result<()> {
     register(db)?;
     let mut within = "";
     if let Some(only) = only {

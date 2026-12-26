@@ -1,5 +1,5 @@
-/-! The review status a report card shows. Emitted from `Board.lean`. -/
-namespace AcBoard
+/-! The review status a report card shows. Emitted from `Publication.lean`. -/
+namespace AcPublication
 
 /-- The review status one line on a report card shows for that report's own commit, computed by
 the server from the reviews on the proposals of the task's conversations. A commitless report is
@@ -53,12 +53,12 @@ theorem a_commitless_report_is_unknown (blocked covered deliveredBlock : Bool) :
     reviewStatus false blocked covered deliveredBlock = .unknown := by simp [reviewStatus]
 
 theorem an_unresolved_finding_is_never_a_pass (hasCommit covered deliveredBlock : Bool) :
-    reviewStatus hasCommit true covered deliveredBlock ≠ .pass := by grind [AcBoard.reviewStatus]
+    reviewStatus hasCommit true covered deliveredBlock ≠ .pass := by grind [AcPublication.reviewStatus]
 
 theorem an_uncovered_review_is_unknown (hasCommit deliveredBlock : Bool) :
     reviewStatus hasCommit false false deliveredBlock = .unknown := by simp [reviewStatus]
 
 theorem a_delivered_block_is_never_a_pass (hasCommit blocked covered : Bool) :
-    reviewStatus hasCommit blocked covered true ≠ .pass := by grind [AcBoard.reviewStatus]
+    reviewStatus hasCommit blocked covered true ≠ .pass := by grind [AcPublication.reviewStatus]
 
-end AcBoard
+end AcPublication

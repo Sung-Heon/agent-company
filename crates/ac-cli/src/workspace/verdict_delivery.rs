@@ -1,4 +1,4 @@
-use super::operations::append_comment;
+use super::messages::append_comment;
 use super::types::{Command, Request};
 use crate::journal::{self, types::Task};
 use rusqlite::{Connection, OptionalExtension};

@@ -31,4 +31,45 @@ theorem edit_after_retractions (reporter : Bool) (seen current : Option Nat)
       ((rows.filter fun s => !removed.contains s).contains subject) = true ↔
     reporter = true ∧ seen = current ∧ (subject ∈ rows → subject ∉ removed) := by grind [AcWorkspace.editReading]
 
+/-- Replies and resolutions belong to the holder at the time of the response. -/
+def responder (followsMain bound assigned : Bool) : Bool := if followsMain then bound else assigned
+theorem responder_exactly (followsMain bound assigned : Bool) :
+    responder followsMain bound assigned = true ↔ (followsMain = true ∧ bound = true) ∨ (followsMain = false ∧ assigned = true) := by grind [AcWorkspace.responder]
+
+/-- How a message stands against what has been adopted and interpreted so far. -/
+inductive Mark where
+  | uncovered | recent | covered
+  deriving Repr, DecidableEq
+
+/-- `adopted` and `interpreted` count the messages the adopted knowledge and the latest
+interpretation read; `index` is the message's place in its conversation from zero. -/
+def mark (adopted interpreted : Option Nat) (index : Nat) : Mark :=
+  if adopted.any (· ≤ index) then .uncovered
+  else if interpreted.any (· ≤ index) then .recent
+  else .covered
+
+theorem a_message_is_uncovered_exactly_from_the_count_adoption_read (adopted interpreted : Option Nat)
+    (index : Nat) :
+    mark adopted interpreted index = .uncovered ↔ ∃ count, adopted = some count ∧ count ≤ index := by
+  cases adopted <;> cases interpreted <;> simp [mark] <;> (repeat' split) <;> simp_all <;> omega
+
+theorem a_message_is_recent_exactly_within_adoption_and_from_the_count_interpreted
+    (adopted interpreted : Option Nat) (index : Nat) :
+    mark adopted interpreted index = .recent ↔
+      (∀ count, adopted = some count → index < count) ∧
+        ∃ count, interpreted = some count ∧ count ≤ index := by
+  cases adopted <;> cases interpreted <;> simp [mark] <;> (repeat' split) <;> simp_all <;> omega
+
+/-- Whether a comment may name a report: only when it names one, that report exists, and it
+belongs to the same work the comment's conversation is about. An unbound comment is allowed. -/
+def reportBound (hasReport found sameWork : Bool) : Bool :=
+  !hasReport || (found && sameWork)
+
+theorem an_unbound_comment_is_always_allowed (found sameWork : Bool) :
+    reportBound false found sameWork = true := by simp [reportBound]
+
+theorem a_named_report_binds_exactly_with_an_existing_same_work_report
+    (found sameWork : Bool) :
+    reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
+
 end AcWorkspace

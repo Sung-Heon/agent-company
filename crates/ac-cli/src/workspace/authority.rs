@@ -10,7 +10,7 @@ pub(crate) fn decision_authority(db: &Connection, request: &Request) -> Result<O
     find(
         db,
         &request.actor,
-        super::operations::support::target_key(db, request)?.as_deref(),
+        super::messages::target_key(db, request)?.as_deref(),
         capability,
     )
 }
@@ -85,7 +85,7 @@ pub fn shut(root: &Path, actor: &str) -> Result<bool> {
 }
 
 pub fn registered(db: &Connection, name: &str) -> bool {
-    super::store::load_session(db, name).is_ok() && matches!(barred(db, name), Ok(false))
+    super::session_list::load_session(db, name).is_ok() && matches!(barred(db, name), Ok(false))
 }
 
 pub fn refuse_stand_in(capabilities: &[Capability]) -> Result<()> {
@@ -258,7 +258,7 @@ pub(super) fn retire_if_ended(db: &Connection, session: &str) -> Result<()> {
     if grant || commission {
         return Ok(());
     }
-    if let Ok(record) = super::store::load_session(db, session) {
+    if let Ok(record) = super::session_list::load_session(db, session) {
         super::reply_config::retire_session(&record.provider_session);
     }
     Ok(())
@@ -270,7 +270,7 @@ pub fn execute(
     request: &Request,
     at: &str,
 ) -> Result<serde_json::Value> {
-    use super::operations::nonblank;
+    use super::messages::nonblank;
     match &request.command {
         Command::Grant {
             session,
@@ -279,7 +279,7 @@ pub fn execute(
             source,
             reason,
         } => {
-            super::store::load_session(db, session)?;
+            super::session_list::load_session(db, session)?;
             nonblank(reason, "Grant rationale")?;
             if capabilities.is_empty() {
                 return Err("A grant must name its capabilities".into());
@@ -338,8 +338,8 @@ pub fn register(
     if !super::provider::generated::provider_kind(engine) {
         return Err("Provider kind must be a lowercase ASCII identifier of 1 to 64 bytes".into());
     }
-    super::operations::nonblank(provider_session, "Provider session")?;
-    super::operations::nonblank(label, "Session label")?;
+    super::messages::nonblank(provider_session, "Provider session")?;
+    super::messages::nonblank(label, "Session label")?;
     let document = serde_json::json!({"id":session,"engine":engine,"provider_session":provider_session,"label":label,"registered_at":at});
     db.execute(
         "INSERT INTO workspace_sessions(id,document) VALUES (?1,?2)",

@@ -9,7 +9,7 @@ use super::{
 use crate::{
     journal, storage,
     workspace::{
-        Result, generated as ws_generated, images, store, threads,
+        Result, generated as ws_generated, images, main_history, session_list, threads,
         types::{ConversationBasis, Thread},
     },
 };
@@ -35,7 +35,6 @@ const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND jso
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 pub(in crate::workspace) mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
-pub(in crate::workspace) mod main_history;
 mod observation;
 mod only;
 pub use observation::started;
@@ -202,7 +201,7 @@ pub(super) fn claim(
         Channel::Pane(_) => None,
     };
     let tx = journal::store::begin(db)?;
-    let session = store::load_session(&tx, id)?;
+    let session = session_list::load_session(&tx, id)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
     let mut due = vec![];
     for pending in pending(&tx, Some(&session.id), checks.refresh)? {
@@ -371,7 +370,7 @@ fn serve(
     (session, channel): (&str, Option<bool>),
     checks: Checks,
 ) -> Result<()> {
-    let session = store::load_session(db, session)?;
+    let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let (known, mut detail, target): (Receiver, String, Option<(&HostRead, &OPane)>) = if hosts
         .is_empty()

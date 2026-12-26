@@ -1,8 +1,8 @@
 use super::{View, comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
-    perf::Phase, promises, push, readings, repositories, retro, schedule, store::history, threads,
-    types::*, wiki, wip, worker,
+    perf::Phase, promises, push, readings, repositories, retro, schedule, store::history, terminal,
+    threads, types::*, wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
@@ -113,7 +113,7 @@ fn project(
         && !rows
         && screen.is_none()
         && (viewer, session, task) == (Some("commander"), None, None))
-        .then(|| history::terminal::hear(root, &mains, &sessions));
+        .then(|| terminal::hear(root, &mains, &sessions));
     let mut grants = match &narrowed {
         Some(_) => authority::standing(tx)?,
         None => authority::grants(tx)?,
@@ -195,8 +195,8 @@ fn project(
             None => questions.clone(),
         };
         for asked in &mut asked_all {
-            if asked.state == board::generated::Asking::Yours {
-                asked.state = board::generated::Asking::Waiting;
+            if asked.state == crate::workspace::generated::Asking::Yours {
+                asked.state = crate::workspace::generated::Asking::Waiting;
             }
         }
         schedule::goal_check::read(
@@ -267,7 +267,7 @@ fn project(
     let mut wiki = match screen {
         _ if first || screen.is_some() => {
             let open = screen.and_then(|screen| screen.selected);
-            wiki::preview::preview(tx, root, &journal, &threads, open, first)?
+            board::preview::preview(tx, root, &journal, &threads, open, first)?
         }
         _ => wiki::project(tx, root, &threads)?,
     };
@@ -335,7 +335,7 @@ fn project(
             comment_facts,
         },
     )?;
-    let terminal = speech.map(history::terminal::read).transpose()?;
+    let terminal = speech.map(terminal::read).transpose()?;
     let reader = viewer.filter(|_| rows);
     let recent = super::recent::read(tx, reader, &visible, &goals, (all_asked, &mains))?;
     if let Some(history) = history.as_mut() {
@@ -388,7 +388,7 @@ fn project(
             .iter()
             .find(|t| screen.selected == Some(&t.thread.id));
         let cards = super::linked::cards(open.map(|t| &t.thread), &interpretations, &journal);
-        wiki::preview::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
+        board::preview::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
     }
     let seat = worker::machines::seat(root, tx, &journal, &sessions);
     let links = match kind {

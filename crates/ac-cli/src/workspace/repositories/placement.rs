@@ -1,7 +1,7 @@
 use super::generated;
 use crate::{
     journal::{store, types::Mission},
-    workspace::{Command, Request, Result, lifecycle, operations},
+    workspace::{Command, Request, Result, lifecycle, messages},
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -75,11 +75,11 @@ pub fn place(db: &Connection, request: &Request) -> Result<Value> {
     else {
         return Err("Expected a goal placement".into());
     };
-    operations::nonblank(reason, "Placement reason")?;
-    operations::nonblank(area, "Area ID")?;
+    messages::nonblank(reason, "Placement reason")?;
+    messages::nonblank(area, "Area ID")?;
     let goal: Mission = store::load(db, "SELECT document FROM missions WHERE id=?1", mission)?;
     if let Some(title) = display_title {
-        operations::nonblank(title, "Display title")?;
+        messages::nonblank(title, "Display title")?;
     }
     if !generated::valid_title_edit(
         *mission_revision,

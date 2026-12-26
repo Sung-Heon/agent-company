@@ -4,7 +4,7 @@ use super::{
     head,
     types::{Proposal, Publication},
 };
-use crate::{journal, storage, workspace::store::ReceiptUncertain};
+use crate::{journal, storage, workspace::uncertain::ReceiptUncertain};
 use rusqlite::{Connection, params};
 use std::path::Path;
 

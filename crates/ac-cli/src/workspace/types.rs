@@ -224,7 +224,7 @@ pub struct QuestionView {
     pub answer: Option<String>,
     pub superseded_by: Option<String>,
     pub current: bool,
-    pub state: super::board::generated::Asking,
+    pub state: super::generated::Asking,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds_html: String,
     #[serde(flatten)]
@@ -343,42 +343,11 @@ pub struct Comment {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amended: Option<super::amendments::Amended>,
     /// How the message stands against the adopted knowledge and the latest interpretation.
-    pub mark: super::board::generated::Mark,
+    pub mark: super::generated::Mark,
     /// Present only when the server recorded the author as main when the original was written.
     /// Absence means not main or unknown (older records); amendments never change it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub main_at_write: bool,
-}
-
-/// The boldest daily retro: its thread, window and next-time proposal.
-#[derive(Debug, Serialize)]
-pub struct RetroLatest {
-    pub id: String,
-    pub thread: String,
-    pub window_start: String,
-    pub window_end: String,
-    pub next_proposal: String,
-}
-
-/// The daily retro schedule and the latest retro it produced.
-#[derive(Debug, Serialize)]
-pub struct Retro {
-    /// The KST clock time as `HH:MM`, for example `09:00`.
-    pub time_kst: String,
-    /// The period in hours between retros.
-    pub period_hours: u64,
-    pub latest: Option<RetroLatest>,
-}
-
-/// The open-goal WIP limit and how many goals are now open.
-#[derive(Debug, Serialize)]
-pub struct Wip {
-    /// The commander-set maximum number of goals that may stay open.
-    pub max_open_goals: u64,
-    /// How many goals are currently not closed.
-    pub open_goals: u64,
-    /// Whether a new goal is now refused until one closes or the limit rises.
-    pub full: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -397,5 +366,13 @@ pub struct WorkerLimit {
 pub struct WorkerIdle {
     pub provider_session: String,
     pub finished_at: u64,
-    pub stage: super::worker::generated::Idle,
+    pub stage: Idle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    Observed,
+    Alert,
+    Closed,
 }

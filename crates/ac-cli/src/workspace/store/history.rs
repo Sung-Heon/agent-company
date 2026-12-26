@@ -3,14 +3,12 @@ use crate::journal;
 use crate::workspace::{
     self, Result,
     promises::Promise,
+    terminal,
     types::{Comment, Thread},
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::HashMap;
-
-#[path = "terminal.rs"]
-pub(in crate::workspace) mod terminal;
 
 #[derive(Default, serde::Serialize)]
 pub struct History {
@@ -197,7 +195,7 @@ fn journal_with(
 
 pub(super) fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
-        revision.amended = workspace::amendments::later(tx, &revision.source)?;
+        revision.amended = later(tx, &revision.source)?;
     }
     // No gate table enriches nothing; other read failures fail the show.
     let mut gates = HashMap::new();
@@ -237,4 +235,24 @@ pub(super) fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<
         }
     }
     Ok(())
+}
+
+fn later(db: &Connection, source: &journal::Source) -> Result<Option<Value>> {
+    if source.session != "ac.workspace" {
+        return Ok(None);
+    }
+    let cited: Option<(String, i64)> = db
+        .query_row(
+            "SELECT id,0 FROM workspace_comments WHERE id=?1 UNION ALL SELECT comment,sequence FROM workspace_amendments WHERE id=?1",
+            [&source.event],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((comment, cited)) = cited else {
+        return Ok(None);
+    };
+    let cited = Some(u64::try_from(cited)?);
+    Ok(workspace::amendments::latest(db, &comment)?
+        .filter(|amended| workspace::delivery::generated::correction(cited, amended.sequence))
+        .map(|amended| serde_json::json!({"message":comment,"id":amended.id,"at":amended.at,"digest":amended.digest})))
 }

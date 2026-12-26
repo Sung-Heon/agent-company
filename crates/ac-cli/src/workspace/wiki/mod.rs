@@ -1,15 +1,14 @@
-mod files;
+pub(super) mod files;
 pub(super) mod generated;
-pub(in crate::workspace) mod preview;
 mod publication;
-mod reviews;
-mod types;
-mod view;
+pub(super) mod reviews;
+pub(super) mod types;
+pub(super) mod view;
 
 use super::{
     Result, authority,
     generated::Facts,
-    operations::nonblank,
+    messages::nonblank,
     threads,
     types::{Capability, Command, Request, Target},
 };
@@ -38,7 +37,7 @@ pub fn decisions_for(db: &Connection, thread: &str) -> Result<Vec<types::Decisio
     decisions_before(db, thread, None)
 }
 
-fn decisions_before(
+pub(super) fn decisions_before(
     db: &Connection,
     thread: &str,
     proposal: Option<&str>,
@@ -292,7 +291,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             let author_context = if request.actor == "commander" {
                 "commander".into()
             } else {
-                super::store::load_session(db, &request.actor)?.provider_session
+                super::session_list::load_session(db, &request.actor)?.provider_session
             };
             let assessment = if let Target::Task { id } = threads::target(db, thread)? {
                 let task: Task =

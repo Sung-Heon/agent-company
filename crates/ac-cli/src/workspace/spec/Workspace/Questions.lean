@@ -1,6 +1,6 @@
 import Emit
 
-namespace AcBoard
+namespace AcWorkspace
 open AcJournal (Phase)
 
 /-- How a question reads to the one looking at it. -/
@@ -19,7 +19,7 @@ def asking (answered withdrawn superseded current mine : Bool) : Asking :=
 theorem only_the_respondent_of_a_current_open_question_is_asked
     (answered withdrawn superseded current mine : Bool) :
     asking answered withdrawn superseded current mine = .yours ↔
-      (answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true) := by grind [AcBoard.asking]
+      (answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true) := by grind [AcWorkspace.asking]
 
 /-- A question the viewer must decide: open, current and asked of the viewer, in a conversation
 whose work, if it has any, was not cancelled. -/
@@ -29,7 +29,7 @@ theorem a_question_is_a_decision_exactly_when_it_is_the_viewers_and_its_work_sta
     (answered withdrawn superseded current mine : Bool) (work : Option Phase) :
     decides (asking answered withdrawn superseded current mine) work = true ↔
       answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true ∧
-        work ≠ some .cancelled := by grind [AcBoard.asking, AcBoard.decides]
+        work ≠ some .cancelled := by grind [AcWorkspace.asking, AcWorkspace.decides]
 
 theorem a_question_on_cancelled_work_is_not_a_decision (state : Asking) :
     decides state (some .cancelled) = false := by simp [decides]
@@ -64,7 +64,7 @@ def replacement (explicit matchesLast sameContent : Bool) (state : Asking) : Rep
 /-- Reusing a live question is distinct from replaying a stored request key. -/
 theorem reuse_exactly_when_still_asked (explicit matchesLast same : Bool) (s : Asking) :
     replacement explicit matchesLast same s = .reuse ↔
-      explicit = false ∧ same = true ∧ (s = .waiting ∨ s = .yours) := by grind [AcBoard.replacement, AcBoard.unsettled]
+      explicit = false ∧ same = true ∧ (s = .waiting ∨ s = .yours) := by grind [AcWorkspace.replacement, AcWorkspace.unsettled]
 
 theorem an_open_question_is_replaced_only_by_name (explicit matchesLast same : Bool) (s : Asking)
     (asked : s = .waiting ∨ s = .yours) :
@@ -73,11 +73,11 @@ theorem an_open_question_is_replaced_only_by_name (explicit matchesLast same : B
 
 theorem settled_opens_fresh (matchesLast same : Bool) (s : Asking) :
     replacement false matchesLast same s = .fresh ↔
-      s = .answered ∨ s = .withdrawn ∨ s = .superseded := by grind [AcBoard.replacement, AcBoard.unsettled]
+      s = .answered ∨ s = .withdrawn ∨ s = .superseded := by grind [AcWorkspace.replacement, AcWorkspace.unsettled]
 
 theorem explicit_correction_ignores_content (matchesLast same : Bool) (s : Asking) :
     replacement true matchesLast same s =
-      if matchesLast ∧ s ≠ .withdrawn ∧ s ≠ .superseded then .replace else .refuse := by grind [AcBoard.replacement, AcBoard.unsettled]
+      if matchesLast ∧ s ≠ .withdrawn ∧ s ≠ .superseded then .replace else .refuse := by grind [AcWorkspace.replacement, AcWorkspace.unsettled]
 
 def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase) : Bool :=
   main && commander && state == .waiting && !(work == some .cancelled)
@@ -98,6 +98,14 @@ def undecided (task : String) (target : Option String) (affects : List String) (
 theorem work_is_undecided_exactly_by_an_unsettled_question_about_it (task : String)
     (target : Option String) (affects : List String) (state : Asking) :
     undecided task target affects state = true ↔
-      state ≠ .answered ∧ state ≠ .withdrawn ∧ state ≠ .superseded ∧ (target = some task ∨ task ∈ affects) := by grind [AcBoard.undecided, AcBoard.unsettled]
+      state ≠ .answered ∧ state ≠ .withdrawn ∧ state ≠ .superseded ∧ (target = some task ∨ task ∈ affects) := by grind [AcWorkspace.undecided, AcWorkspace.unsettled]
 
-end AcBoard
+/-- Only a question for the commander may replace one asked of the commander, open or answered,
+so another actor cannot clear a pending or held decision by asking again. -/
+def displacesCommander (replaces lastCommander nextCommander : Bool) : Bool :=
+  replaces && lastCommander && !nextCommander
+
+theorem only_a_commander_question_replaces_a_commander_question (replaces next : Bool)
+    (h : displacesCommander replaces true next = false) : replaces = false ∨ next = true := by grind [AcWorkspace.displacesCommander]
+
+end AcWorkspace

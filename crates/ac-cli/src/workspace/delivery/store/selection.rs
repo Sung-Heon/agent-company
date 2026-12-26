@@ -128,7 +128,7 @@ pub(in crate::workspace) fn check_report(
     session: &str,
     sortie: &str,
 ) -> Result<()> {
-    let engine = super::store::load_session(db, session)?.engine;
+    let engine = super::session_list::load_session(db, session)?.engine;
     // Only the request log orders takes, posts and edits together. Neither the
     // per-table sequences nor timestamps can distinguish all three events.
     let taken = u64::try_from(db.query_row(

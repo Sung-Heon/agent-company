@@ -223,7 +223,7 @@ pub(in crate::workspace) fn report_wait(
     }
     if let Some(open) = relevant
         .iter()
-        .find(|v| crate::workspace::board::generated::unsettled(v.state))
+        .find(|v| crate::workspace::generated::unsettled(v.state))
     {
         return Ok(Some(
             json!({"question":open.question.id, "respondent":open.question.respondent, "answer":null,"state":open.state}),

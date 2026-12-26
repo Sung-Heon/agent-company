@@ -1,4 +1,4 @@
-use super::{Result, generated, operations::nonblank, types::*};
+use super::{Result, generated, messages::nonblank, types::*};
 use crate::journal;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -60,7 +60,7 @@ pub struct NamedSession {
 
 impl Mains {
     pub fn read(db: &Connection) -> Result<Self> {
-        super::delivery::main_history::ensure_binds(db)?;
+        super::main_history::ensure_binds(db)?;
         let mut mains = Self::default();
         let mut stmt = db.prepare("SELECT session, moves FROM main_binds")?;
         let mut rows = stmt.query([])?;
@@ -203,7 +203,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut generated::Fact
                     || c.session.as_deref() == Some(&request.actor)
                     || request.actor == *session);
             facts.enrolled = c.commission.sessions.contains(session)
-                && super::store::load_session(db, session).is_ok();
+                && super::session_list::load_session(db, session).is_ok();
         }
     }
     Ok(())
@@ -227,7 +227,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             nonblank(reason, "Commission rationale")?;
             let mut unique = std::collections::BTreeSet::new();
             for session in sessions {
-                super::store::load_session(db, session)?;
+                super::session_list::load_session(db, session)?;
                 if !unique.insert(session) {
                     return Err("Enrollment must not repeat a session".into());
                 }
@@ -276,7 +276,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Commission generation or revocation changed; read it again".into());
             }
             let routed = db.execute("UPDATE workspace_threads SET session=?1,generation=generation+1 WHERE route_role='main'",[session])?;
-            super::store::terminal::acknowledge_answered(db, at)?;
+            super::terminal::acknowledge_answered(db, at)?;
             Ok(
                 json!({"commission":commission,"generation":generation+1,"session":session,"previous":previous,"rerouted":routed,"reason":reason,"evidence":evidence,"reconciliation":"Inspect outstanding tasks, pending publications and uncertain effects; routing does not transfer an existing sortie."}),
             )

@@ -1,8 +1,7 @@
-use super::generated::Idle;
 use super::{Result, client, generated, overlord, reclaim::named};
 use crate::workspace::{
     task_time::timestamp,
-    types::{WorkerIdle, WorkerLimit},
+    types::{Idle, WorkerIdle, WorkerLimit},
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -13,35 +12,32 @@ pub(super) fn active<'a>(task: &'a Value, name: &str) -> Option<&'a Value> {
     (task["state"]["phase"] == "running" && current["owner"] == name).then_some(current)
 }
 
-impl WorkerLimit {
-    pub(crate) fn notice_key(&self, sortie: &str) -> String {
-        let episode = generated::limit_episode(sortie, &self.kind, self.after_seq);
-        format!(
-            "worker-limit-{}",
-            crate::storage::digest(episode.as_bytes())
-        )
-    }
+pub(in crate::workspace) fn notice_key(limit: &WorkerLimit, sortie: &str) -> String {
+    let episode = generated::limit_episode(sortie, &limit.kind, limit.after_seq);
+    format!(
+        "worker-limit-{}",
+        crate::storage::digest(episode.as_bytes())
+    )
+}
 
-    pub(crate) fn qualifies(
-        &self,
-        taken: &str,
-        standing: generated::Standing,
-        assigned: bool,
-        same: bool,
-    ) -> bool {
-        let Some(start) = millis(taken) else {
-            return false;
-        };
+pub(in crate::workspace) fn qualifies(
+    limit: &WorkerLimit,
+    taken: &str,
+    standing: generated::Standing,
+    assigned: bool,
+    same: bool,
+) -> bool {
+    millis(taken).is_some_and(|start| {
         generated::limit_alert(
             standing,
             assigned,
             same,
-            &self.kind,
+            &limit.kind,
             start,
-            self.failed_at,
-            self.finished_at,
+            limit.failed_at,
+            limit.finished_at,
         )
-    }
+    })
 }
 
 pub(in crate::workspace) fn millis(text: &str) -> Option<u64> {
@@ -125,7 +121,7 @@ impl Episode {
     }
 }
 
-fn idle_key(sortie: &str, finished: u64, stage: Idle) -> String {
+pub(in crate::workspace) fn idle_key(sortie: &str, finished: u64, stage: Idle) -> String {
     // 12 + 64 + 1 + at most 16 hex digits + 2 fits the 96-byte request key.
     let tag = match stage {
         Idle::Observed => "o",
@@ -135,19 +131,15 @@ fn idle_key(sortie: &str, finished: u64, stage: Idle) -> String {
     format!("{}{finished:x}-{tag}", prefix(sortie))
 }
 
-impl WorkerIdle {
-    pub(in crate::workspace) fn key(&self, sortie: &str) -> String {
-        idle_key(sortie, self.finished_at, self.stage)
-    }
-
-    pub(in crate::workspace) fn valid(&self, taken: &str, now: u64, last: &Episode) -> bool {
+impl Episode {
+    pub(in crate::workspace) fn admits(&self, idle: &WorkerIdle, taken: &str, now: u64) -> bool {
         generated::advance(
-            last.finished,
-            self.finished_at,
-            last.stage.unwrap_or(Idle::Closed),
-            self.stage,
+            self.finished,
+            idle.finished_at,
+            self.stage.unwrap_or(Idle::Closed),
+            idle.stage,
         ) && millis(taken)
-            .is_some_and(|t| generated::idle_time(t, self.finished_at, now, self.stage))
+            .is_some_and(|t| generated::idle_time(t, idle.finished_at, now, idle.stage))
     }
 }
 
@@ -222,10 +214,10 @@ impl Check<'_> {
             })
         };
         let limit = limit(pane).filter(|l| {
-            pane.agent == "opencode" && l.qualifies(taken, standing, self.assigned, same)
+            pane.agent == "opencode" && qualifies(l, taken, standing, self.assigned, same)
         });
         if let Some(ref notice) = limit {
-            let id = notice.notice_key(sortie);
+            let id = notice_key(notice, sortie);
             if named(self.comments, "id", &json!(id)).is_none() {
                 command["worker_limit"] = json!(notice);
                 return sample(id, command, None);
@@ -256,12 +248,16 @@ impl Check<'_> {
             finished_at,
             stage: generated::first_stage(last.finished, finished_at, desired, first && working),
         };
-        if !idle.valid(taken, now, last) {
+        if !last.admits(&idle, taken, now) {
             return None;
         }
         command["worker_idle"] = json!(idle);
         let confirm = first && (working || desired == Idle::Alert);
-        sample(idle.key(sortie), command, confirm.then_some(idle))
+        sample(
+            idle_key(sortie, idle.finished_at, idle.stage),
+            command,
+            confirm.then_some(idle),
+        )
     }
 
     fn slot(&self, pane: &overlord::Pane, now: u64) -> Option<super::progress::State> {
@@ -293,7 +289,7 @@ impl Check<'_> {
                 .then_some(limit);
         }
         let taken = self.sortie["recorded_at"].as_str()?;
-        (pane.agent == "opencode" && limit.qualifies(taken, standing, self.assigned, same))
+        (pane.agent == "opencode" && qualifies(&limit, taken, standing, self.assigned, same))
             .then_some(limit)
     }
 

@@ -1,8 +1,8 @@
 use super::{history, snapshot, task_view};
 use crate::journal;
 use crate::workspace::{
-    Result, authority, board, conversation, delivery, landing::notice, lifecycle, mcp, officer,
-    promises, repositories, threads, types::*, wiki, wip, worker,
+    Result, authority, board, conversation, delivery, landing::notice, lifecycle, officer,
+    promises, relay, repositories, threads, types::*, wiki, wip, worker,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -97,7 +97,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             .rev()
             .filter(|c| c.actor == actor)
             .filter_map(|c| {
-                let proposal = mcp::goal_proposal(id, &c.id, &c.body)?;
+                let proposal = relay::goal_proposal(id, &c.id, &c.body)?;
                 Some(json!({"id":c.id,"recorded_at":c.recorded_at,"title":proposal["title"]}))
             })
             .take(5)

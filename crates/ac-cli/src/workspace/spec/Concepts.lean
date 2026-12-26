@@ -291,7 +291,7 @@ def syncs : List Sync := [
     .code "crates/ac-cli/src/workspace/lifecycle.rs"⟩,
   ⟨"reply-survives", "conversation.comment", "relief.inherit",
     "On a main route a valid reply still counts after relief because the author held main when writing it.",
-    .lean ``AcDelivery.responder_exactly⟩,
+    .lean ``AcWorkspace.responder_exactly⟩,
   ⟨"receipts-survive", "conversation.acknowledge", "relief.inherit",
     "On main duty an exact receipt keeps that version in history without presenting it again as incoming.",
     .lean ``AcDelivery.incoming_exactly⟩,

@@ -27,7 +27,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
         ..
     } = &request.command
         && comment.starts_with("mcp-")
-        && super::mcp::check_edit(db, thread, comment, &request.key, body)?
+        && super::relay::check_edit(db, thread, comment, &request.key, body)?
     {
         return check_peer(db, request, session, thread);
     }
@@ -50,7 +50,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     if !asking && reply_digest.is_none() {
         return Ok(());
     }
-    super::operations::nonblank(body, "Peer message")?;
+    super::messages::nonblank(body, "Peer message")?;
     if opinion_only == &Some(true)
         || outcome.is_some()
         || reason.is_some()
@@ -62,7 +62,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     if asking {
         check_peer(db, request, session, thread)?;
         if request.key.starts_with("mcp-") {
-            super::mcp::check_first(db, thread, &request.key, body)?;
+            super::relay::check_first(db, thread, &request.key, body)?;
         }
     }
     Ok(())
@@ -96,7 +96,7 @@ pub fn waiting(db: &Connection, asked: &[QuestionView]) -> Result<HashSet<String
     let mut waiting: HashSet<String> = owed(db, None, true, true)?
         .into_iter()
         .map(|owed| owed.thread)
-        .chain(super::store::terminal::unanswered(db)?)
+        .chain(super::terminal::unanswered(db)?)
         .collect();
     let open = asked.iter().filter(|q| q.current && q.answer.is_none());
     waiting.extend(open.map(|q| q.question.thread.clone()));
@@ -113,7 +113,7 @@ pub fn waiting(db: &Connection, asked: &[QuestionView]) -> Result<HashSet<String
 pub fn goal_proposals(db: &Connection, session: Option<&str>) -> Result<Vec<OwedReply>> {
     let asked: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id>='mcp-' AND id<'mcp.' AND substr(body,1,length(?1))=?1)",
-        [super::mcp::GOAL_LABEL],
+        [super::relay::GOAL_LABEL],
         |row| row.get(0),
     )?;
     if asked {
@@ -133,7 +133,7 @@ fn owed(
     commander: bool,
     every: bool,
 ) -> Result<Vec<OwedReply>> {
-    super::delivery::main_history::ensure_binds(db)?;
+    super::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
     let peers = only.is_none_or(|only| main.as_deref() == Some(only));
     let mut owed = Vec::new();
@@ -193,7 +193,7 @@ fn owed(
         if generated::reply_owed(true, message, reply, u64::try_from(resolution_order)?) {
             let body: String = row.get(4)?;
             let goal_proposal = if peer {
-                super::mcp::goal_proposal(&thread, &comment, &body)
+                super::relay::goal_proposal(&thread, &comment, &body)
             } else {
                 None
             };
@@ -245,7 +245,7 @@ pub fn resolve(
     digest: &str,
     reason: &str,
 ) -> Result<serde_json::Value> {
-    super::operations::nonblank(reason, "Resolution reason")?;
+    super::messages::nonblank(reason, "Resolution reason")?;
     let current = current(db, request, thread, source, digest)?;
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'resolved',?4,?5)", params![request.key, thread, current.comment, request.actor, reason])?;
     Ok(

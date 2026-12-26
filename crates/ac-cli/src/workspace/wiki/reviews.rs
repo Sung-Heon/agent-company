@@ -1,7 +1,7 @@
-use super::{Result, types::*};
+use super::{Result, generated as rules, types::*};
 use crate::{
     journal::{self, types::Task},
-    workspace::{board::generated as board, generated, operations::nonblank, types::Request},
+    workspace::{generated, messages::nonblank, types::Request},
 };
 use rusqlite::{Connection, params};
 use std::collections::{BTreeMap, HashSet};
@@ -25,7 +25,7 @@ fn evidence(items: &[journal::Evidence]) -> bool {
             .iter()
             .all(|e| !e.reference.trim().is_empty() && !e.observation.trim().is_empty())
 }
-use super::super::landing::oid;
+use crate::journal::oid;
 /// The head a review must name: the task's latest report commit, when the proposal's
 /// conversation is about a task whose latest report carries one. `None` means no head is
 /// expected (document-only work or a report without a commit). A new head therefore
@@ -50,7 +50,7 @@ fn expected_commit<'a>(proposal: &Proposal, task: Option<&'a Task>) -> Option<&'
 fn unresolved(entry: &RecordedReview) -> bool {
     entry.review.findings.iter().any(|f| {
         let settled = entry.dispositions.iter().find(|d| d.finding == f.id);
-        board::finding_unresolved(
+        rules::finding_unresolved(
             settled.is_some(),
             settled.is_some_and(|d| {
                 matches!(d.decision, Decision::ActBeforeShip | Decision::BundleAnyway)
@@ -60,7 +60,7 @@ fn unresolved(entry: &RecordedReview) -> bool {
     })
 }
 fn blocking(entry: &RecordedReview) -> bool {
-    board::review_blocking(
+    rules::review_blocking(
         entry.review.verdict == Verdict::Block,
         entry.review.findings.is_empty(),
         unresolved(entry),
@@ -109,7 +109,7 @@ fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     }
     Ok(entries)
 }
-pub(super) fn digest(reviews: &[RecordedReview]) -> Result<String> {
+pub(in crate::workspace) fn digest(reviews: &[RecordedReview]) -> Result<String> {
     let rows: Vec<_> = reviews
         .iter()
         .map(|r| (&r.id, r.disposition_history.len()))
@@ -146,7 +146,7 @@ pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
 }
 
 /// Read the history once so the proposal and its status use the same rows.
-pub(super) fn assessed(
+pub(in crate::workspace) fn assessed(
     db: &Connection,
     proposal: &Proposal,
     task: Option<&Task>,
@@ -170,9 +170,9 @@ pub(super) fn assessed(
 pub fn report_status(
     proposals: &[(&Proposal, &[RecordedReview])],
     commit: Option<&String>,
-) -> (board::ReviewStatus, Option<String>) {
+) -> (rules::ReviewStatus, Option<String>) {
     let Some(commit) = commit else {
-        return (board::review_status(false, false, false, false), None);
+        return (rules::review_status(false, false, false, false), None);
     };
     let (mut blocked, mut delivered_block, mut covered, mut receipt) = (false, false, false, None);
     for (proposal, all) in proposals {
@@ -190,7 +190,7 @@ pub fn report_status(
             .critique
             .as_ref()
             .map_or(0, |c| u64::from(c.required));
-        if board::review_covered(needed, credited.len() as u64) {
+        if rules::review_covered(needed, credited.len() as u64) {
             covered = true;
             receipt = receipt.or_else(|| {
                 credited
@@ -201,11 +201,11 @@ pub fn report_status(
         }
     }
     (
-        board::review_status(true, blocked, covered, delivered_block),
+        rules::review_status(true, blocked, covered, delivered_block),
         receipt,
     )
 }
-pub(super) fn cards(
+pub(in crate::workspace) fn cards(
     task: &Task,
     proposals: &[(&Proposal, &[RecordedReview])],
 ) -> impl Iterator<Item = ReportReview> {

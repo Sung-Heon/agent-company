@@ -3,6 +3,8 @@ pub const RULES: &str = "Workspace mutations require an authenticated actor and 
 
 pub const COMMAND_DESCRIPTIONS: &str = "[{\"fields\":{\"engine\":\"String\",\"label\":\"String\",\"provider_session\":\"String\",\"session\":\"String\"},\"operation\":\"register\",\"required_facts\":[\"authenticated\",\"administrator\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"scope\":\"super::types::Scope\",\"session\":\"String\",\"source\":\"crate::journal::Source\"},\"operation\":\"grant\",\"required_facts\":[\"authenticated\",\"administrator\"]},{\"fields\":{\"cancelled_peer\":\"Option<String>\",\"grant\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke\",\"required_facts\":[\"authenticated\",\"administrator\"]},{\"fields\":{\"body\":\"String\",\"consumer\":\"String\",\"repository\":\"Option<String>\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"title\":\"String\"},\"operation\":\"open\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"body\":\"String\",\"follow_up\":\"Option<String>\",\"image_releases\":\"Option<Vec<Option<String>>>\",\"images\":\"Option<Vec<String>>\",\"session\":\"Option<String>\",\"target\":\"super::types::Target\"},\"operation\":\"discuss\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"reason\":\"String\",\"revision\":\"u64\",\"target\":\"super::types::Target\",\"thread\":\"String\"},\"operation\":\"context\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"body\":\"String\",\"image_releases\":\"Option<Vec<Option<String>>>\",\"images\":\"Option<Vec<String>>\",\"in_reply_to\":\"Option<String>\",\"landing_review\":\"Option<bool>\",\"opinion_only\":\"Option<bool>\",\"outcome\":\"Option<String>\",\"reason\":\"Option<String>\",\"reply_digest\":\"Option<String>\",\"report\":\"Option<String>\",\"request_reply\":\"Option<bool>\",\"thread\":\"String\"},\"operation\":\"comment\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"expected\":\"Option<crate::journal::Expected>\",\"generation\":\"u64\",\"reason\":\"String\",\"resume_report\":\"Option<String>\",\"resume_trigger\":\"Option<String>\",\"seat_ready\":\"Option<bool>\",\"session\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"assign\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"generation\":\"u64\",\"peer_recall\":\"Option<bool>\",\"session\":\"String\",\"thread\":\"String\"},\"operation\":\"return_thread\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"task\":\"String\"},\"operation\":\"take\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"commit\":\"Option<String>\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"gate\":\"Option<crate::journal::Gate>\",\"sortie\":\"String\",\"summary\":\"String\",\"task\":\"String\"},\"operation\":\"report\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"after\":\"Option<Vec<String>>\",\"commit\":\"Option<String>\",\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"resume_when\":\"String\",\"sortie\":\"String\",\"task\":\"String\",\"uncertain\":\"bool\",\"worker_idle\":\"Option<super::types::WorkerIdle>\",\"worker_limit\":\"Option<super::types::WorkerLimit>\"},\"operation\":\"wait\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"report\":\"String\",\"summary\":\"String\",\"task\":\"String\",\"verdict\":\"crate::journal::Verdict\"},\"operation\":\"assess\",\"required_facts\":[\"authenticated\",\"assess\"]},{\"fields\":{\"consumer\":\"String\",\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"requirements\":\"String\",\"task\":\"String\",\"title\":\"String\"},\"operation\":\"revise\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"task\":\"String\"},\"operation\":\"cancel\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"comment\":\"String\",\"digest\":\"String\",\"thread\":\"String\"},\"operation\":\"acknowledge\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"critique\":\"super::wiki::Critique\",\"markdown\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"propose\",\"required_facts\":[\"authenticated\",\"participant\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"proposal\":\"String\",\"review\":\"super::wiki::Review\",\"thread\":\"String\"},\"operation\":\"review\",\"required_facts\":[\"authenticated\",\"participant\",\"proposal\"]},{\"fields\":{\"dispositions\":\"Vec<super::wiki::Disposition>\",\"review\":\"String\",\"thread\":\"String\"},\"operation\":\"dispose\",\"required_facts\":[\"authenticated\",\"participant\",\"disposer\",\"proposal\"]},{\"fields\":{\"digest\":\"String\",\"proposal\":\"String\",\"thread\":\"String\"},\"operation\":\"publish\",\"required_facts\":[\"authenticated\",\"publish\",\"basis\",\"covered\",\"proposal\",\"previous\",\"reviewed\",\"decisions\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"role\":\"String\",\"scope\":\"super::types::Scope\",\"sessions\":\"Vec<String>\",\"source\":\"crate::journal::Source\"},\"operation\":\"commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke_commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"generation\":\"u64\",\"reason\":\"String\",\"session\":\"String\"},\"operation\":\"bind\",\"required_facts\":[\"authenticated\",\"lifecycle\",\"enrolled\"]},{\"fields\":{\"attention\":\"super::types::Attention\",\"basis\":\"super::wiki::Basis\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"links\":\"Vec<super::types::Target>\",\"next\":\"String\",\"summary\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"frame\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"about\":\"Option<super::types::QuestionSubject>\",\"affects\":\"Vec<super::types::Target>\",\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"evidence_html\":\"Option<String>\",\"grounds\":\"Option<String>\",\"images\":\"Option<Vec<String>>\",\"options\":\"Vec<String>\",\"respondent\":\"String\",\"supersedes\":\"Option<String>\",\"tailscale\":\"Option<super::types::question::Effect>\",\"thread\":\"String\"},\"operation\":\"question\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"image_releases\":\"Option<Vec<Option<String>>>\",\"images\":\"Option<Vec<String>>\",\"question\":\"String\",\"thread\":\"String\"},\"operation\":\"answer\",\"required_facts\":[\"authenticated\",\"participant\",\"respondent\",\"proposal\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"choice\":\"String\",\"comment\":\"String\",\"digest\":\"String\",\"question\":\"String\",\"rationale\":\"Option<String>\",\"reviewed\":\"Option<Vec<String>>\",\"thread\":\"String\"},\"operation\":\"recognize_answer\",\"required_facts\":[\"authenticated\",\"session\",\"manage\",\"basis\",\"covered\",\"previous\",\"proposal\"]},{\"fields\":{\"question\":\"String\",\"reason\":\"String\",\"thread\":\"String\"},\"operation\":\"withdraw_question\",\"required_facts\":[\"authenticated\",\"manage\",\"proposal\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"intent\":\"String\",\"mission\":\"Option<String>\",\"mission_revision\":\"Option<u64>\",\"reason\":\"String\",\"repository\":\"Option<String>\",\"source\":\"crate::journal::Source\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"interpret\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"consumer\":\"String\",\"in_reply_to\":\"Option<String>\",\"mission\":\"String\",\"mission_revision\":\"u64\",\"repository\":\"Option<String>\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"work\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"publication\":\"String\",\"reason\":\"String\",\"thread\":\"String\"},\"operation\":\"reconcile\",\"required_facts\":[\"authenticated\",\"manage\",\"proposal\"]},{\"fields\":{\"reason\":\"String\",\"seconds\":\"u64\",\"thread\":\"String\"},\"operation\":\"hold\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"edit_reading\":\"Option<super::types::ReadingEdit>\",\"readings\":\"Vec<super::types::Reading>\",\"settle_seconds\":\"Option<u64>\",\"unknown_seconds\":\"Option<u64>\",\"valid_seconds\":\"u64\"},\"operation\":\"observe\",\"required_facts\":[\"authenticated\",\"session\"]},{\"fields\":{\"report_sequence\":\"Option<u64>\",\"subjects\":\"Vec<String>\"},\"operation\":\"retract\",\"required_facts\":[\"authenticated\",\"session\"]},{\"fields\":{\"observed_at\":\"String\",\"reason\":\"String\",\"report_sequence\":\"u64\",\"reporter\":\"String\"},\"operation\":\"end_reporter\",\"required_facts\":[\"authenticated\",\"session\",\"manage\"]},{\"fields\":{\"body\":\"String\",\"comment\":\"String\",\"expected_digest\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"amend\",\"required_facts\":[\"authenticated\",\"participant\",\"author\"]},{\"fields\":{\"reason\":\"String\",\"remote\":\"Option<String>\",\"slug\":\"String\"},\"operation\":\"repository\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"area\":\"String\",\"display_title\":\"Option<String>\",\"mission\":\"String\",\"mission_revision\":\"Option<u64>\",\"previous\":\"Option<String>\",\"reason\":\"String\"},\"operation\":\"place_goal\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"body\":\"String\",\"deadline\":\"String\",\"outcome_kind\":\"Option<String>\",\"outcome_phase\":\"Option<String>\",\"outcome_reference\":\"Option<String>\",\"source\":\"String\",\"thread\":\"String\"},\"operation\":\"promise\",\"required_facts\":[\"authenticated\",\"participant\",\"session\"]},{\"fields\":{\"evidence\":\"Option<String>\",\"promise\":\"String\",\"reason\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"resolve_promise\",\"required_facts\":[\"authenticated\",\"participant\",\"session\",\"author\"]},{\"fields\":{\"outcome_kind\":\"Option<String>\",\"outcome_phase\":\"Option<String>\",\"outcome_reference\":\"Option<String>\",\"promise\":\"String\",\"thread\":\"String\"},\"operation\":\"rebind_promise\",\"required_facts\":[\"authenticated\",\"participant\",\"session\",\"author\"]},{\"fields\":{\"kind\":\"String\",\"reason\":\"Option<String>\",\"reference\":\"String\",\"source\":\"String\",\"thread\":\"String\"},\"operation\":\"message_outcome\",\"required_facts\":[\"authenticated\",\"participant\",\"session\"]},{\"fields\":{\"digest\":\"String\",\"reason\":\"String\",\"source\":\"String\",\"thread\":\"String\"},\"operation\":\"resolve_reply\",\"required_facts\":[\"authenticated\",\"participant\",\"session\"]},{\"fields\":{\"limit\":\"u64\",\"reason\":\"String\"},\"operation\":\"wip\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"hour\":\"u64\",\"minute\":\"u64\",\"period_hours\":\"u64\",\"reason\":\"String\"},\"operation\":\"retro\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"enabled\":\"bool\",\"expected\":\"u64\",\"models\":\"Option<std::collections::BTreeMap<String, Vec<String>>>\",\"reason\":\"String\",\"skip\":\"Vec<String>\"},\"operation\":\"seat_loop\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"mission\":\"String\",\"mission_revision\":\"u64\",\"outcome\":\"crate::journal::GoalOutcome\",\"reason\":\"String\",\"work_key\":\"String\"},\"operation\":\"conclude_goal\",\"required_facts\":[\"authenticated\",\"manage\"]}]";
 
+use crate::journal::generated::Phase;
+
 /// A partial removal does not advance the report. Only removal of this subject
 /// invalidates a single-subject edit. Other subjects come from the writer's transaction.
 #[rustfmt::skip]
@@ -522,6 +524,179 @@ pub fn identity(looked: bool, proxied: bool, login: &Option<String>, sent: &[Str
     }
 }
 
+/// How a question reads to the one looking at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Asking {
+    Answered,
+    Withdrawn,
+    Superseded,
+    Stale,
+    Waiting,
+    Yours,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn asking(answered: bool, withdrawn: bool, superseded: bool, current: bool, mine: bool) -> Asking {
+    if answered {
+        Asking::Answered
+    } else if withdrawn {
+        Asking::Withdrawn
+    } else if superseded {
+        Asking::Superseded
+    } else if !current {
+        Asking::Stale
+    } else if !mine {
+        Asking::Waiting
+    } else {
+        Asking::Yours
+    }
+}
+
+/// A question the viewer must decide: open, current and asked of the viewer, in a conversation
+/// whose work, if it has any, was not cancelled.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn decides(state: Asking, work: Option<Phase>) -> bool {
+    (state == Asking::Yours) && !(work == Some(Phase::Cancelled))
+}
+
+/// A question nobody has settled: still awaiting a response or a new proposal.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn unsettled(x: Asking) -> bool {
+    match x {
+        Asking::Answered => false,
+        Asking::Withdrawn => false,
+        Asking::Superseded => false,
+        _ => true,
+    }
+}
+
+/// An explicit link can cross retro periods. Older stores also have unlinked questions.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn successor(answered: bool, withdrawn: bool, linked: &Option<String>, later: &Option<String>) -> Option<String> {
+    if withdrawn {
+        None
+    } else if linked.is_some() {
+        linked.to_owned()
+    } else if answered {
+        None
+    } else {
+        later.to_owned()
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn can_withdraw(same_thread: bool, state: Asking) -> bool {
+    same_thread && unsettled(state)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replacement {
+    Refuse,
+    Reuse,
+    Replace,
+    Fresh,
+}
+
+/// A correction can still cite the last answered question when no other ask intervened.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn replacement(explicit: bool, matches_last: bool, same_content: bool, state: Asking) -> Replacement {
+    if explicit {
+        if matches_last && (unsettled(state) || (state == Asking::Answered)) {
+            Replacement::Replace
+        } else {
+            Replacement::Refuse
+        }
+    } else if !unsettled(state) {
+        Replacement::Fresh
+    } else if (state == Asking::Waiting) || (state == Asking::Yours) {
+        if same_content {
+            Replacement::Reuse
+        } else {
+            Replacement::Refuse
+        }
+    } else {
+        Replacement::Replace
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_answers(main: bool, commander: bool, state: Asking, work: Option<Phase>) -> bool {
+    ((main && commander) && (state == Asking::Waiting)) && !(work == Some(Phase::Cancelled))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn possible_answer(commander: bool, comment: bool, same_thread: bool, later: bool) -> bool {
+    ((commander && comment) && same_thread) && later
+}
+
+/// Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
+/// about that work or names the work among what it affects. The work's phase plays no part, so a
+/// question on accepted work still shows.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn undecided(task: &str, target: &Option<String>, affects: &[String], state: Asking) -> bool {
+    unsettled(state) && (&[target.to_owned().into_iter().collect::<Vec<_>>(), affects.to_owned()].concat()).iter().any(|candidate| *candidate == *task)
+}
+
+/// Whether a comment may name a report: only when it names one, that report exists, and it
+/// belongs to the same work the comment's conversation is about. An unbound comment is allowed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn report_bound(has_report: bool, found: bool, same_work: bool) -> bool {
+    !has_report || (found && same_work)
+}
+
+/// How a message stands against what has been adopted and interpreted so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mark {
+    Uncovered,
+    Recent,
+    Covered,
+}
+
+/// `adopted` and `interpreted` count the messages the adopted knowledge and the latest
+/// interpretation read; `index` is the message's place in its conversation from zero.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn mark(adopted: Option<u64>, interpreted: Option<u64>, index: u64) -> Mark {
+    if adopted.is_some_and(|x_1| (x_1 <= index)) {
+        Mark::Uncovered
+    } else if interpreted.is_some_and(|x| (x <= index)) {
+        Mark::Recent
+    } else {
+        Mark::Covered
+    }
+}
+
+/// Only a question for the commander may replace one asked of the commander, open or answered,
+/// so another actor cannot clear a pending or held decision by asking again.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn displaces_commander(replaces: bool, last_commander: bool, next_commander: bool) -> bool {
+    (replaces && last_commander) && !next_commander
+}
+
+/// Replies and resolutions belong to the holder at the time of the response.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn responder(follows_main: bool, bound: bool, assigned: bool) -> bool {
+    if follows_main {
+        bound
+    } else {
+        assigned
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Action {
@@ -802,6 +977,74 @@ impl crate::test_lean::Case for Identity {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Asking {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Answered" => Self::Answered,
+            "Withdrawn" => Self::Withdrawn,
+            "Superseded" => Self::Superseded,
+            "Stale" => Self::Stale,
+            "Waiting" => Self::Waiting,
+            "Yours" => Self::Yours,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Answered => serde_json::json!(["Answered"]),
+            Self::Withdrawn => serde_json::json!(["Withdrawn"]),
+            Self::Superseded => serde_json::json!(["Superseded"]),
+            Self::Stale => serde_json::json!(["Stale"]),
+            Self::Waiting => serde_json::json!(["Waiting"]),
+            Self::Yours => serde_json::json!(["Yours"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Replacement {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Refuse" => Self::Refuse,
+            "Reuse" => Self::Reuse,
+            "Replace" => Self::Replace,
+            "Fresh" => Self::Fresh,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Refuse => serde_json::json!(["Refuse"]),
+            Self::Reuse => serde_json::json!(["Reuse"]),
+            Self::Replace => serde_json::json!(["Replace"]),
+            Self::Fresh => serde_json::json!(["Fresh"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Mark {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Uncovered" => Self::Uncovered,
+            "Recent" => Self::Recent,
+            "Covered" => Self::Covered,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Uncovered => serde_json::json!(["Uncovered"]),
+            Self::Recent => serde_json::json!(["Recent"]),
+            Self::Covered => serde_json::json!(["Covered"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -837,6 +1080,19 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "historical_source" => historical_source(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "replays" => replays(Case::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<String>>::read(&args[2])).show(),
         "identity" => identity(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2]), &<Vec<String>>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "decides" => decides(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "unsettled" => unsettled(Case::read(&args[0])).show(),
+        "successor" => successor(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3])).show(),
+        "can_withdraw" => can_withdraw(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "replacement" => replacement(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "review_answers" => review_answers(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "possible_answer" => possible_answer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),
+        "report_bound" => report_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "displaces_commander" => displaces_commander(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "responder" => responder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         _ => return None,
     })
 }

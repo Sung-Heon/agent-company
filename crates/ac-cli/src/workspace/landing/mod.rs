@@ -31,6 +31,7 @@ pub(crate) use bounded::{
 };
 
 use super::Result;
+use crate::journal::oid;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs::OpenOptions, path::Path};
@@ -42,12 +43,6 @@ pub struct Work {
     pub task: String,
     pub report: String,
     pub commit: String,
-}
-
-pub(crate) fn oid(s: &str) -> bool {
-    matches!(s.len(), 40 | 64)
-        && s.bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 pub(crate) fn queue_blocked(check: &Value) -> bool {

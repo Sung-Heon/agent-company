@@ -2,9 +2,11 @@ import Lean
 import Translate
 import Workspace.Answers
 import Workspace.Reviews
+import Workspace.Questions
 import Workspace.Requests
 import Workspace.Seat
 namespace AcWorkspace
+open AcJournal (Phase)
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
@@ -391,11 +393,27 @@ rust_module rules where
   emit_type Source
   emit_type Identity
   emit_fn identity
+  emit_type Asking "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn asking
+  emit_fn decides
+  emit_fn unsettled
+  emit_fn successor
+  emit_fn canWithdraw
+  emit_type Replacement
+  emit_fn replacement
+  emit_fn reviewAnswers
+  emit_fn possibleAnswer
+  emit_fn undecided
+  emit_fn reportBound
+  emit_type Mark "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn mark
+  emit_fn displacesCommander
+  emit_fn responder
 
 def rustSource : String :=
   "// Generated from workspace/spec/Workspace.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
   "pub const COMMAND_DESCRIPTIONS: &str = " ++ (Lean.Json.str commandDescriptions.compress).compress ++ ";\n\n" ++
-  rules.rust ++ rustCommands
+  "use crate::journal::generated::Phase;\n\n" ++ rules.rust ++ rustCommands
 
 end AcWorkspace

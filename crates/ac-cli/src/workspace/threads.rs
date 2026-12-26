@@ -12,7 +12,7 @@ pub fn target(db: &Connection, id: &str) -> Result<Target> {
     journal::store::load(db, "SELECT target FROM workspace_threads WHERE id=?1", id)
 }
 pub fn validate_target(db: &Connection, value: &Target) -> Result<()> {
-    use super::operations::nonblank;
+    use super::messages::nonblank;
     match value {
         Target::Task { id } => {
             let _: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", id)?;
@@ -22,7 +22,7 @@ pub fn validate_target(db: &Connection, value: &Target) -> Result<()> {
                 journal::store::load(db, "SELECT document FROM missions WHERE id=?1", id)?;
         }
         Target::Session { id } => {
-            super::store::load_session(db, id)?;
+            super::session_list::load_session(db, id)?;
         }
         Target::Main => (),
         Target::Document {
@@ -231,7 +231,7 @@ fn rows<C>(
 }
 pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()> {
     if let Some(id) = session {
-        super::store::load_session(db, id)?;
+        super::session_list::load_session(db, id)?;
     }
     db.execute(
         "UPDATE workspace_threads SET session=?2,route_role=NULL,generation=generation+1 WHERE id=?1",
@@ -312,7 +312,7 @@ pub fn initial_route(db: &Connection, thread: &str, session: Option<&str>) -> Re
         super::lifecycle::main_session(db)?
     };
     if let Some(id) = &receiver {
-        super::store::load_session(db, id)?;
+        super::session_list::load_session(db, id)?;
     }
     db.execute(
         "UPDATE workspace_threads SET session=?2,route_role=?3 WHERE id=?1",
@@ -329,7 +329,7 @@ pub fn context(
     reason: &str,
     at: &str,
 ) -> Result<serde_json::Value> {
-    super::operations::nonblank(reason, "Context change reason")?;
+    super::messages::nonblank(reason, "Context change reason")?;
     validate_target(db, target)?;
     let previous = self::target(db, thread)?;
     if previous.key() != target.key() {
@@ -367,7 +367,7 @@ pub fn hold(
         return Err("Not a hold request".into());
     };
     let seconds = *seconds;
-    super::operations::nonblank(reason, "Hold reason")?;
+    super::messages::nonblank(reason, "Hold reason")?;
     self::target(db, thread)?;
     if seconds > 86400 {
         return Err("A hold is at most 86400 seconds".into());

@@ -248,7 +248,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
                 report: None,
             },
         };
-        super::operations::append_comment(db, &request, &thread, &body, at)?;
+        super::messages::append_comment(db, &request, &thread, &body, at)?;
     }
     Ok(())
 }

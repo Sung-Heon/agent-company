@@ -103,7 +103,7 @@ pub(in crate::workspace) fn render(content: &str, published: bool) -> Result<Str
     Ok(sanitized_markdown(body, published))
 }
 
-pub(super) fn task_id(thread: &Thread) -> Option<&String> {
+pub(in crate::workspace) fn task_id(thread: &Thread) -> Option<&String> {
     match &thread.target {
         Target::Task { id } => Some(id),
         _ => None,
@@ -111,7 +111,7 @@ pub(super) fn task_id(thread: &Thread) -> Option<&String> {
 }
 
 // Proposals must follow the observed head. An adopted page must itself be that head.
-pub(super) fn current_and_covered(
+pub(in crate::workspace) fn current_and_covered(
     task: Option<&Task>,
     thread: &Thread,
     basis: Option<&Basis>,
@@ -260,8 +260,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
             || super::resolved(db, &thread.id)?;
         let published = thread.context.basis.previous.is_some();
-        let outstanding =
-            crate::workspace::board::generated::wiki_outstanding(completed, published);
+        let outstanding = generated::wiki_outstanding(completed, published);
         if outstanding {
             let proposed = proposals
                 .iter()
@@ -274,11 +273,8 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 thread: thread.id.clone(),
                 task: task_id(thread).cloned(),
                 owner: owner.to_owned(),
-                label: crate::workspace::board::generated::wiki_owed_label(owner, proposed),
-                needs_new_proposal: crate::workspace::board::generated::needs_new_proposal(
-                    outstanding,
-                    proposed,
-                ),
+                label: generated::wiki_owed_label(owner, proposed),
+                needs_new_proposal: generated::needs_new_proposal(outstanding, proposed),
             });
         }
     }

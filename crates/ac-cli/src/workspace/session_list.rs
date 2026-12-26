@@ -1,5 +1,6 @@
-use super::{Connection, Result, Session};
+use super::{Result, types::Session};
 use crate::journal;
+use rusqlite::Connection;
 
 pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
     journal::store::load(

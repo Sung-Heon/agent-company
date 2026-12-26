@@ -84,12 +84,19 @@ pub fn require_room(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct Wip {
+    pub max_open_goals: u64,
+    pub open_goals: u64,
+    pub full: bool,
+}
+
 /// The snapshot view of the limit: how many goals are open, the limit, and whether
 /// a new goal is now refused.
-pub fn view(db: &Connection, goals: &[super::board::Goal]) -> Result<super::types::Wip> {
+pub fn view(db: &Connection, goals: &[super::board::Goal]) -> Result<Wip> {
     let limit = limit(db)?;
     let open = goals.iter().filter(|goal| !goal.closed).count() as u64;
-    Ok(super::types::Wip {
+    Ok(Wip {
         max_open_goals: limit,
         open_goals: open,
         full: !wip_room(open, limit),
@@ -105,7 +112,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<serde_jso
     if !(MIN_LIMIT..=MAX_LIMIT).contains(limit) {
         return Err(format!("The WIP limit must be {MIN_LIMIT} to {MAX_LIMIT}").into());
     }
-    super::operations::nonblank(reason, "WIP reason")?;
+    super::messages::nonblank(reason, "WIP reason")?;
     db.execute(
         "INSERT INTO workspace_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         params![KEY, *limit as i64],

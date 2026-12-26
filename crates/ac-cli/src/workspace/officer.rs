@@ -1,4 +1,4 @@
-use super::{Result, brief::OpenWork, mcp, threads};
+use super::{Result, brief::OpenWork, relay, threads};
 use crate::journal;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -84,7 +84,7 @@ fn origin(actor: &str, body: &str) -> &'static str {
         "commander"
     } else if actor == "controller" {
         "routine"
-    } else if body.starts_with(mcp::LABEL) {
+    } else if body.starts_with(relay::LABEL) {
         "unverified_quote"
     } else {
         "goal_proposal"
@@ -151,7 +151,7 @@ pub(super) fn project(
          ORDER BY c.sequence DESC",
         message = threads::MESSAGE
     ))?;
-    let mut rows = stmt.query([mcp::LABEL, mcp::GOAL_LABEL])?;
+    let mut rows = stmt.query([relay::LABEL, relay::GOAL_LABEL])?;
     let (mut left, mut newest) = (Vec::new(), None);
     while let Some(row) = rows.next()? {
         let (id, thread, actor): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
@@ -159,7 +159,7 @@ pub(super) fn project(
         let edited: Option<String> = row.get(11)?;
         let current = edited.as_deref().unwrap_or(&body);
         let kind = origin(&actor, &body);
-        if kind == "goal_proposal" && mcp::goal_proposal(&thread, &id, current).is_none() {
+        if kind == "goal_proposal" && relay::goal_proposal(&thread, &id, current).is_none() {
             continue;
         }
         if newest.is_none() && row.get::<_, bool>(8)? {

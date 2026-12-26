@@ -329,3 +329,9 @@ pub fn adopt_mission_revision(task: &mut Task, revision: u64, actor: &str, at: &
     task.latest_report = None;
     Ok(())
 }
+
+pub fn oid(s: &str) -> bool {
+    matches!(s.len(), 40 | 64)
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}

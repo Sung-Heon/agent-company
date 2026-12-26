@@ -200,6 +200,6 @@ pub struct Wiki {
 pub struct ReportReview {
     pub task: String,
     pub report: String,
-    pub status: crate::workspace::board::generated::ReviewStatus,
+    pub status: super::generated::ReviewStatus,
     pub receipt: Option<String>,
 }

@@ -1,6 +1,7 @@
-use crate::workspace::authority::decision_authority;
 use crate::workspace::{
-    Result, images, store, threads,
+    Result,
+    authority::decision_authority,
+    images, session_list, threads,
     types::{Command, Request},
 };
 use crate::{conversations::Event, journal::Source, storage};
@@ -9,7 +10,7 @@ use serde_json::{Value, json};
 
 pub(crate) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
     if consumer != "commander" {
-        store::load_session(db, consumer)?;
+        session_list::load_session(db, consumer)?;
     }
     Ok(())
 }
@@ -185,7 +186,7 @@ pub(crate) fn event_with_kind(
             ..
         }
     ) && request.key.starts_with("mcp-")
-        && crate::workspace::mcp::relay(thread, &request.key, body).is_some()
+        && super::relay::read(thread, &request.key, body).is_some()
     {
         record["relay"] = json!(true);
     }
@@ -225,60 +226,4 @@ pub(crate) fn append_notice(
         params![request.key, thread, request.actor, body, at, encoded, digest],
     )?;
     Ok(())
-}
-
-pub(super) fn company_main_pickup(
-    db: &rusqlite::Connection,
-    request: &super::super::types::Request,
-    assigned: Option<&str>,
-) -> super::super::Result<bool> {
-    use super::super::{
-        authority, lifecycle,
-        types::{Capability, Command, Scope},
-    };
-    if !matches!(request.command, Command::Take { .. }) {
-        return Ok(false);
-    }
-    let Some(main) = lifecycle::main_session(db)? else {
-        return Ok(false);
-    };
-    let Some(thread) = request.command.thread() else {
-        return Ok(false);
-    };
-    let main_route: bool = db.query_row(
-        "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
-        [thread],
-        |row| row.get(0),
-    )?;
-    Ok(main_route
-        && assigned == Some(main.as_str())
-        && assigned != Some(&request.actor)
-        && authority::grants(db)?.iter().any(|g| {
-            g.revoked_at.is_none()
-                && g.grant.session == request.actor
-                && matches!(g.grant.scope, Scope::Company)
-                && g.grant.capabilities.contains(&Capability::Work)
-        }))
-}
-
-pub(super) fn company_route_return(
-    db: &rusqlite::Connection,
-    request: &super::super::types::Request,
-    assigned: Option<&str>,
-) -> super::super::Result<bool> {
-    use super::super::{
-        authority,
-        types::{Capability, Command, Scope},
-    };
-    let Command::ReturnThread { session, .. } = &request.command else {
-        return Ok(false);
-    };
-    Ok(session == &request.actor
-        && assigned == Some(request.actor.as_str())
-        && authority::grants(db)?.iter().any(|g| {
-            g.revoked_at.is_none()
-                && g.grant.session == request.actor
-                && matches!(g.grant.scope, Scope::Company)
-                && g.grant.capabilities.contains(&Capability::Work)
-        }))
 }

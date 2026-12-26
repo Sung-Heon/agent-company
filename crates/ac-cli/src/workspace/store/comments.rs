@@ -121,7 +121,7 @@ fn comments_where(tx: &Connection, wanted: &str, ids: &[&str]) -> Result<Vec<Com
                         row.get_ref("original")?.as_str()?,
                     ),
                 };
-                crate::workspace::mcp::relay(thread, key, body)
+                crate::workspace::relay::read(thread, key, body)
             } else {
                 None
             },
@@ -147,7 +147,7 @@ fn comments_where(tx: &Connection, wanted: &str, ids: &[&str]) -> Result<Vec<Com
             report: row.get("report")?,
             report_commit: row.get("report_commit")?,
             amended,
-            mark: crate::workspace::board::generated::Mark::Covered,
+            mark: crate::workspace::generated::Mark::Covered,
             main_at_write: source.record["main"] == true,
         });
     }
@@ -392,7 +392,7 @@ pub(super) fn preview(
             let key = amended
                 .as_ref()
                 .map_or(id.as_str(), |edit| edit.id.as_str());
-            crate::workspace::mcp::relay(&thread, key, &body)
+            crate::workspace::relay::read(&thread, key, &body)
         } else {
             None
         };
@@ -433,7 +433,7 @@ pub(super) fn preview(
             report: row.get("report")?,
             report_commit: row.get("report_commit")?,
             amended,
-            mark: crate::workspace::board::generated::Mark::Covered,
+            mark: crate::workspace::generated::Mark::Covered,
             main_at_write: source.record["main"] == true,
         });
     }

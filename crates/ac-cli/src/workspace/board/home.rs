@@ -4,7 +4,8 @@ use crate::workspace::{
     brief::Brief,
     delivery::generated::Receiver,
     promises::Promise,
-    types::{Condition, Level, Thread, Wip},
+    types::{Condition, Level, Thread},
+    wip::Wip,
 };
 use serde::Serialize;
 

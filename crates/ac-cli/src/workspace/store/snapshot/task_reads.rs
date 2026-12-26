@@ -1,6 +1,6 @@
 use super::{Observation, Selection, SnapshotKind, View, project, tag};
 use crate::storage;
-use crate::workspace::{Result, delivery, landing::notice, store::schema, types::*};
+use crate::workspace::{Result, delivery, landing::notice, session_list::schema, types::*};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::{collections::HashSet, path::Path};

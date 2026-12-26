@@ -1,7 +1,18 @@
 import Lean
 import Translate
+import Publication.Reviews
 
 namespace AcPublication
+
+/-- Whether a completed conversation owes its conclusion wiki: completed and not published. -/
+def wikiOutstanding (completed published : Bool) : Bool := completed && !published
+/-- Whether a new proposal is needed: outstanding without a current proposal; this only hides the action. -/
+def needsNewProposal (outstanding proposed : Bool) : Bool := outstanding && !proposed
+theorem an_outstanding_wiki_is_cleared_by_publication (completed : Bool) : wikiOutstanding completed true = false := by simp [wikiOutstanding]
+theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by simp [AcPublication.needsNewProposal]
+
+/-- The words an owed wiki is listed with. -/
+def wikiOwedLabel (owner : String) (proposed : Bool) : String := "Wiki owed · owner: " ++ owner ++ (if proposed then " · proposal exists" else " · proposal needed")
 
 inductive File where
   | missing | matching | different
@@ -197,6 +208,14 @@ rust_module rules where
   emit_fn critiqueLabel
   emit_fn decisionsSectionRequired
   emit_fn decisionsReady
+  emit_fn wikiOutstanding
+  emit_fn needsNewProposal
+  emit_fn wikiOwedLabel
+  emit_type ReviewStatus "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn findingUnresolved
+  emit_fn reviewBlocking
+  emit_fn reviewCovered
+  emit_fn reviewStatus
 
 def rustSource : String :=
   "// Generated from workspace/spec/Publication.lean.\n" ++

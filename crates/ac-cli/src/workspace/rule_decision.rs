@@ -1,9 +1,13 @@
-use super::landing::oid as valid_commit;
+use super::{
+    Result,
+    conversation::WHOLE_TABLE,
+    types::{Command, Target},
+};
+use crate::journal::oid;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 pub(super) const TABLE_HEADER: &str = "| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n";
 pub(super) const NO_RULES: &str = "※ 규칙 파일이 바뀌지 않아 비교할 규칙이 없음";
-pub(super) const WHOLE_TABLE: &str = "\n## Whole table\n\n";
 const PHONE_HEIGHT: usize = 264;
 const COLUMNS: [usize; 4] = [56, 94, 56, 56];
 const NOTICE_COLUMN: usize = 312;
@@ -59,29 +63,28 @@ fn wrapped(text: &str, column: usize) -> usize {
     lines
 }
 
-pub(super) fn split_rule_changes(text: &str) -> (&str, Option<&str>) {
-    match text.split_once(WHOLE_TABLE) {
-        Some((short, whole)) => (short, Some(whole)),
-        None => (text, None),
-    }
-}
-
 fn missing(what: &str) -> String {
     format!("No rule comparison for this install: {what}.")
 }
 
-pub(super) fn shown(db: &Connection, thread: &str, options: &[String]) -> super::Result<String> {
+pub(super) fn shown(db: &Connection, command: &Command) -> Result<String> {
+    let Command::Question {
+        thread, options, ..
+    } = command
+    else {
+        return Ok(String::new());
+    };
     let mut heads = options
         .iter()
         .filter_map(|option| option.strip_prefix("Install "))
-        .filter(|commit| valid_commit(commit));
+        .filter(|commit| oid(commit));
     let Some(head) = heads.next() else {
         return Ok(String::new());
     };
     if heads.next().is_some() {
         return Ok(missing("the question offers more than one commit"));
     }
-    let super::types::Target::Task { id } = super::threads::target(db, thread)? else {
+    let Target::Task { id } = super::threads::target(db, thread)? else {
         return Ok(missing("this conversation is not a task's"));
     };
     let task = db
@@ -147,7 +150,7 @@ fn bound(task: &Value, check: Option<&Value>, head: &str) -> String {
             String::new()
         }
         (Some(was), Some(now)) if was == base && now == head => table.to_owned(),
-        (Some(was), Some(_)) if valid_commit(was) && valid_commit(base) && was != base => format!(
+        (Some(was), Some(_)) if oid(was) && oid(base) && was != base => format!(
             "Compared on base `{}`; this install is on base `{}`, so rules changed on main between them are not shown.\n\n{table}",
             &was[..8],
             &base[..8]

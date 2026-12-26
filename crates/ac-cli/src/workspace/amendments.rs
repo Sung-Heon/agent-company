@@ -2,7 +2,7 @@ use super::{
     Result,
     drafts::generated::{self, Amending},
     generated::Facts,
-    operations,
+    messages,
     types::*,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -114,13 +114,13 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         [comment],
         |r| r.get(0),
     )?;
-    let blank = operations::nonblank(body, "Message").is_err();
+    let blank = messages::nonblank(body, "Message").is_err();
     match generated::amending(answer, blank, current == *body) {
         Amending::Accepted => (),
         refused => return Err(generated::amending_refusal(refused).into()),
     }
     let content = vec![json!({"type":"text","text":body})];
-    let (source, digest) = operations::event(request, thread, body, content, at, Some(comment))?;
+    let (source, digest) = messages::event(request, thread, body, content, at, Some(comment))?;
     db.execute(
         "INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6)",
         params![request.key, comment, body, at, source, digest],
@@ -144,26 +144,4 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         )?;
     }
     Ok(json!({"thread":thread,"comment":comment,"amendment":request.key}))
-}
-
-/// The latest amendment of the workspace message a source cites, when the source cites an earlier
-/// text of it: intent read from that source was read before the author corrected it.
-pub fn later(db: &Connection, source: &crate::journal::Source) -> Result<Option<Value>> {
-    if source.session != "ac.workspace" {
-        return Ok(None);
-    }
-    let cited: Option<(String, i64)> = db
-        .query_row(
-            "SELECT id,0 FROM workspace_comments WHERE id=?1 UNION ALL SELECT comment,sequence FROM workspace_amendments WHERE id=?1",
-            [&source.event],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    let Some((comment, cited)) = cited else {
-        return Ok(None);
-    };
-    let cited = Some(u64::try_from(cited)?);
-    Ok(latest(db, &comment)?
-        .filter(|amended| super::delivery::generated::correction(cited, amended.sequence))
-        .map(|amended| json!({"message":comment,"id":amended.id,"at":amended.at,"digest":amended.digest})))
 }

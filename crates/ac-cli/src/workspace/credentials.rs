@@ -6,31 +6,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
-    headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-}
-
-pub fn acting(
-    root: &Path,
-    headers: &axum::http::HeaderMap,
-    actor: &str,
-    acting: Option<&str>,
-) -> Result<()> {
-    let proof = headers.get("acting-authorization");
-    let proof = match proof.and_then(|value| value.to_str().ok()) {
-        Some(value) => authenticate(root, value)?,
-        None => None,
-    };
-    let proved = acting.is_some() && proof.as_deref() == acting;
-    match super::generated::acting_stands(actor == "administration", acting.is_some(), proved) {
-        true => Ok(()),
-        false => Err("A request by the administration key names its acting session and carries that session's own credential; no other request names one".into()),
-    }
-}
-
 pub(super) fn path(root: &Path, session: Option<&str>) -> Result<PathBuf> {
     match session {
         None => Ok(root.join("commander.key")),
@@ -89,7 +64,7 @@ pub fn key(root: &Path, session: Option<&str>) -> Result<String> {
             root.join("journal.sqlite3"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
-        super::store::load_session(&db, session)?;
+        super::session_list::load_session(&db, session)?;
     }
     let path = path(root, session)?;
     let parent = path.parent().ok_or("Credential directory is missing")?;

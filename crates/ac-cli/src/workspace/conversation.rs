@@ -1,5 +1,11 @@
-use super::board::generated::{self as board, Asking, Replacement};
-use super::{Result, authority, generated::Facts, operations, threads, types::*, wiki};
+use super::{
+    Result, authority,
+    generated::{self, Asking, Facts, Replacement},
+    messages::{self, nonblank},
+    threads,
+    types::*,
+    wiki,
+};
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -7,7 +13,9 @@ use std::path::Path;
 
 mod questions;
 mod recognition;
-pub(super) use questions::{latest_question, question, questions, views};
+pub(super) use questions::{
+    WHOLE_TABLE, latest_question, question, questions, split_rule_changes, views,
+};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
@@ -66,13 +74,12 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     } = &request.command
     {
         let q = question(db, id, None)?;
-        facts.proposal = board::can_withdraw(q.question.thread == *thread, q.state);
+        facts.proposal = generated::can_withdraw(q.question.thread == *thread, q.state);
     }
     Ok(())
 }
 
 pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
-    use operations::nonblank;
     let run = |command: JournalCommand| -> Result<journal::Receipt> {
         journal::store::apply_in(
             db,
@@ -126,143 +133,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             )?;
             Ok(doc)
         }
-        Command::Question {
-            thread,
-            basis,
-            body,
-            options,
-            respondent,
-            affects,
-            supersedes,
-            about,
-            grounds,
-            images,
-            evidence_html,
-            tailscale,
-        } => {
-            nonblank(body, "Question")?;
-            operations::validate_consumer(db, respondent)?;
-            if options.len() > 8 {
-                return Err("Keep a question to at most eight alternatives; written answers are always available".into());
-            }
-            for option in options {
-                nonblank(option, "Alternative")?;
-            }
-            validate_links(db, affects)?;
-            match &about {
-                Some(QuestionSubject::Wiki(id)) => {
-                    wiki::published(db, id)?;
-                }
-                Some(QuestionSubject::Thread(id)) => {
-                    threads::target(db, id)?;
-                }
-                Some(QuestionSubject::Issue(_)) => {
-                    return Err(
-                        "A question names a wiki page or a conversation, not a GitHub issue".into(),
-                    );
-                }
-                None => {}
-            }
-            let grounds_text = grounds.clone().unwrap_or_default();
-            let image_ids = images.clone().unwrap_or_default();
-            let evidence_text = evidence_html.clone().unwrap_or_default();
-            let rule_changes = super::rule_decision::shown(db, thread, options)?;
-            if grounds_text.len() > 65536 {
-                return Err("Question grounds must contain at most 65536 bytes".into());
-            }
-            if evidence_text.len() > 262144 {
-                return Err("Question evidence page must contain at most 262144 bytes".into());
-            }
-            super::images::content(db, &image_ids)?;
-            let last = latest_question(db, thread)?;
-            let mut replaces = None;
-            if let Some(id) = last {
-                let existing = question(db, &id, None)?;
-                let stored: Question = journal::store::load(
-                    db,
-                    "SELECT document FROM workspace_questions WHERE id=?1",
-                    &id,
-                )?;
-                let same = stored.body == *body
-                    && stored.respondent == *respondent
-                    && stored.options == *options
-                    && stored.affects == *affects
-                    && stored.about == *about
-                    && stored.grounds == grounds_text
-                    && stored.rule_changes == rule_changes
-                    && stored.images == image_ids
-                    && stored.evidence_html == evidence_text
-                    && stored.tailscale == *tailscale;
-                let replacement = board::replacement(
-                    supersedes.is_some(),
-                    supersedes.as_ref() == Some(&id),
-                    same,
-                    existing.state,
-                );
-                if super::landing::generated::displaces_commander(
-                    replacement == Replacement::Replace,
-                    stored.respondent == "commander",
-                    respondent == "commander",
-                ) {
-                    return Err("Only a question for the commander can replace the commander's question in this conversation".into());
-                }
-                match replacement {
-                    Replacement::Refuse => {
-                        let state = serde_json::to_value(existing.state)?
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned();
-                        let message = match (supersedes.as_deref(), existing.state) {
-                            (None, _) => format!(
-                                "Question {id} is the last one here ({state}). Name it as supersedes to replace it while it is open, or ask in another conversation"
-                            ),
-                            (Some(named), Asking::Withdrawn | Asking::Superseded)
-                                if named == id =>
-                            {
-                                format!(
-                                    "Question {id} is already {state}; omit supersedes to ask a new question here"
-                                )
-                            }
-                            (Some(_), Asking::Withdrawn | Asking::Superseded) => format!(
-                                "Question {id} is the last one here ({state}); omit supersedes to ask a new question here"
-                            ),
-                            (Some(_), _) => format!(
-                                "Question {id} is the last one here ({state}); name {id} as supersedes to replace it"
-                            ),
-                        };
-                        return Err(message.into());
-                    }
-                    Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
-                    Replacement::Replace => replaces = Some(id),
-                    Replacement::Fresh => (),
-                }
-            } else if supersedes.is_some() {
-                return Err("This conversation has no question to replace".into());
-            }
-            operations::append_comment(db, request, thread, body, at)?;
-            let mut q = Question::new(
-                request.key.clone(),
-                thread.clone(),
-                request.actor.clone(),
-                basis.clone(),
-                threads::basis(db, thread)?,
-                body.clone(),
-                options.clone(),
-                respondent.clone(),
-                affects.clone(),
-                replaces.clone(),
-                at.into(),
-            );
-            q.about = about.clone();
-            q.grounds = grounds_text;
-            q.rule_changes = rule_changes;
-            q.images = image_ids;
-            q.evidence_html = evidence_text;
-            q.tailscale = tailscale.clone();
-            let doc = serde_json::to_value(q)?;
-            db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
-            Ok(doc)
-        }
         Command::Answer {
             thread,
             question,
@@ -281,7 +151,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if !current_question.current {
                 return Err("This question changed; open the conversation".into());
             }
-            operations::append_with_images(
+            messages::append_with_images(
                 db,
                 request,
                 thread,
@@ -321,14 +191,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
             repository,
         } => {
-            if mission.is_none() {
-                super::wip::require_room(db)?;
-            }
             nonblank(reason, "Interpretation rationale")?;
             super::repositories::require(db, repository)?;
             journal::intent::preserved(db, root, source)?;
             let in_thread = source.session == "ac.workspace" && db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND digest=?3) OR EXISTS(SELECT 1 FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment WHERE a.id=?1 AND c.thread=?2 AND a.digest=?3)",params![source.event,thread,source.snapshot],|r|r.get::<_,bool>(0))?;
-            let origin = operations::decision_authority(db, request)?
+            let origin = authority::decision_authority(db, request)?
                 .ok_or("Missing interpretation authority")?;
             if !in_thread && authority::source(db, &origin)?.as_ref() != Some(source) {
                 return Err("Interpretation must retain a user source in this conversation or the original creation delegation".into());
@@ -380,7 +247,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 title: title.clone(),
                 requirements: requirements.clone(),
                 consumer: consumer.clone(),
-                authority: operations::authority_text(db, request)?,
+                authority: messages::authority_text(db, request)?,
                 reference: Some(format!("ac:thread:{thread}")),
                 repository: repository.clone(),
             })?;
@@ -439,6 +306,156 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         }
         _ => Err("A conversation interpretation operation is required".into()),
     }
+}
+
+pub enum Asked {
+    New(Question),
+    Open(Question),
+}
+
+pub fn ask(db: &Connection, request: &Request, rule_changes: String, at: &str) -> Result<Asked> {
+    let Command::Question {
+        thread,
+        basis,
+        body,
+        options,
+        respondent,
+        affects,
+        supersedes,
+        about,
+        grounds,
+        images,
+        evidence_html,
+        tailscale,
+    } = &request.command
+    else {
+        return Err("A question is required".into());
+    };
+    nonblank(body, "Question")?;
+    messages::validate_consumer(db, respondent)?;
+    if options.len() > 8 {
+        return Err(
+            "Keep a question to at most eight alternatives; written answers are always available"
+                .into(),
+        );
+    }
+    for option in options {
+        nonblank(option, "Alternative")?;
+    }
+    validate_links(db, affects)?;
+    match &about {
+        Some(QuestionSubject::Wiki(id)) => {
+            wiki::published(db, id)?;
+        }
+        Some(QuestionSubject::Thread(id)) => {
+            threads::target(db, id)?;
+        }
+        Some(QuestionSubject::Issue(_)) => {
+            return Err(
+                "A question names a wiki page or a conversation, not a GitHub issue".into(),
+            );
+        }
+        None => {}
+    }
+    let grounds_text = grounds.clone().unwrap_or_default();
+    let image_ids = images.clone().unwrap_or_default();
+    let evidence_text = evidence_html.clone().unwrap_or_default();
+    if grounds_text.len() > 65536 {
+        return Err("Question grounds must contain at most 65536 bytes".into());
+    }
+    if evidence_text.len() > 262144 {
+        return Err("Question evidence page must contain at most 262144 bytes".into());
+    }
+    super::images::content(db, &image_ids)?;
+    let last = latest_question(db, thread)?;
+    let mut replaces = None;
+    if let Some(id) = last {
+        let existing = question(db, &id, None)?;
+        let stored: Question = journal::store::load(
+            db,
+            "SELECT document FROM workspace_questions WHERE id=?1",
+            &id,
+        )?;
+        let same = stored.body == *body
+            && stored.respondent == *respondent
+            && stored.options == *options
+            && stored.affects == *affects
+            && stored.about == *about
+            && stored.grounds == grounds_text
+            && stored.rule_changes == rule_changes
+            && stored.images == image_ids
+            && stored.evidence_html == evidence_text
+            && stored.tailscale == *tailscale;
+        let replacement = generated::replacement(
+            supersedes.is_some(),
+            supersedes.as_ref() == Some(&id),
+            same,
+            existing.state,
+        );
+        if generated::displaces_commander(
+            replacement == Replacement::Replace,
+            stored.respondent == "commander",
+            respondent == "commander",
+        ) {
+            return Err("Only a question for the commander can replace the commander's question in this conversation".into());
+        }
+        match replacement {
+            Replacement::Refuse => {
+                let state = serde_json::to_value(existing.state)?
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let message = match (supersedes.as_deref(), existing.state) {
+                    (None, _) => format!(
+                        "Question {id} is the last one here ({state}). Name it as supersedes to replace it while it is open, or ask in another conversation"
+                    ),
+                    (Some(named), Asking::Withdrawn | Asking::Superseded) if named == id => {
+                        format!(
+                            "Question {id} is already {state}; omit supersedes to ask a new question here"
+                        )
+                    }
+                    (Some(_), Asking::Withdrawn | Asking::Superseded) => format!(
+                        "Question {id} is the last one here ({state}); omit supersedes to ask a new question here"
+                    ),
+                    (Some(_), _) => format!(
+                        "Question {id} is the last one here ({state}); name {id} as supersedes to replace it"
+                    ),
+                };
+                return Err(message.into());
+            }
+            Replacement::Reuse => return Ok(Asked::Open(stored)),
+            Replacement::Replace => replaces = Some(id),
+            Replacement::Fresh => (),
+        }
+    } else if supersedes.is_some() {
+        return Err("This conversation has no question to replace".into());
+    }
+    messages::append_comment(db, request, thread, body, at)?;
+    let mut q = Question::new(
+        request.key.clone(),
+        thread.clone(),
+        request.actor.clone(),
+        basis.clone(),
+        threads::basis(db, thread)?,
+        body.clone(),
+        options.clone(),
+        respondent.clone(),
+        affects.clone(),
+        replaces.clone(),
+        at.into(),
+    );
+    q.about = about.clone();
+    q.grounds = grounds_text;
+    q.rule_changes = rule_changes;
+    q.images = image_ids;
+    q.evidence_html = evidence_text;
+    q.tailscale = tailscale.clone();
+    let doc = serde_json::to_value(&q)?;
+    db.execute(
+        "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
+        params![request.key, thread, replaces, doc.to_string()],
+    )?;
+    Ok(Asked::New(q))
 }
 
 fn record_interpretation(

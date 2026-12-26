@@ -2,7 +2,7 @@
 //! no request log, source, digest, coverage or delivery reads this table.
 pub mod generated;
 
-use super::{Result, operations, threads, types::*};
+use super::{Result, messages, threads, types::*};
 use crate::journal;
 use generated::Draft as Outcome;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -97,7 +97,7 @@ pub fn keep(root: &Path, actor: &str, id: &str, expected: u64, command: Command)
     };
     let images = images.as_deref().unwrap_or(&[]);
     if images.is_empty() || !body.is_empty() {
-        operations::nonblank(body, "Message")?;
+        messages::nonblank(body, "Message")?;
     }
     super::images::message_content(&tx, &command, images)?;
     let held = stored(&tx, id)?;

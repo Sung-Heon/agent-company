@@ -1,7 +1,4 @@
-use super::{
-    super::rule_decision::{WHOLE_TABLE, fits_phone},
-    *,
-};
+use super::{super::conversation::WHOLE_TABLE, super::rule_decision::fits_phone, *};
 use serde_json::json;
 
 const JUDGES: &str = include_str!("../../../../../web/tests/fixtures/judge-rule-changes.txt");

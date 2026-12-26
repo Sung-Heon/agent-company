@@ -1,7 +1,16 @@
-use super::{Question, QuestionView, Result, Thread, board, threads, wiki};
+use super::{Question, QuestionView, Result, Thread, generated, threads, wiki};
 use crate::journal;
 use crate::workspace::types::question::RuleView;
 use rusqlite::{Connection, OptionalExtension};
+
+pub(in crate::workspace) const WHOLE_TABLE: &str = "\n## Whole table\n\n";
+
+pub(in crate::workspace) fn split_rule_changes(text: &str) -> (&str, Option<&str>) {
+    match text.split_once(WHOLE_TABLE) {
+        Some((short, whole)) => (short, Some(whole)),
+        None => (text, None),
+    }
+}
 
 pub(in crate::workspace) fn latest_question(
     db: &Connection,
@@ -46,7 +55,7 @@ pub(in crate::workspace) fn question(
         &[&q.thread, id],
     )?;
     let withdrawn = q.withdrawal.is_some();
-    let superseded_by = board::successor(answer.is_some(), withdrawn, &linked, &later);
+    let superseded_by = generated::successor(answer.is_some(), withdrawn, &linked, &later);
     let current = answer.is_none()
         && !withdrawn
         && superseded_by.is_none()
@@ -55,9 +64,9 @@ pub(in crate::workspace) fn question(
     let evidence_present = !q.evidence_html.is_empty();
     q.evidence_html = String::new();
     let changes = std::mem::take(&mut q.rule_changes);
-    let (short, whole) = crate::workspace::rule_decision::split_rule_changes(&changes);
+    let (short, whole) = split_rule_changes(&changes);
     Ok(QuestionView {
-        state: board::asking(
+        state: generated::asking(
             answer.is_some(),
             withdrawn,
             superseded_by.is_some(),

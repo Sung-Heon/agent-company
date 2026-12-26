@@ -378,7 +378,6 @@ rust_module rules where
   emit_fn incoming
   emit_fn awaited
   emit_fn retireNotice
-  emit_fn responder
   emit_fn workerAuthored
   emit_fn noticeKind
   emit_fn selectedFor

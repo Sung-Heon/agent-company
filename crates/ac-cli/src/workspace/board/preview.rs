@@ -1,15 +1,17 @@
-use super::{
-    Result, files,
-    generated::{self, File},
-    types::*,
-    view::{current_and_covered, render, task_id},
-};
+use super::{Boards, ThreadView};
 use crate::{
     journal::{self, generated::Phase, types::Task},
     workspace::{
-        board::{Boards, ThreadView},
+        Result,
         store::Screen,
         types::Thread,
+        wiki::{
+            self, files,
+            generated::{self, File},
+            reviews,
+            types::*,
+            view::{current_and_covered, render, task_id},
+        },
     },
 };
 use rusqlite::Connection;
@@ -40,7 +42,7 @@ pub(in crate::workspace) fn preview(
         .prepare("SELECT proposal FROM workspace_publications")?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let decisions = selected.map(|id| super::decisions_for(db, id));
+    let decisions = selected.map(|id| wiki::decisions_for(db, id));
     let decisions = decisions.transpose()?.unwrap_or_default();
     let mut proposals = vec![];
     for proposal in journal::store::query::<Proposal>(
@@ -58,7 +60,7 @@ pub(in crate::workspace) fn preview(
         let Some(thread) = visible.get(proposal.thread.as_str()) else {
             continue;
         };
-        let standing = super::standing(proposal.progress);
+        let standing = wiki::standing(proposal.progress);
         let basis = proposal.basis.as_ref();
         let task = task_for(thread);
         let current = current_and_covered(task, thread, basis, standing)
@@ -137,7 +139,7 @@ pub(in crate::workspace) fn preview(
                 task,
                 thread,
                 publication.basis.as_ref(),
-                super::standing(publication.progress),
+                wiki::standing(publication.progress),
             )
             && proposal.review_ready;
         let mut decisions = vec![];
@@ -148,8 +150,8 @@ pub(in crate::workspace) fn preview(
             && let Some(text) = content
         {
             let recorded =
-                super::decisions_before(db, &publication.thread, Some(&publication.proposal))?;
-            let appendix = super::canonical_appendix(&publication.thread, &recorded);
+                wiki::decisions_before(db, &publication.thread, Some(&publication.proposal))?;
+            let appendix = wiki::canonical_appendix(&publication.thread, &recorded);
             let article = if let Some(body) = text.strip_suffix(&appendix) {
                 decisions = recorded;
                 body
@@ -161,7 +163,7 @@ pub(in crate::workspace) fn preview(
         publications.push(PublicationView {
             current: is_current,
             status: generated::conclusion_label(
-                super::standing(publication.progress),
+                wiki::standing(publication.progress),
                 is_current,
                 file,
                 publication.basis.is_some(),
@@ -182,10 +184,9 @@ pub(in crate::workspace) fn preview(
     for thread in threads {
         let task = task_for(thread);
         let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
-            || super::resolved(db, &thread.id)?;
+            || wiki::resolved(db, &thread.id)?;
         let published = thread.context.basis.previous.is_some();
-        let outstanding =
-            crate::workspace::board::generated::wiki_outstanding(completed, published);
+        let outstanding = generated::wiki_outstanding(completed, published);
         if outstanding {
             let proposed = proposals
                 .iter()
@@ -198,11 +199,8 @@ pub(in crate::workspace) fn preview(
                 thread: thread.id.clone(),
                 task: task_id(thread).cloned(),
                 owner: owner.to_owned(),
-                label: crate::workspace::board::generated::wiki_owed_label(owner, proposed),
-                needs_new_proposal: crate::workspace::board::generated::needs_new_proposal(
-                    outstanding,
-                    proposed,
-                ),
+                label: generated::wiki_owed_label(owner, proposed),
+                needs_new_proposal: generated::needs_new_proposal(outstanding, proposed),
             });
         }
     }
@@ -216,14 +214,14 @@ pub(in crate::workspace) fn preview(
 }
 
 fn assess(db: &Connection, view: &mut ProposalView, task: Option<&Task>) -> Result<()> {
-    let (ready, reviews) = super::reviews::assessed(db, &view.proposal, task)?;
-    let standing = super::standing(view.proposal.progress);
+    let (ready, reviews) = reviews::assessed(db, &view.proposal, task)?;
+    let standing = wiki::standing(view.proposal.progress);
     view.review_ready = ready;
     view.status = generated::proposal_label(standing, view.current, ready);
     let required = view.proposal.critique.as_ref();
     view.critique_status =
         generated::critique_label(required.map(|c| u64::from(c.required)), ready);
-    view.reviews_digest = super::reviews::digest(&reviews)?;
+    view.reviews_digest = reviews::digest(&reviews)?;
     view.reviews = reviews;
     Ok(())
 }
@@ -291,8 +289,7 @@ pub(in crate::workspace) fn settle(
             .filter(of_task)
             .map(|p| (&p.proposal, p.reviews.as_slice()))
             .collect();
-        wiki.report_reviews
-            .extend(super::reviews::cards(task, &proposals));
+        wiki.report_reviews.extend(reviews::cards(task, &proposals));
     }
     wiki.proposals.retain(kept);
     for view in &mut wiki.proposals {

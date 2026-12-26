@@ -2,7 +2,7 @@ use super::{Result, Work};
 use crate::{
     storage,
     workspace::{
-        drafts, operations,
+        authority, drafts, messages, operations,
         types::{Command, Request},
     },
 };
@@ -23,7 +23,7 @@ pub(super) fn submit(db: &Connection, root: &Path, request: &Request) -> Result<
 fn record(db: &Connection, root: &Path, request: &Request, encoded: &str) -> Result<()> {
     let at = crate::journal::store::now(db)?;
     drafts::leave(db, request)?;
-    let authority = operations::decision_authority(db, request)?;
+    let authority = authority::decision_authority(db, request)?;
     let result = operations::execute(db, root, request, &at)?;
     let receipt = json!({"key":request.key,"actor":request.actor,"boundary":"authenticated_workspace","authority":authority,"recorded_at":at,"origin":"landing","result":result});
     db.execute(
@@ -353,7 +353,7 @@ pub(super) fn limit_body(work: &Work, observed: &Value) -> String {
 pub(super) fn notice(db: &Connection, work: &Work, key: String, text: &str) -> Result<()> {
     let notice = task_comment(key, "controller", work, text.into());
     let at = crate::journal::store::now(db)?;
-    operations::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
+    messages::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
     Ok(())
 }
 

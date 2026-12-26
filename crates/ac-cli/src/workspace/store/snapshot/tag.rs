@@ -1,6 +1,6 @@
 use super::{Observation, Selection, SnapshotKind};
 use crate::storage;
-use crate::workspace::{Result, promises, schedule, store::history, worker};
+use crate::workspace::{Result, promises, schedule, terminal, worker};
 use rusqlite::Connection;
 use std::{fs, path::Path};
 
@@ -18,7 +18,7 @@ pub(super) fn tag(
     let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
-    let archive = (selection.kind != SnapshotKind::Look).then(|| history::terminal::stamps(root));
+    let archive = (selection.kind != SnapshotKind::Look).then(|| terminal::stamps(root));
     let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();
     let files: Vec<_> = tx

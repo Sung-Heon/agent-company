@@ -1,8 +1,7 @@
 use super::{
     Result,
-    board::generated::report_bound,
-    generated::{Facts, judges},
-    operations, promise_generated,
+    generated::{Facts, judges, report_bound},
+    messages, promise_generated,
     promise_outcomes::outcome_read,
     threads,
     types::*,
@@ -86,7 +85,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             nonblank_outcome(outcome_kind, "outcome kind")?;
             nonblank_outcome(outcome_reference, "outcome reference")?;
             nonblank_outcome(outcome_phase, "outcome phase")?;
-            operations::nonblank(body, "Promise")?;
+            messages::nonblank(body, "Promise")?;
             let (is_human, same_thread): (bool, bool) = db
                 .query_row(
                     "SELECT actor='commander',thread=?2 FROM workspace_comments WHERE id=?1",
@@ -109,7 +108,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 return Err("Deadline must be UTC in YYYY-MM-DDTHH:MM:SSZ format".into());
             }
             let source_digest: String = db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE id=?1", [source], |r| r.get(0))?;
-            operations::append_comment(db, request, thread, body, at)?;
+            messages::append_comment(db, request, thread, body, at)?;
             db.execute(
                 "INSERT INTO workspace_promises(id,source,source_digest,deadline,outcome_kind,outcome_reference,outcome_phase) VALUES (?1,?2,?3,?4,?5,?6,?7)",
                 params![request.key, source, source_digest, deadline, outcome_kind, outcome_reference, outcome_phase],
@@ -172,7 +171,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                     reason.as_deref().unwrap_or_default()
                 )
             };
-            operations::append_comment(db, request, thread, &body, at)?;
+            messages::append_comment(db, request, thread, &body, at)?;
             db.execute(
                 "UPDATE workspace_promises SET resolution=?2,evidence=?3,reason=?4 WHERE id=?1",
                 params![promise, request.key, evidence, reason],
@@ -452,7 +451,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         return Err("A reply outcome must be answered or declined".into());
     }
     let anchor = report_anchor(db, thread, report)?;
-    operations::append_anchored(
+    messages::append_anchored(
         db,
         request,
         thread,
@@ -460,7 +459,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         images.as_deref().unwrap_or(&[]),
         anchor
             .as_ref()
-            .map(|(report, commit)| operations::Anchor::Report(report, commit.as_deref())),
+            .map(|(report, commit)| messages::Anchor::Report(report, commit.as_deref())),
         at,
     )?;
     if let Some(digest) = reply_digest {
