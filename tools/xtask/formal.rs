@@ -12,7 +12,14 @@ use std::{
     thread,
 };
 
-const GROUPS: &[&str] = &["push", "duty", "conversations", "journal", "workspace", "schedule"];
+const GROUPS: &[&str] = &[
+    "push",
+    "duty",
+    "conversations",
+    "journal",
+    "workspace",
+    "schedule",
+];
 
 fn tracked(pattern: &str) -> Result<Vec<String>> {
     let list = ["ls-files", "--cached", "--others", "--exclude-standard"];
