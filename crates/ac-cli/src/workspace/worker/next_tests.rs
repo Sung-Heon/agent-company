@@ -1,6 +1,5 @@
 use super::*;
 use crate::workspace::board::{GoalCondition, GoalWork, generated::Square};
-use crate::workspace::perf;
 use crate::workspace::types::Thread;
 use crate::workspace::worker::selection::{member_rows, tests as fixture};
 
@@ -20,13 +19,13 @@ fn run(
     tasks: &[Task],
     goals: &[Goal],
     threads: &[Thread<()>],
-    perf: &perf::Perf,
+    degraded: Slow,
 ) -> Option<NextWork> {
     let j = fixture::journal(tasks.to_vec());
     let rows = member_rows(&j, goals, threads, &[]);
     let reviewers = reviewers(&j);
     let work = (goals, &rows[..]);
-    project::<()>(db, &j, work, (threads, &[]), perf, &reviewers, None).unwrap()
+    project::<()>(db, &j, work, (threads, &[]), degraded, &reviewers, None).unwrap()
 }
 
 fn chosen(
@@ -39,7 +38,7 @@ fn chosen(
         .iter()
         .map(|(task, owner)| fixture::thread(task, *owner, None))
         .collect();
-    run(db, tasks, goals, &threads, &ok_perf()).unwrap()
+    run(db, tasks, goals, &threads, None).unwrap()
 }
 
 fn task(id: &str, phase: Phase, consumer: &str) -> Task {
@@ -79,32 +78,6 @@ fn empty_db() -> Connection {
     db.execute_batch("CREATE TABLE workspace_requests(key TEXT, request TEXT);")
         .unwrap();
     db
-}
-
-fn ok_perf() -> perf::Perf {
-    let dir = tempfile::tempdir().unwrap();
-    perf::projection(dir.path()).0
-}
-
-fn regression_perf(stale: bool) -> perf::Perf {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("evidence")).unwrap();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let at = if stale {
-        now - 10 * 24 * 3600
-    } else {
-        now - 10
-    };
-    let older = at - 10;
-    let build = r#"{"threads":0,"comments":0,"proposals":0,"wall_us":{},"thread_cpu_us":{},"confirmation":{"pairs":[],"fastest_ratio":10.0,"reproduced":true}}"#;
-    let rows = format!(
-        "{{\"rev\":\"a\",\"at\":{older},\"ms\":100.0}}\n{{\"rev\":\"b\",\"at\":{at},\"ms\":1000.0,\"build\":{build}}}\n"
-    );
-    std::fs::write(dir.path().join("evidence/perf-series.jsonl"), rows).unwrap();
-    perf::projection(dir.path()).0
 }
 
 #[test]
@@ -240,15 +213,18 @@ fn the_recorded_outcome_not_the_phase_of_the_work_names_the_stop_reason() {
 #[test]
 fn a_fresh_degradation_is_next_once_nothing_is_left_to_take_even_beside_closed_goals() {
     let db = empty_db();
-    assert!(run(&db, &[], &[], &[], &ok_perf()).is_none());
-    let next = run(&db, &[], &[], &[], &regression_perf(false)).unwrap();
+    let degraded = Some(("regression", Some("b")));
+    assert!(run(&db, &[], &[], &[], None).is_none());
+    let next = run(&db, &[], &[], &[], degraded).unwrap();
     assert_eq!(next.action, "degradation");
     assert_eq!(next.actor.as_deref(), Some("main"));
-    assert!(next.reason.contains("regression"), "{}", next.reason);
-    assert!(run(&db, &[], &[], &[], &regression_perf(true)).is_none());
+    assert_eq!(
+        (&*next.reason, next.why.as_deref()),
+        ("regression", Some("b"))
+    );
     let achieved = [goal("m1", true, vec![work("a1", Phase::Accepted)])];
-    let fresh = run(&db, &[], &achieved, &[], &regression_perf(false)).unwrap();
+    let fresh = run(&db, &[], &achieved, &[], degraded).unwrap();
     assert_eq!(fresh.action, "degradation", "{fresh:?}");
-    let stale = run(&db, &[], &achieved, &[], &regression_perf(true)).unwrap();
-    assert!(stale.reason.starts_with("achieved:"), "{}", stale.reason);
+    let closed = run(&db, &[], &achieved, &[], None).unwrap();
+    assert!(closed.reason.starts_with("achieved:"), "{}", closed.reason);
 }

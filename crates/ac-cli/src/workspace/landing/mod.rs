@@ -3,6 +3,7 @@ mod arrival;
 mod block;
 mod bounded;
 pub(super) mod checks;
+pub mod commands;
 mod evidence;
 pub mod external;
 pub mod generated;

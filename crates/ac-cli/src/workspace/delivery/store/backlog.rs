@@ -1,6 +1,6 @@
-use super::{Checks, Delivery, Result, WATCHED, hook};
+use super::{Checks, Delivery, Notices, Result, WATCHED, hook};
 use crate::journal;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -17,27 +17,12 @@ const STAMP: &str = "SELECT json_array(
     (SELECT json_array(COUNT(*),COUNT(seen_at)) FROM workspace_deliveries),
     (SELECT id FROM workspace_deliveries ORDER BY rowid DESC LIMIT 1),
     (SELECT json_array(COUNT(*),MAX(id),COUNT(ended_at),MAX(ended_at)) FROM workspace_occurrences),
-    (SELECT json_array(COUNT(finished_at),MAX(finished_at)) FROM workspace_schedule_runs),
     (SELECT json_array(COUNT(*),COUNT(resolved_at)) FROM workspace_publications),
     (SELECT MAX(rowid) FROM workspace_threads))";
-const LANDING: [(&str, &str); 2] = [
-    (
-        "landing_progress",
-        "SELECT json_group_array(json_array(task,report,status)) FROM landing_progress",
-    ),
-    (
-        "landing_checks",
-        "SELECT json_group_array(json_array(report,snapshot)) FROM landing_checks",
-    ),
-];
 
-fn stamp(db: &Connection) -> Result<Vec<String>> {
-    let mut seen = vec![db.query_row(STAMP, [], |r| r.get(0))?];
-    for (table, rows) in LANDING {
-        if db.table_exists(None, table)? {
-            seen.extend(db.query_row(rows, [], |r| r.get(0)).optional()?);
-        }
-    }
+fn stamp(db: &Connection, notices: &Notices) -> Result<Vec<String>> {
+    let mut seen = (notices.sources)(db)?;
+    seen.push(db.query_row(STAMP, [], |r| r.get(0))?);
     Ok(seen)
 }
 
@@ -67,7 +52,7 @@ impl Backlog {
             .last
             .lock()
             .map_err(|_| "Delivery selection lock failed")?;
-        let now = stamp(db)?;
+        let now = stamp(db, &self.checks.notices)?;
         if let Some((seen, at, selected)) = &*last
             && *seen == now
             && at.elapsed() < FULL_CHECK
@@ -88,7 +73,7 @@ impl Backlog {
             root,
             endpoint,
             super::super::Mark::Dispatch,
-            self.checks.refresh,
+            &self.checks.notices,
         )?;
         let unwritten = !marked && waiting.values().any(|needs_hook| *needs_hook);
         let selected = Selected {

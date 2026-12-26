@@ -46,6 +46,21 @@ struct Areas {
     areas: Vec<Area>,
 }
 
+pub fn task_repository(db: &Connection, task: &Value) -> Result<String> {
+    let mission = task["mission"].as_str().ok_or("Task mission missing")?;
+    let document: String = db.query_row(
+        "SELECT document FROM missions WHERE id=?1",
+        [mission],
+        |r| r.get(0),
+    )?;
+    let mission: Value = serde_json::from_str(&document)?;
+    let named = |v: &Value| v.as_str().map(str::to_owned);
+    Ok(generated::repository_of(
+        &named(&task["repository"]),
+        &named(&mission["repository"]),
+    ))
+}
+
 /// The file that maps slugs to checkouts on this host: `AC_REPOSITORIES`, else
 /// `~/.config/agent-company/repositories.json`, a JSON object of slug to absolute path.
 pub fn host_file() -> Option<PathBuf> {

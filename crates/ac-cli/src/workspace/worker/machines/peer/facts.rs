@@ -1,12 +1,8 @@
 use super::super::{Result, host, retire, rules};
-use crate::workspace::{
-    server::{Actor, ApiResult, App, blocking},
-    worker::{outcome, reclaim},
-};
-use axum::extract::{Extension, Query, State};
+use crate::workspace::worker::{outcome, reclaim};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
@@ -81,36 +77,22 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
     Ok(facts)
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::workspace) struct Observed {
-    task: String,
-    retirement: Option<bool>,
-    release: Option<bool>,
-}
-
-/// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
-pub(in crate::workspace) async fn serve_facts(
-    State(app): State<Arc<App>>,
-    Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed {
-        task,
-        retirement,
-        release,
-    }): Query<Observed>,
-) -> ApiResult {
-    blocking(move || {
-        crate::journal::store::validate_key(&task)?;
-        let facts = own_facts(&app.root, &actor, &task, release == Some(true))?;
-        // Older peers might type exit into an idle cancelled worker, or
-        // release its slot on a missed listing. They still run discovery.
-        if facts["retiring"] == true && retirement != Some(true) {
-            let problem = "Update the peer before cleaning up this cancelled worker";
-            if let Some(host) = host::starter(&app.root, &actor) {
-                host::note(&app.root, &host, "refusal", Some(problem), None);
-            }
-            return Err(problem.into());
+pub(in crate::workspace) fn served(
+    root: &Path,
+    actor: &str,
+    task: &str,
+    (retirement, release): (bool, bool),
+) -> Result<Value> {
+    crate::journal::store::validate_key(task)?;
+    let facts = own_facts(root, actor, task, release)?;
+    // Older peers might type exit into an idle cancelled worker, or
+    // release its slot on a missed listing. They still run discovery.
+    if facts["retiring"] == true && !retirement {
+        let problem = "Update the peer before cleaning up this cancelled worker";
+        if let Some(host) = host::starter(root, actor) {
+            host::note(root, &host, "refusal", Some(problem), None);
         }
-        Ok(facts)
-    })
-    .await
+        return Err(problem.into());
+    }
+    Ok(facts)
 }

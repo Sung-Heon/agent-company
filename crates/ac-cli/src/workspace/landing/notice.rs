@@ -2,14 +2,14 @@
 use super::{
     Result, Work,
     external::{self, Receipt},
-    manual, repair, serial, supervisor,
+    manual, repair, serial,
 };
 use crate::{
     slots::line,
     storage,
-    workspace::{conversation, lifecycle, store, types::Thread},
+    workspace::{conversation, delivery::Notices, lifecycle, repositories, store, types::Thread},
 };
-use rusqlite::{Connection, OptionalExtension, functions::FunctionFlags};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::cell::OnceCell;
 
@@ -93,33 +93,49 @@ pub(super) fn tell(
     )
 }
 
-pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
-    db.create_scalar_function(
-        "answered_review",
-        4,
-        FunctionFlags::SQLITE_DETERMINISTIC,
-        |c| {
-            Ok(external::answered(
-                &c.get::<String>(0)?,
-                &c.get::<String>(1)?,
-                &c.get::<String>(2)?,
-                c.get(3)?,
-            ))
-        },
-    )?;
-    #[rustfmt::skip] db.create_scalar_function("review_subject",1,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(external::subject(&c.get::<String>(0)?)))?;
-    refresh_installs(db, threads)?;
-    refresh_assessments(db, threads)?;
-    crate::workspace::schedule::premortem::refresh(db, threads)
+pub(in crate::workspace) const fn notices<C>() -> Notices<C> {
+    Notices {
+        live,
+        sources,
+        answered: external::answered,
+        subject: external::subject,
+    }
+}
+
+fn live<C>(db: &Connection, threads: &[Thread<C>]) -> Result<Vec<String>> {
+    let mut live = Vec::new();
+    live_installs(db, threads, &mut live)?;
+    live_assessments(db, threads, &mut live)?;
+    crate::workspace::schedule::premortem::live(db, threads, &mut live)?;
+    Ok(live)
+}
+
+fn sources(db: &Connection) -> Result<Vec<String>> {
+    let mut seen = Vec::new();
+    for (table, rows) in [
+        (
+            "workspace_schedule_runs",
+            "json_array(COUNT(finished_at),MAX(finished_at))",
+        ),
+        (
+            "landing_progress",
+            "json_group_array(json_array(task,report,status))",
+        ),
+        (
+            "landing_checks",
+            "json_group_array(json_array(report,snapshot))",
+        ),
+    ] {
+        if db.table_exists(None, table)? {
+            seen.push(db.query_row(&format!("SELECT {rows} FROM {table}"), [], |r| r.get(0))?);
+        }
+    }
+    Ok(seen)
 }
 
 // As for ended duty posts, suppress obsolete notices before reserving delivery.
 // Read the questions and comments in the claim transaction, without a recursive show.
-fn refresh_installs<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
-    db.execute_batch(
-        "CREATE TEMP TABLE IF NOT EXISTS live_installs(id TEXT PRIMARY KEY) WITHOUT ROWID;
-        DELETE FROM live_installs;",
-    )?;
+fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<String>) -> Result<()> {
     if !serial::enabled() || !db.table_exists(None, "landing_checks")? {
         return Ok(());
     }
@@ -147,7 +163,7 @@ fn refresh_installs<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
         };
         if report["id"] != task["latest_report"]
             || report["outcome"] != "delivered"
-            || supervisor::task_repository(db, &task)? != "ac"
+            || repositories::task_repository(db, &task)? != "ac"
             || !serial::eligible(db, report)?
         {
             continue;
@@ -177,7 +193,7 @@ fn refresh_installs<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
             )?
             .needs_main
         {
-            db.execute("INSERT INTO live_installs VALUES(?1)", [id])?;
+            live.push(id);
         }
     }
     Ok(())
@@ -228,12 +244,12 @@ pub(super) fn installed(
 /// (`GoalWork::assessing`). The row is never queued here, since only installed (`done`) rows are
 /// read: Board `an_installed_report_is_assessed_as_unqueued` proves a done queue step leaves the
 /// assessment unchanged, and the delivery test checks that the Board's queue reads `done` so.
-fn refresh_assessments<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
+fn live_assessments<C>(
+    db: &Connection,
+    threads: &[Thread<C>],
+    live: &mut Vec<String>,
+) -> Result<()> {
     use crate::workspace::board;
-    db.execute_batch(
-        "CREATE TEMP TABLE IF NOT EXISTS live_assessments(id TEXT PRIMARY KEY) WITHOUT ROWID;
-        DELETE FROM live_assessments;",
-    )?;
     if !serial::enabled() || !db.table_exists(None, "landing_progress")? {
         return Ok(());
     }
@@ -269,7 +285,7 @@ fn refresh_assessments<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> 
         // The goal's repository names where a worker starts; it plays no part in the assessment.
         let mut row = board::work_row(&document, &None, threads, asks, None, &mains);
         if row.hold_report(db, asked, &report).is_ok() && row.assessing(main.as_deref()) {
-            db.execute("INSERT INTO live_assessments VALUES(?1)", [id])?;
+            live.push(id);
         }
     }
     Ok(())

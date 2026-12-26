@@ -131,7 +131,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
         let pending = delivery::pending_for(
             tx,
             None,
-            (&every, notice::refresh),
+            (&every, &notice::notices()),
             Some(within),
             false,
             false,

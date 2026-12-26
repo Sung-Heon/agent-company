@@ -1,4 +1,4 @@
-use super::Result;
+use super::{Result, worker::handoff_branch};
 use crate::journal::{store::load, types::Task};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -6,26 +6,6 @@ use std::path::{Path, PathBuf};
 
 fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
     crate::slots::line(checkout, &["rev-parse", "--verify", "--quiet", reference]).ok()
-}
-
-pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
-    let name = format!("{actor}@{task}");
-    let safe = name.len() <= 200
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-@".contains(&c))
-        && !name.contains("..")
-        && !name.starts_with('.')
-        && !name.ends_with('.')
-        && !name.ends_with(".lock");
-    if safe {
-        format!("worker/{name}")
-    } else {
-        format!(
-            "worker/ac-handoff-{}",
-            &crate::storage::digest(name.as_bytes())[..24]
-        )
-    }
 }
 
 pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> Result<()> {
@@ -92,16 +72,10 @@ pub(super) fn validate(
 }
 
 fn checkout(db: &Connection, task: &Value) -> Result<PathBuf> {
-    let slug = super::landing::supervisor::task_repository(db, task)?;
+    let slug = super::repositories::task_repository(db, task)?;
     super::repositories::checkout(&slug).ok_or_else(|| {
         format!("Report repository {slug} has no checkout to validate its commit").into()
     })
-}
-
-pub(crate) fn continue_from(commit: &str) -> String {
-    format!(
-        "Continue from {commit}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to."
-    )
 }
 
 pub(super) fn left_out(

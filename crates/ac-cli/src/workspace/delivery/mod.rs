@@ -15,18 +15,18 @@ pub(super) enum Mark {
     Refresh,
     Dispatch,
 }
-pub use hook::{ask, hand, replies};
+pub use hook::{ask, connection, hand, replies, validate_endpoint};
 pub use overlord::host;
 pub(super) use panes::facts;
 pub(super) use store::{Backlog, check_report, hosts::reach::reach};
-pub use store::{Only, held, of_session, project, started, stopped_refreshed, tick};
+pub use store::{Only, held, of_session, project, recorded, started, stopped_refreshed, tick};
 pub(super) use store::{Within, pending_for};
 pub(super) use types::Pending;
-pub use types::{Checks, Projection, UNKNOWN, told};
+pub use types::{Checks, Notices, Projection, UNKNOWN, told};
 pub const RULES: &str = generated::RULES;
 
 #[cfg(test)]
 mod receipt_facts;
 
 #[cfg(test)]
-pub(super) use store::{receipt_fact_selected_ids, selected_ids};
+pub(super) use store::receipt_fact_selected_ids;

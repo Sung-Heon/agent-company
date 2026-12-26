@@ -24,15 +24,16 @@ fn run() -> Result<bool, String> {
         Some("vault") => workspace::vault::run(rest).map_err(|error| error.to_string()),
         Some("tailscale") => done(workspace::tailscale::run(rest)),
         Some("workspace") => done(workspace::run(rest)),
-        Some("worker") => match workspace::worker::check(rest) {
+        Some("worker") => match workspace::check_worker(rest) {
             Some(fine) => fine.map_err(|error| error.to_string()),
-            None => done(workspace::worker::run(rest)),
+            None => done(workspace::run_worker(rest)),
         },
         Some("slot") => done(slots::run(rest)),
         Some("company") => company::run(rest),
         Some("journal") => done(journal::run(rest)),
         Some("conversations") => {
-            conversations::run(rest, workspace::ask_hook).map_err(|error| error.to_string())
+            conversations::run(rest, workspace::ask_hook, workspace::recorded_deliveries)
+                .map_err(|error| error.to_string())
         }
         Some("issues") => issues::run(rest).map_err(|error| error.to_string()),
         Some("docs") => docs::run(rest, workspace::look::node_command),

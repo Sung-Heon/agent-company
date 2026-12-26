@@ -1,7 +1,7 @@
 use super::{Result, Value, json, storage};
 use crate::journal::{Journal, generated::Phase, prerequisites, types::Task};
 use crate::workspace::{
-    authority, board, conversation, idle_offer, lifecycle, perf, threads,
+    authority, board, conversation, idle_offer, lifecycle, threads,
     types::{Capability, CommissionView, GrantView, QuestionView, Session, Target, Thread},
     worker,
 };
@@ -142,8 +142,8 @@ pub(super) fn board(
     tx: &rusqlite::Connection,
     (journal, goals, sessions): (&Journal, &[board::Goal], &[Session]),
     (every, shown, questions): (&[Thread], &[Thread], &[QuestionView]),
-    (perf, reviewers, uncovered): (
-        &perf::Perf,
+    (degraded, reviewers, uncovered): (
+        worker::next::Slow,
         &std::collections::HashMap<String, String>,
         Option<&worker::next::Uncovered>,
     ),
@@ -156,7 +156,7 @@ pub(super) fn board(
         journal,
         (goals, &selection),
         asked,
-        perf,
+        degraded,
         reviewers,
         uncovered,
     )?;

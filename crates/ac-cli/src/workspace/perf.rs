@@ -1,6 +1,6 @@
 //! Installed state-build samples with optional timings for the same Git tree.
 
-use super::{Result, types::Level};
+use super::{Result, landing::manual::Ci, types::Level};
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use std::{
@@ -39,12 +39,12 @@ pub struct Perf {
     pub stale: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub(crate) struct Ci {
-    pub pr: u64,
-    pub run: u64,
-    pub queue_seconds: u64,
-    pub run_seconds: u64,
+impl Perf {
+    pub fn degraded(&self) -> super::worker::next::Slow<'_> {
+        let summary = self.summary.trim();
+        let shown = !self.stale && self.level == Level::Attention && !summary.is_empty();
+        shown.then_some((summary, self.rev.as_deref()))
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]

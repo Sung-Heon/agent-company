@@ -4,14 +4,13 @@ use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
 pub(in crate::workspace) mod admission;
-mod commands;
+pub(super) mod commands;
 mod cron;
 mod cron_limit;
 mod cron_observe;
 mod cron_recovery;
 mod cron_work;
 mod exit_summary;
-pub use commands::{check, run};
 pub(super) fn noted(request: Value) -> Result<Value> {
     cron_recovery::note(&request)?;
     Ok(request)
@@ -54,6 +53,7 @@ pub(crate) mod selection;
 mod trust_alert;
 pub(super) mod usage;
 mod window;
+pub(super) use window::{continue_from, handoff_branch};
 use window::{prompt_tail, window};
 
 mod help;

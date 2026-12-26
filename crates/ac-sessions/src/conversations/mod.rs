@@ -135,7 +135,11 @@ fn agents() -> String {
     ac_agents::ids().collect::<Vec<_>>().join(", ")
 }
 
-pub fn run(args: &[String], ask: context_hook::Ask) -> Result<bool> {
+pub fn run(
+    args: &[String],
+    ask: context_hook::Ask,
+    recorded: crate::mention::Recorded,
+) -> Result<bool> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"]
@@ -193,8 +197,12 @@ pub fn run(args: &[String], ask: context_hook::Ask) -> Result<bool> {
             }
             let sender = serde_json::from_value(Value::String(sender.replace('-', "_")))
                 .map_err(|_| USAGE)?;
-            let outcome =
-                statements::read_fresh(Path::new(root), Path::new(deliveries), session, sender)?;
+            let outcome = statements::read_fresh(
+                Path::new(root),
+                (Path::new(deliveries), recorded),
+                session,
+                sender,
+            )?;
             if !outcome.found.deliveries_read {
                 eprintln!(
                     "No delivery table was read from {deliveries}; a message naming a delivery is unknown, not sent by ac."

@@ -4,6 +4,7 @@ use crate::{
     storage,
     threads::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
+use ac_sessions::mention::Recorded;
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::json;
 use std::{
@@ -247,11 +248,11 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
     Ok(())
 }
 
-pub fn run(root: &Path) -> Result<()> {
+pub fn run(root: &Path, recorded: Recorded) -> Result<()> {
     if !root.join("conversations.sqlite3").is_file() {
         return Ok(());
     }
-    super::reach::catch_up(root);
+    super::reach::catch_up((root, recorded));
     let read = storage::read_database(&root.join("journal.sqlite3"))?;
     let held = tenures(&read)?;
     let current: Vec<_> = held.iter().map(|tenure| place(root, tenure)).collect();
@@ -259,7 +260,7 @@ pub fn run(root: &Path) -> Result<()> {
     synced.retain(|one, _| one.0 != root || current.contains(one));
     drop(synced);
     for tenure in &held {
-        copy(root, &read, &held, tenure)?;
+        copy((root, recorded), &read, &held, tenure)?;
     }
     Ok(())
 }
@@ -271,7 +272,12 @@ fn place(root: &Path, tenure: &Tenure) -> (PathBuf, String) {
     )
 }
 
-fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Result<()> {
+fn copy(
+    (root, recorded): (&Path, Recorded),
+    read: &Connection,
+    held: &[Tenure],
+    tenure: &Tenure,
+) -> Result<()> {
     let Tenure {
         session,
         provider,
@@ -285,7 +291,8 @@ fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Res
     if synced().get(&place) == Some(&state) {
         return Ok(());
     }
-    let Some(found) = super::reach::load(root, provider, &mut Default::default()).0 else {
+    let Some(found) = super::reach::load((root, recorded), provider, &mut Default::default()).0
+    else {
         return Ok(());
     };
     let events = unheld(root, read, tenure, found.statements)?;

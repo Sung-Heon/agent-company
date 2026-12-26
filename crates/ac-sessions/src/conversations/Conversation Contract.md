@@ -137,7 +137,7 @@ Containers are in no automatic backup: the upgrade backup covers the databases o
 ## Statements
 
 `ac conversations statements STORE SESSION` prints the messages of a session that a person sent, in archive order, each with its time, event identity and full original text.
-Before reading, [read_verified](statements/fresh.rs#read_verified) imports each distinct provider and source log recorded by the local prompt hook for SESSION, even after a same-length or shorter rewrite.
+Before reading, [read_fresh](statements/fresh.rs#read_fresh) imports each distinct provider and source log recorded by the local prompt hook for SESSION, even after a same-length or shorter rewrite.
 It reads the archive, observes the hook again and verifies the source stamp, snapshot agent, consumed length and current head.
 Earlier archived statements remain readable when catch-up fails.
 

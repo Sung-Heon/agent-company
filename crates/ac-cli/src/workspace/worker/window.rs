@@ -52,6 +52,32 @@ pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
     }
 }
 
+pub(in crate::workspace) fn handoff_branch(actor: &str, task: &str) -> String {
+    let name = format!("{actor}@{task}");
+    let safe = name.len() <= 200
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-@".contains(&c))
+        && !name.contains("..")
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.ends_with(".lock");
+    if safe {
+        format!("worker/{name}")
+    } else {
+        format!(
+            "worker/ac-handoff-{}",
+            &crate::storage::digest(name.as_bytes())[..24]
+        )
+    }
+}
+
+pub(in crate::workspace) fn continue_from(commit: &str) -> String {
+    format!(
+        "Continue from {commit}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to."
+    )
+}
+
 /// The lines after the fixed head of a worker prompt, read from the workspace on the controller.
 pub(super) fn prompt_tail(view: &Value, task: &str, slug: &str) -> String {
     let mut prompt = String::new();
@@ -67,7 +93,7 @@ pub(super) fn prompt_tail(view: &Value, task: &str, slug: &str) -> String {
     }
     let known = named(&view["journal"]["tasks"], "id", &json!(task));
     if let Some(commit) = known.and_then(|t| t["continues"].as_str()) {
-        prompt.push_str(&crate::workspace::report_commit::continue_from(commit));
+        prompt.push_str(&continue_from(commit));
         prompt.push('\n');
     }
     if let Some(t) = known

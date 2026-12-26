@@ -1,12 +1,5 @@
 use super::*;
-
-fn store() -> (tempfile::TempDir, Connection) {
-    let root = tempfile::tempdir().unwrap();
-    crate::workspace::store::initialize(root.path()).unwrap();
-    let db = Connection::open(root.path().join("journal.sqlite3")).unwrap();
-    db.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
-    (root, db)
-}
+use crate::workspace::delivery::store::tests::store;
 
 fn request(db: &Connection, key: &str, operation: &str) {
     db.execute(
@@ -30,33 +23,33 @@ fn claim(db: &Connection, id: &str) {
 fn an_observation_leaves_the_stamp_and_every_other_command_moves_it() {
     let (_root, db) = store();
     request(&db, "said", "comment");
-    let before = stamp(&db).unwrap();
+    let before = stamp(&db, &Notices::NONE).unwrap();
     request(&db, "watched", "observe");
-    assert_eq!(stamp(&db).unwrap(), before);
+    assert_eq!(stamp(&db, &Notices::NONE).unwrap(), before);
     request(&db, "read", "acknowledge");
-    assert_ne!(stamp(&db).unwrap(), before);
+    assert_ne!(stamp(&db, &Notices::NONE).unwrap(), before);
 }
 
 #[test]
 fn a_send_that_takes_a_withdrawn_sends_row_moves_the_stamp() {
     let (_root, db) = store();
     claim(&db, "a");
-    let first = stamp(&db).unwrap();
+    let first = stamp(&db, &Notices::NONE).unwrap();
     db.execute("DELETE FROM workspace_deliveries WHERE id='a'", [])
         .unwrap();
     claim(&db, "b");
-    assert_ne!(stamp(&db).unwrap(), first);
-    let unseen = stamp(&db).unwrap();
+    assert_ne!(stamp(&db, &Notices::NONE).unwrap(), first);
+    let unseen = stamp(&db, &Notices::NONE).unwrap();
     db.execute("UPDATE workspace_deliveries SET seen_at='now'", [])
         .unwrap();
-    assert_ne!(stamp(&db).unwrap(), unseen);
+    assert_ne!(stamp(&db, &Notices::NONE).unwrap(), unseen);
 }
 
 #[test]
 fn a_reused_selection_rests_only_for_the_time_left_before_the_full_check() {
     let (root, _) = store();
     let db = crate::storage::read_database(&root.path().join("journal.sqlite3")).unwrap();
-    let backlog = Backlog::new(crate::workspace::server::CHECKS);
+    let backlog = Backlog::new(Checks::NONE);
     let read = || {
         backlog
             .read(&db, root.path(), "http://fixture")

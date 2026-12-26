@@ -1,9 +1,8 @@
 use super::generated::{Receiver, Refusal, refusal_action};
-use super::{HostRead, hosts::read_host, project, serve};
-use crate::{
-    storage,
-    workspace::{self, landing::notice::refresh},
+use super::{
+    Checks, HostRead, Notices, Projection, hosts::read_host, project, serve, tests::store,
 };
+use crate::{storage, workspace};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -110,11 +109,7 @@ fn refused(reason: &str) -> Answer {
     (KEYS, 409, json!({"ok":false,"error":reason}))
 }
 
-fn pass_on(
-    root: &Path,
-    peer: Option<&str>,
-    answers: Vec<Answer>,
-) -> workspace::delivery::Projection {
+fn pass_on(root: &Path, peer: Option<&str>, answers: Vec<Answer>) -> Projection {
     let (base, serving) = overlord_closed_before_its_last_answer(answers);
     let mut hosts = vec![read_host(base, peer.unwrap_or("fixture").to_owned())];
     if peer.is_some() {
@@ -127,21 +122,14 @@ fn pass_on(
         hosts.insert(0, own);
     }
     let mut db = storage::database(&root.join("journal.sqlite3")).unwrap();
-    serve(
-        &mut db,
-        root,
-        &hosts,
-        ("worker-a", None),
-        workspace::server::CHECKS,
-    )
-    .unwrap();
+    serve(&mut db, root, &hosts, ("worker-a", None), &Checks::NONE).unwrap();
     serving.join().unwrap();
     let threads = workspace::threads::all(&db).unwrap();
-    let own = project(&db, Some("worker-a"), &threads, None, true, refresh).unwrap();
-    let whole = project(&db, None, &threads, None, true, refresh).unwrap();
+    let own = project(&db, Some("worker-a"), &threads, None, true, &Notices::NONE).unwrap();
+    let whole = project(&db, None, &threads, None, true, &Notices::NONE).unwrap();
     for id in ["worker-a", "worker-b"] {
         let taken = super::of_session(&db, &whole, id).unwrap();
-        let selected = project(&db, Some(id), &threads, None, true, refresh).unwrap();
+        let selected = project(&db, Some(id), &threads, None, true, &Notices::NONE).unwrap();
         assert_eq!(
             serde_json::to_value(taken).unwrap(),
             serde_json::to_value(selected).unwrap()
@@ -150,30 +138,25 @@ fn pass_on(
     own
 }
 
-fn pass(root: &Path, answers: Vec<Answer>) -> workspace::delivery::Projection {
+fn pass(root: &Path, answers: Vec<Answer>) -> Projection {
     pass_on(root, None, answers)
 }
 
 #[test]
 fn a_refusal_keeps_its_cause_apart_from_the_held_message_and_only_an_unclear_input_box_points_there()
  {
-    let dir = tempfile::tempdir().unwrap();
+    let (dir, db) = store();
     let root = dir.path();
-    for (key, command) in [
-        (
-            "worker-a",
-            json!({"operation":"register","session":"worker-a","engine":"codex","provider_session":"thread-worker-a","label":"worker-a"}),
-        ),
-        (
-            "request",
-            json!({"operation":"open","title":"Deliver","body":"Typed once","requirements":"Typed once.","session":"worker-a","consumer":"commander"}),
-        ),
-    ] {
-        let request =
-            serde_json::from_value(json!({"actor":"commander","key":key,"command":command}))
-                .unwrap();
-        workspace::store::apply(root, &request, "authenticated_workspace").unwrap();
-    }
+    db.execute_batch(
+        r#"INSERT INTO workspace_sessions(id,document) VALUES ('worker-a',
+            '{"id":"worker-a","engine":"codex","provider_session":"thread-worker-a","label":"worker-a","registered_at":"then"}');
+        INSERT INTO workspace_threads(id,target_key,target,revision,generation,session)
+            VALUES ('t','session:worker-a','{"kind":"session","id":"worker-a"}',1,1,'worker-a');
+        INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest)
+            VALUES ('said','t','commander','Typed once','then',
+            '{"id":"said","timestamp":"then","kind":"message","role":"user","origin":"ac.workspace","content":[],"record":{}}','d');"#,
+    )
+    .unwrap();
     let input_not_clear = super::overlord::refusal::INPUT_NOT_CLEAR;
     let cases = [
         (
@@ -243,7 +226,6 @@ fn a_refusal_keeps_its_cause_apart_from_the_held_message_and_only_an_unclear_inp
     assert!(receiver.blocked);
     assert_eq!(still_down.pending[0].count, 1);
 
-    let db = storage::database(&root.join("journal.sqlite3")).unwrap();
     pass(root, vec![ready_reading()]);
     db.execute(
         "UPDATE workspace_receivers SET document=json_remove(document,'$.refusal')",
@@ -251,7 +233,7 @@ fn a_refusal_keeps_its_cause_apart_from_the_held_message_and_only_an_unclear_inp
     )
     .unwrap();
     let threads = workspace::threads::all(&db).unwrap();
-    let legacy = project(&db, Some("worker-a"), &threads, None, true, refresh).unwrap();
+    let legacy = project(&db, Some("worker-a"), &threads, None, true, &Notices::NONE).unwrap();
     assert_eq!(legacy.receivers[0].refusal, None);
     assert_eq!(legacy.receivers[0].action, refusal_action(Refusal::Other));
     let again = pass(root, vec![ready_reading()]);

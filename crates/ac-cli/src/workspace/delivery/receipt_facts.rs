@@ -44,7 +44,6 @@ impl Fixture {
             "#,
         )
         .unwrap();
-        crate::workspace::landing::notice::refresh::<()>(&db, &[]).unwrap();
         let request = |operation: &str, session: Option<&str>| {
             let mut command = json!({"operation": operation});
             if let Some(session) = session {

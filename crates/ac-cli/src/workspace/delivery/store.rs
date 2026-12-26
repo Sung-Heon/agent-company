@@ -37,7 +37,7 @@ pub(in crate::workspace) mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 mod observation;
 mod only;
-pub use observation::started;
+pub use observation::{recorded, started};
 pub use only::Only;
 mod undo;
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
@@ -54,7 +54,7 @@ pub fn project(
     every: &[Thread],
     only: Option<Only<'_>>,
     detail: bool,
-    refresh: Refresh<ConversationBasis>,
+    notices: &Notices<ConversationBasis>,
 ) -> Result<Projection> {
     let threads = only
         .map(|only| serde_json::to_string(only.threads))
@@ -86,7 +86,7 @@ pub fn project(
     let pending = pending_for(
         db,
         session,
-        (every, refresh),
+        (every, notices),
         only,
         false,
         detail,
@@ -194,7 +194,7 @@ pub(super) fn claim(
     (id, provider, host): (&str, &str, Option<&str>),
     known: Receiver,
     channel: Channel<'_>,
-    checks: Checks,
+    checks: &Checks,
 ) -> Result<Option<(String, String)>> {
     let limit = match channel {
         Channel::Hook(n) => Some(n),
@@ -204,7 +204,7 @@ pub(super) fn claim(
     let session = session_list::load_session(&tx, id)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
     let mut due = vec![];
-    for pending in pending(&tx, Some(&session.id), checks.refresh)? {
+    for pending in pending(&tx, Some(&session.id), &checks.notices)? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
         let owed = match limit {
             Some(_) => generated::hooked(!pending.commander.is_empty(), true),
@@ -321,7 +321,7 @@ pub fn tick(
     primary: bool,
     backlog: &Backlog,
 ) -> Result<Option<Duration>> {
-    let (path, checks) = (root.join("journal.sqlite3"), backlog.checks);
+    let (path, checks) = (root.join("journal.sqlite3"), &backlog.checks);
     let (mut waiting, marked, nudging, mut open);
     {
         let db = storage::read_database(&path)?;
@@ -358,7 +358,7 @@ pub fn tick(
         && let Some(local) = hosts.first()
         && let Some(panes) = &local.panes
     {
-        super::nudge::tick(&mut db, &local.base, panes, checks.refresh)?;
+        super::nudge::tick(&mut db, &local.base, panes, &checks.notices)?;
     }
     Ok(None)
 }
@@ -368,7 +368,7 @@ fn serve(
     root: &Path,
     hosts: &[HostRead],
     (session, channel): (&str, Option<bool>),
-    checks: Checks,
+    checks: &Checks,
 ) -> Result<()> {
     let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
@@ -487,7 +487,7 @@ fn serve(
 }
 
 #[cfg(test)]
-pub(in crate::workspace) use selection::{receipt_fact_selected_ids, selected_ids};
+pub(in crate::workspace) use selection::receipt_fact_selected_ids;
 
 #[cfg(test)]
 mod refusal_tests;

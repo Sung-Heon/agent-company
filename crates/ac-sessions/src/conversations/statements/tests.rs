@@ -1,6 +1,9 @@
 use super::{plain, statements};
 use crate::{
-    conversations::{Receipt, history, import, preserved, test_support::delivery_store},
+    conversations::{
+        Receipt, history, import, preserved,
+        test_support::{delivery_store, recorded},
+    },
     source_inventory::generated::Sender,
 };
 use rusqlite::Connection;
@@ -78,7 +81,7 @@ fn import_rows(store: &Path, log: &Path, rows: &[Value]) -> Receipt {
 }
 
 fn events(store: &Path, deliveries: &Path, sender: Sender) -> Vec<String> {
-    let found = statements(store, deliveries, SESSION, sender).unwrap();
+    let found = statements(store, (deliveries, recorded), SESSION, sender).unwrap();
     found.statements.into_iter().map(|one| one.event).collect()
 }
 
@@ -237,7 +240,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     assert_eq!(by(Sender::Automated), ["print"]);
     assert_eq!(by(Sender::Unknown), unknown);
 
-    let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
+    let found = statements(&store, (&store, recorded), SESSION, Sender::Person).unwrap();
     assert!(found.deliveries_read);
     assert_eq!(found.statements[0].text, exact);
     assert_eq!(found.statements[6].text, SLASH);
@@ -249,7 +252,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
 
     let absent = directory.path().join("no-workspace-store");
     assert!(
-        !statements(&store, &absent, SESSION, Sender::Person)
+        !statements(&store, (&absent, recorded), SESSION, Sender::Person)
             .unwrap()
             .deliveries_read
     );
@@ -286,7 +289,7 @@ fn archive_order_and_its_end_follow_the_instant_and_then_the_import() {
     import_rows(&store, &directory.path().join("log"), &rows);
     let order = ["one", "two", "three", "four"];
     assert_eq!(events(&store, &store, Sender::Person), order);
-    let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
+    let found = statements(&store, (&store, recorded), SESSION, Sender::Person).unwrap();
     assert_eq!(
         found.archived_through.as_deref(),
         rows[2]["timestamp"].as_str()
@@ -314,7 +317,7 @@ fn a_message_names_each_log_that_holds_it_once_however_often_it_was_imported() {
     import_rows(&store, &main, &rows[..2]);
     import_rows(&store, &main, &rows);
     import_rows(&store, &fork, &rows[..1]);
-    let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
+    let found = statements(&store, (&store, recorded), SESSION, Sender::Person).unwrap();
     let held = found.archived_users.into_iter().map(|user| {
         let mut logs = user.sources;
         logs.sort();

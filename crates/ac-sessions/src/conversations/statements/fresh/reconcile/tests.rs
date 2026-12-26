@@ -1,7 +1,7 @@
 use super::super::super::tests::{SESSION, notice, shape, write_rows};
 use super::super::{evidence, hook::HookRow, source::catch_up, statements};
 use super::*;
-use crate::conversations::test_support::{delivery_store, message, write_log};
+use crate::conversations::test_support::{delivery_store, message, recorded, write_log};
 use serde_json::{Value, json};
 
 const DAY: i64 = 1_796_688_000;
@@ -42,7 +42,7 @@ fn read(logs: &[(&[Value], Receipts)]) -> Captures {
             received.push(hook(received.len() + 1, source, *second, text));
         }
     }
-    let found = statements(root, root, SESSION, Sender::Person).unwrap();
+    let found = statements(root, (root, recorded), SESSION, Sender::Person).unwrap();
     reconcile(&hooks(received, &names), &found.archived_users, &evidence)
 }
 

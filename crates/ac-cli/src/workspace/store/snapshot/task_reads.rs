@@ -33,7 +33,7 @@ pub(super) fn deliver(
             owners: &owners,
             history: *history,
         });
-        delivery::project(db, None, &every, only, detail, notice::refresh)
+        delivery::project(db, None, &every, only, detail, &notice::notices())
             .map_err(|e| e.to_string())
     };
     let Some(db) = beside else {

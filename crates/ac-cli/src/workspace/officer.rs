@@ -137,8 +137,8 @@ pub(super) fn project(
                 AND NOT EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest)
                 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session IN (SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND NOT outstanding(a.amendment,c.latest))
                 AND (c.actor<>'controller' OR c.id GLOB 'retro-*'
-                    OR (c.id GLOB 'premortem-*' AND EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
-                    OR (c.id GLOB 'assess-due-*' AND EXISTS(SELECT 1 FROM live_assessments a WHERE a.id=c.id))) AS counted,
+                    OR ((c.id GLOB 'premortem-*' OR c.id GLOB 'assess-due-*')
+                        AND EXISTS(SELECT 1 FROM live_notices n WHERE n.id=c.id))) AS counted,
                 reply.actor,edit.body,
                 EXISTS(SELECT 1 FROM resolved d WHERE d.source=c.id AND d.digest=c.latest_digest)
          FROM posted CROSS JOIN delivery_posts c ON c.sequence=posted.sequence

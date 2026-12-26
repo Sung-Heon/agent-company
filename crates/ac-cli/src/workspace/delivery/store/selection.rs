@@ -1,5 +1,5 @@
 use super::{
-    Connection, Pending, Refresh, Result, generated, main_history, pending_for, threads,
+    Connection, Notices, Pending, Result, generated, main_history, pending_for, threads,
     ws_generated,
 };
 
@@ -7,23 +7,23 @@ use super::{
 pub(in crate::workspace::delivery) fn pending(
     db: &Connection,
     session: Option<&str>,
-    refresh: Refresh,
+    notices: &Notices,
 ) -> Result<Vec<Pending>> {
     let routes = threads::read(db, |_, _| Ok(()))?;
-    let every = (routes.as_slice(), refresh);
+    let every = (routes.as_slice(), notices);
     pending_for(db, session, every, None, false, false, |_, _| Ok(None))
 }
 
 pub(in crate::workspace::delivery) fn marker_rows(
     db: &Connection,
     scope: &super::super::Mark,
-    refresh: Refresh,
+    notices: &Notices,
 ) -> Result<Vec<Pending>> {
     // Refresh writes the main marker unconditionally. Only commander input can
     // require a worker marker (refresh_preserves_the_hook).
     let commander_only = !matches!(scope, super::super::Mark::Dispatch);
     let routes = threads::read(db, |_, _| Ok(()))?;
-    let every = (routes.as_slice(), refresh);
+    let every = (routes.as_slice(), notices);
     pending_for(db, None, every, None, commander_only, false, |_, _| {
         Ok(None)
     })
@@ -77,7 +77,6 @@ pub(super) const UNREAD: &str = selected!(
     AND answered_review(c.body,r.report,r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id)))
   AND NOT EXISTS(SELECT 1 FROM workspace_comments newer WHERE newer.thread=c.thread AND newer.sequence>c.sequence
     AND newer.actor='controller' AND newer.id GLOB 'review-needed-*' AND review_subject(c.body)=review_subject(newer.body)))
-AND (c.actor<>'controller' OR c.id NOT GLOB 'install-needed-*' OR EXISTS(SELECT 1 FROM live_installs i WHERE i.id=c.id))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'promise-due-*' OR EXISTS(
     SELECT 1 FROM workspace_comments src JOIN workspace_promises p ON p.id=src.id
     WHERE src.thread=c.thread AND src.sequence=CAST(substr(c.id,1+length('promise-due-')) AS INTEGER)
@@ -86,9 +85,9 @@ AND (c.actor<>'controller' OR c.id NOT GLOB 'promise-due-*' OR EXISTS(
 AND (c.id NOT GLOB 'worker-idle-*' OR c.latest<>0 OR json_extract(c.source,'$.kind') IS NOT 'wait_notice'
     OR NOT EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id
         AND json_extract(r.request,'$.command.worker_idle.stage')='alert')
-    OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
-AND (c.actor<>'controller' OR c.id NOT GLOB 'premortem-*' OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
-AND (c.actor<>'controller' OR c.id NOT GLOB 'assess-due-*' OR EXISTS(SELECT 1 FROM live_assessments a WHERE a.id=c.id))
+    OR EXISTS(SELECT 1 FROM live_notices n WHERE n.id=c.id))
+AND (c.actor<>'controller' OR NOT(c.id GLOB 'install-needed-*' OR c.id GLOB 'premortem-*' OR c.id GLOB 'assess-due-*')
+    OR EXISTS(SELECT 1 FROM live_notices n WHERE n.id=c.id))
 AND NOT retire_notice(c.latest<>0,
     EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.request,'$.command.request_reply')=1),
     EXISTS(SELECT 1 FROM ended_posts e WHERE e.id=c.id),
@@ -232,17 +231,6 @@ pub(super) fn rules(
     main_history::ensure_for(db, only)
 }
 
-#[cfg(test)]
-pub(in crate::workspace) fn selected_ids(
-    db: &Connection,
-    thread: &str,
-    session: &str,
-    refresh: Refresh,
-) -> Vec<String> {
-    super::pending(db, Some(session), refresh).unwrap();
-    receipt_fact_selected_ids(db, thread, session).unwrap()
-}
-
 /// Run the production unread selection for one thread and receiver after the
 /// stored main history and prior receipts are refreshed, without the caller's
 /// full pending scan. Used only by the generated receipt-fact correspondence.
@@ -252,8 +240,7 @@ pub(in crate::workspace) fn receipt_fact_selected_ids(
     thread: &str,
     session: &str,
 ) -> Result<Vec<String>> {
-    rules(db, None)?;
-    super::prior::refresh(db, None)?;
+    super::pending::refresh(db, None, &[], &<Notices>::NONE)?;
     let mut rows = db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))?;
     let selected = rows
         .query_map([thread, session], |row| row.get(0))?

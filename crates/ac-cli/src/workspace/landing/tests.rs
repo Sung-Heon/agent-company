@@ -91,20 +91,17 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
         task: "ws-other-task".into(),
         ..work.clone()
     };
-    let counts = || {
+    let selected_for = |name: &str| {
         let threads = crate::workspace::threads::all(&db).unwrap();
+        let notices = notice::notices();
         let projection =
-            crate::workspace::delivery::project(&db, None, &threads, None, true, notice::refresh)
-                .unwrap();
-        let count = |name: &str| {
-            projection
-                .pending
-                .iter()
-                .find(|p| p.thread == other.task && p.session == name)
-                .map_or(0, |p| p.count)
-        };
-        (count("former"), count("peer"))
+            crate::workspace::delivery::project(&db, None, &threads, None, true, &notices).unwrap();
+        let mut rows = projection.pending.into_iter();
+        let row = rows.find(|p| p.thread == other.task && p.session == name);
+        let messages = row.map_or_else(Vec::new, |p| p.messages);
+        messages.into_iter().map(|m| m.id).collect::<Vec<_>>()
     };
+    let counts = || (selected_for("former").len(), selected_for("peer").len());
     let before = counts();
     let request = |discussion: &str, records: Value| {
         let receipt = external::Receipt {
@@ -148,8 +145,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
             rusqlite::params![key,body.to_string(),main.to_string(),report],
         ).unwrap();
     };
-    let selected =
-        || crate::workspace::delivery::selected_ids(&db, &other.task, "former", notice::refresh);
+    let selected = || selected_for("former");
     let fresh = |discussion: &str, at: i64| {
         let latest = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":at}]);
         let text = request(discussion, latest);

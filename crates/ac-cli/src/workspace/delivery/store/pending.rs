@@ -1,9 +1,9 @@
 use super::{Connection, ENGINE, Result, UNREAD, prior, rules, threads};
 use crate::workspace::delivery::{
     generated,
-    types::{Pending, PendingMessage, Projection, Refresh, told},
+    types::{Notices, Pending, PendingMessage, Projection, told},
 };
-use rusqlite::params;
+use rusqlite::{functions::FunctionFlags, params};
 use std::collections::HashSet;
 
 pub(in crate::workspace::delivery) struct Waiting {
@@ -61,17 +61,37 @@ pub(in crate::workspace) struct Within<'a> {
 pub(in crate::workspace) fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
-    (every, refresh): (&[crate::workspace::types::Thread<C>], Refresh<C>),
+    (every, notices): (&[crate::workspace::types::Thread<C>], &Notices<C>),
     only: Option<Within<'_>>,
     markers_only: bool,
     detail: bool,
     deadline: impl Fn(&str, &str) -> Result<Option<String>>,
 ) -> Result<Vec<Pending>> {
     let reach = only.filter(|only| !only.history).map(|only| only.threads);
+    refresh(db, reach, every, notices)?;
+    pending_refreshed(db, session, every, only, markers_only, detail, deadline)
+}
+
+pub(super) fn refresh<C>(
+    db: &Connection,
+    reach: Option<&HashSet<String>>,
+    every: &[crate::workspace::types::Thread<C>],
+    notices: &Notices<C>,
+) -> Result<()> {
     rules(db, reach)?;
     prior::refresh(db, reach)?;
-    refresh(db, every)?;
-    pending_refreshed(db, session, every, only, markers_only, detail, deadline)
+    let (answered, subject) = (notices.answered, notices.subject);
+    #[rustfmt::skip] db.create_scalar_function("answered_review",4,FunctionFlags::SQLITE_DETERMINISTIC,move |c| Ok(answered(&c.get::<String>(0)?,&c.get::<String>(1)?,&c.get::<String>(2)?,c.get(3)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("review_subject",1,FunctionFlags::SQLITE_DETERMINISTIC,move |c| Ok(subject(&c.get::<String>(0)?)))?;
+    db.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS live_notices(id TEXT PRIMARY KEY) WITHOUT ROWID;
+        DELETE FROM live_notices;",
+    )?;
+    let mut keep = db.prepare("INSERT INTO live_notices VALUES(?1)")?;
+    for id in (notices.live)(db, every)? {
+        keep.execute([id])?;
+    }
+    Ok(())
 }
 
 fn pending_refreshed<C>(

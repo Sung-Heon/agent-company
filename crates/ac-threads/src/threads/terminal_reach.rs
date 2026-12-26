@@ -1,6 +1,6 @@
 use crate::conversations::{Found, input_db_path, statements};
 use ac_sessions::{
-    mention::mentions,
+    mention::{Recorded, mentions},
     source_inventory::{
         attribute_all,
         generated::{self as origin, Sender},
@@ -12,6 +12,8 @@ use std::{
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
+
+type Store<'a> = (&'a Path, Recorded);
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Reach {
@@ -31,7 +33,7 @@ use refresh::Head;
 pub(crate) use refresh::Log;
 
 pub(crate) fn load(
-    root: &Path,
+    root: Store,
     provider_session: &str,
     budget: &mut Budget,
 ) -> (Option<Found>, Reach) {
@@ -39,14 +41,14 @@ pub(crate) fn load(
 }
 
 fn load_from(
-    root: &Path,
+    (root, recorded): Store,
     hook: &Path,
     provider_session: &str,
     budget: &mut Budget,
 ) -> (Option<Found>, Reach) {
     let hook = hook.to_owned();
     let read = || {
-        statements(root, root, provider_session, Sender::Person)
+        statements(root, (root, recorded), provider_session, Sender::Person)
             .ok()
             .filter(|f| f.deliveries_read)
     };
@@ -54,13 +56,19 @@ fn load_from(
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
     let hooks =
         |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
-    let refreshed = refresh_log(root, provider_session, &hook, budget, hooks(&found));
+    let refreshed = refresh_log(
+        (root, recorded),
+        provider_session,
+        &hook,
+        budget,
+        hooks(&found),
+    );
     let mut pending = refreshed.pending;
     let mut log = refreshed.log;
     if refreshed.imported {
         found = read();
         let fallback = hooks(&found);
-        (pending, log) = refreshed.settled(root, provider_session, fallback, budget);
+        (pending, log) = refreshed.settled((root, recorded), provider_session, fallback, budget);
     }
     let reach = Reach {
         session: provider_session.to_owned(),
@@ -71,12 +79,12 @@ fn load_from(
     (found, reach)
 }
 
-pub(crate) fn catch_up(root: &Path) {
+pub(crate) fn catch_up(store: Store) {
     let mut budget = Budget::default();
     let hook = input_db_path();
-    for session in refresh::changed(root) {
+    for session in refresh::changed(store.0) {
         let _ = refresh_log(
-            root,
+            store,
             &session,
             &hook,
             &mut budget,
@@ -109,7 +117,7 @@ struct Refreshed {
 impl Refreshed {
     fn settled(
         mut self,
-        root: &Path,
+        store: Store,
         session: &str,
         fallback: HookInputs,
         budget: &mut Budget,
@@ -118,11 +126,11 @@ impl Refreshed {
             return (self.pending, self.log);
         };
         watch.imported();
-        let head = archived_head(root, session, &path);
+        let head = archived_head(store.0, session, &path);
         let log = watch.log(head.as_ref(), budget);
         let tail = TailRead {
             agent: &agent,
-            root,
+            store,
             session,
             log: &path,
         };
@@ -132,7 +140,7 @@ impl Refreshed {
 }
 
 fn refresh_log(
-    root: &Path,
+    store: Store,
     session: &str,
     hook: &Path,
     budget: &mut Budget,
@@ -146,12 +154,12 @@ fn refresh_log(
             located: None,
         };
     };
-    let mut watch = refresh::Watch::new(root, session, &path, budget);
-    let head = archived_head(root, session, &path);
+    let mut watch = refresh::Watch::new(store.0, session, &path, budget);
+    let head = archived_head(store.0, session, &path);
     let log = watch.log(head.as_ref(), budget);
     let tail = TailRead {
         agent: &agent,
-        root,
+        store,
         session,
         log: &path,
     };
@@ -229,7 +237,7 @@ impl Tail {
 
 struct TailRead<'a> {
     agent: &'a str,
-    root: &'a Path,
+    store: Store<'a>,
     session: &'a str,
     log: &'a Path,
 }
@@ -328,7 +336,7 @@ fn tail_events(tail: &TailRead, archived: u64, current: u64, budget: &mut Budget
         texts.push(text);
         events.push(event);
     }
-    let (deliveries_read, mentions) = mentions(tail.root, tail.session, &texts).ok()?;
+    let (deliveries_read, mentions) = mentions(tail.store, tail.session, &texts).ok()?;
     if !deliveries_read {
         return None;
     }

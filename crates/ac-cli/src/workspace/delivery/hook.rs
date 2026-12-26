@@ -1,12 +1,12 @@
 use super::{
     Mark, generated, store as attempts,
-    types::{Channel, Checks, Refresh},
+    types::{Channel, Checks, Notices},
 };
 use crate::workspace::reply_config;
 use crate::{
     journal::store::validate_key,
     storage,
-    workspace::{Result, client, credentials, session_list},
+    workspace::{Result, credentials, session_list},
 };
 use ac_agents::{Agent, Hook, Moment};
 use ac_sessions::fault::{Faults, Limit, folder, remember, reply_file, with_notice};
@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path, sync::Mutex, time::Duration};
 
 mod capability;
+mod request;
 use capability::escape_available;
+pub use request::{connection, validate_endpoint};
 
 static HELD_ROUTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -50,11 +52,11 @@ pub(in crate::workspace) fn mark(
     root: &Path,
     endpoint: &str,
     scope: Mark,
-    refresh: Refresh,
+    notices: &Notices,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
     let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
-    for row in attempts::marker_rows(db, &scope, refresh)? {
+    for row in attempts::marker_rows(db, &scope, notices)? {
         let held = waiting.entry(row.session).or_default();
         *held = generated::pending_commander(*held, !row.commander.is_empty());
     }
@@ -101,7 +103,7 @@ pub(in crate::workspace) fn mark(
     Ok((waiting, marked))
 }
 
-pub fn hand(root: &Path, actor: &str, provider: &str, checks: Checks) -> Result<Value> {
+pub fn hand(root: &Path, actor: &str, provider: &str, checks: &Checks) -> Result<Value> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let adapter = ac_agents::agent(&session_list::load_session(&db, actor)?.engine);
     let limit = adapter.and_then(|agent| agent.limit());
@@ -267,7 +269,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn Fn
                     .as_ref()
                     .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0)));
         let query =
-            |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
+            |route, payload| request::hook(endpoint, credential.as_ref(), route, payload, recover);
         let response = query(
             "hook-replies",
             json!({"session":hook.session,"peer_replies":true}),
@@ -295,7 +297,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn Fn
                 let text = format!("Reply check skipped. {reason}");
                 return Some(if !told {
                     String::new()
-                } else if hook.moment == Moment::Stop && reason == client::TIMED_OUT {
+                } else if hook.moment == Moment::Stop && reason == request::TIMED_OUT {
                     agent.render(hook.moment, Some(&text), None)
                 } else {
                     warning(&text)

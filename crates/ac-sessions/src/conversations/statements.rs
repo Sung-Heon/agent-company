@@ -1,6 +1,6 @@
 use super::{Event, Result, reader::said, view::fenced};
 use crate::{
-    mention::mentions,
+    mention::{Recorded, mentions},
     source_inventory::{
         attribute_all,
         generated::{self as origin, Sender},
@@ -49,7 +49,12 @@ pub struct Found {
 
 /// The archived user messages of `session` attributed to `sender`, in archive order, rewound
 /// branches included; `deliveries` is the workspace store whose delivery table is consulted.
-pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender) -> Result<Found> {
+pub fn statements(
+    root: &Path,
+    deliveries: (&Path, Recorded),
+    session: &str,
+    sender: Sender,
+) -> Result<Found> {
     let entries = said(root, session)?;
     let events: Vec<&Event> = entries.iter().map(|(event, _)| event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();

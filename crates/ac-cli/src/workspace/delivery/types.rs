@@ -4,12 +4,36 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub type Refresh<C = ()> = fn(&Connection, &[Thread<C>]) -> Result<()>;
+type Live<C> = fn(&Connection, &[Thread<C>]) -> Result<Vec<String>>;
 
-#[derive(Clone, Copy)]
+pub struct Notices<C = ()> {
+    pub live: Live<C>,
+    pub sources: fn(&Connection) -> Result<Vec<String>>,
+    pub answered: fn(&str, &str, &str, bool) -> bool,
+    pub subject: fn(&str) -> Option<String>,
+}
+
+#[cfg(test)]
+impl<C> Notices<C> {
+    pub const NONE: Self = Self {
+        live: |_, _| Ok(vec![]),
+        sources: |_| Ok(vec![]),
+        answered: |_, _, _, _| false,
+        subject: |_| None,
+    };
+}
+
 pub struct Checks {
-    pub refresh: Refresh,
+    pub notices: Notices,
     pub retired: fn(&Connection, &Path, &str) -> Result<bool>,
+}
+
+#[cfg(test)]
+impl Checks {
+    pub const NONE: Self = Self {
+        notices: Notices::NONE,
+        retired: |_, _, _| Ok(false),
+    };
 }
 
 pub const UNKNOWN: &str = "Unknown · ";

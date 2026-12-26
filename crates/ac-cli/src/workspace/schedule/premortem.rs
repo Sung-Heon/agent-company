@@ -316,11 +316,11 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
 
 /// A paused or superseded report cannot wake main after a delayed delivery.
 /// Read only pending notice keys before consulting the board in the claim transaction.
-pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
-    db.execute_batch(
-        "CREATE TEMP TABLE IF NOT EXISTS live_premortems(id TEXT PRIMARY KEY) WITHOUT ROWID;
-                      DELETE FROM live_premortems;",
-    )?;
+pub(in crate::workspace) fn live<C>(
+    db: &Connection,
+    threads: &[Thread<C>],
+    live: &mut Vec<String>,
+) -> Result<()> {
     let mut pending = db.prepare(
         "SELECT c.id,c.thread FROM workspace_comments c
         WHERE ((c.id GLOB 'premortem-*' AND c.actor='controller')
@@ -352,7 +352,7 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
                 current = latest(db)?;
             }
             if unconcluded::live(db, current.as_ref(), event)? {
-                db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
+                live.push(key.to_owned());
             }
             continue;
         }
@@ -365,7 +365,8 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
             let Some(view) = current.as_ref() else {
                 continue;
             };
-            if resumable::refresh(db, threads, &mut questions, (view, event, key))? {
+            if let Some(waits) = resumable::live(db, threads, &mut questions, (view, event))? {
+                live.extend(waits.then(|| key.to_owned()));
                 continue;
             }
             let (bucket, phase, field, report) = if view["checks"][event].is_object() {
@@ -410,14 +411,15 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
             continue;
         }
         // An installed report's own notice, still deliverable or read by main, names the same action.
+        let assess = landing::notice::assess_key(task, report);
         if !report.is_empty()
-            && db
-                .prepare(
-                    "SELECT 1 FROM live_assessments WHERE id=?1 UNION ALL
-                    SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m
-                    ON m.session=a.session AND m.role='main' WHERE a.comment=?1",
-                )?
-                .exists([landing::notice::assess_key(task, report)])?
+            && (live.contains(&assess)
+                || db
+                    .prepare(
+                        "SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m
+                        ON m.session=a.session AND m.role='main' WHERE a.comment=?1",
+                    )?
+                    .exists([assess])?)
         {
             continue;
         }
@@ -434,7 +436,7 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
         )?
         .is_none()
         {
-            db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
+            live.push(key.to_owned());
         }
     }
     Ok(())

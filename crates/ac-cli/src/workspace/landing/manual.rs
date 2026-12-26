@@ -108,6 +108,7 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 
 #[path = "verify.rs"]
 mod verification;
+pub(crate) use verification::Ci;
 use verification::verify;
 pub(in crate::workspace::landing) use verification::{Stop, stop};
 
@@ -462,14 +463,14 @@ pub fn land(
     )
 }
 
-pub(crate) fn installed_ci(merge: &str) -> Option<crate::workspace::perf::Ci> {
+pub(crate) fn installed_ci(merge: &str) -> Option<Ci> {
     let held = crate::storage::open_regular(Path::new(PENDING), false).ok()?;
     let hold: Value = serde_json::from_reader(held).ok()?;
     matching_ci(&hold, merge)
 }
 
-fn matching_ci(hold: &Value, merge: &str) -> Option<crate::workspace::perf::Ci> {
-    let ci = serde_json::from_value::<crate::workspace::perf::Ci>(hold["ci"].clone()).ok()?;
+fn matching_ci(hold: &Value, merge: &str) -> Option<Ci> {
+    let ci = serde_json::from_value::<Ci>(hold["ci"].clone()).ok()?;
     let expected = format!(
         "{} {} {}",
         hold["tree"].as_str()?,

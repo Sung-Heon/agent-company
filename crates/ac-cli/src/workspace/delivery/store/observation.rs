@@ -1,5 +1,27 @@
-use super::{Message, NOW, Observation, Receiver, Refusal, Result, journal, overlord};
-use rusqlite::{Connection, params};
+use super::{Message, NOW, Observation, Receiver, Refusal, Result, journal, overlord, storage};
+use rusqlite::{Connection, OptionalExtension, params};
+use std::{collections::HashMap, path::Path};
+
+pub fn recorded(root: &Path, named: &[String]) -> Result<Option<HashMap<String, Option<String>>>> {
+    let path = root.join("journal.sqlite3");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let db = storage::read_database(&path)?;
+    if !db.table_exists(None, "workspace_deliveries")? {
+        return Ok(None);
+    }
+    let mut owner = db.prepare(
+        "SELECT json_extract(document,'$.provider_session') FROM workspace_deliveries WHERE id=?1",
+    )?;
+    let mut found = HashMap::new();
+    for id in named {
+        if let Some(session) = owner.query_row([id], |r| r.get(0)).optional()? {
+            found.insert(id.clone(), session);
+        }
+    }
+    Ok(Some(found))
+}
 
 pub fn started(db: &Connection) -> Result<&'static str> {
     static STARTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();

@@ -116,10 +116,10 @@ fn outcomes(
         let installed = landing.is_some() && linked;
         let reviewed = landing.is_some_and(|(head, receipt)| *receipt && oid(head));
         let head = landing.map_or("", |(h, _)| h);
-        let passed = crate::workspace::landing::serial::gate_passed(db, report)?;
+        let passed = crate::journal::store::gate_passed(db, report)?;
         let product = match task["repository"].as_str() {
             Some(slug) => slug.to_owned(),
-            None => crate::workspace::landing::supervisor::task_repository(db, &task)?,
+            None => crate::workspace::repositories::task_repository(db, &task)?,
         };
         let (consumer_confirmed, named) = consumer_evidence(a);
         let commit_key = (product.clone(), commit.to_owned());

@@ -1,7 +1,6 @@
 use super::*;
 use crate::workspace::board::{GoalCondition, generated::Square};
 use crate::workspace::worker::next;
-use std::path::Path;
 
 const OLD: &str = "2026-06-01T00:00:00Z";
 const NEW: &str = "2026-07-01T00:00:00Z";
@@ -380,13 +379,12 @@ fn the_take_the_board_names_is_the_first_the_shared_selection_offers() {
     let named = |threads: &[Thread<()>], commander: &[(&str, &str)]| {
         let rows = member_rows(&j, &goals, threads, commander);
         let db = rusqlite::Connection::open_in_memory().unwrap();
-        let perf = crate::workspace::perf::projection(Path::new("/nonexistent")).0;
         let next = next::project(
             &db,
             &j,
             (&goals, &rows),
             (threads, &[]),
-            &perf,
+            None,
             &HashMap::new(),
             None,
         )

@@ -11,7 +11,7 @@ pub(super) fn tick(
     db: &mut Connection,
     base: &str,
     panes: &[overlord::Pane],
-    refresh: super::types::Refresh,
+    notices: &super::types::Notices,
 ) -> Result<()> {
     let tx = journal::store::begin(db)?;
     let Some(main) = workspace::lifecycle::main_session(&tx)? else {
@@ -34,7 +34,7 @@ pub(super) fn tick(
     if !generated::sendable(generated::receiver(true, true, flying, &facts), true) {
         return Ok(());
     }
-    let unread = store::pending(&tx, Some(&main), refresh)?
+    let unread = store::pending(&tx, Some(&main), notices)?
         .iter()
         .any(|p| !p.commander.is_empty());
     let id = store::identity()?;

@@ -60,7 +60,8 @@ use ac_threads::threads::{
     readings, relay, reply_config, repositories, session_list, task_time, terminal, types,
     uncertain, verdict_delivery, wiki, work_sources,
 };
-pub use delivery::ask as ask_hook;
+pub use delivery::{ask as ask_hook, recorded as recorded_deliveries};
+pub use landing::commands::{check as check_worker, run as run_worker};
 use std::{
     fs,
     io::Write,
