@@ -47,14 +47,27 @@ fn named_groups<'a>(groups: &'a Value, wanted: &str) -> Vec<&'a Value> {
 fn group_windows(group: &Value) -> Option<Vec<Value>> {
     let mut windows = Vec::new();
     let mut labels = std::collections::HashSet::new();
+    let mut suspended = Vec::new();
     for item in group["buckets"].as_array()? {
         let label = bucket_label(group, item);
+        if !labels.insert(label) {
+            return None;
+        }
+        if item["disabled"] == true {
+            suspended.push(label);
+            continue;
+        }
         let window = google_bucket_window(item, label)?;
         let dated = window["resets_at"].as_u64().is_some_and(|t| t > 0);
-        if !labels.insert(label) || !dated && window["remaining"] != 0.0 {
+        if !dated && window["remaining"] != 0.0 {
             return None;
         }
         windows.push(window);
+    }
+    for label in suspended {
+        let mut spent = windows.iter().find(|w| w["remaining"] == 0.0)?.clone();
+        spent["label"] = json!(label);
+        windows.push(spent);
     }
     (labels.contains("7d") && labels.contains("5h")).then_some(windows)
 }
