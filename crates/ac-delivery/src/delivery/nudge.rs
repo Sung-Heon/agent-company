@@ -10,8 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// Reserve before sending so a crash or an uncertain response cannot cause a rapid duplicate.
 pub(super) fn tick(
     db: &mut Connection,
-    base: &str,
-    panes: &[overlord::Pane],
+    hosts: &[store::hosts::HostRead],
     notices: &super::types::Notices,
 ) -> Result<()> {
     let tx = journal::store::begin(db)?;
@@ -26,15 +25,11 @@ pub(super) fn tick(
     if owed.is_empty() {
         return Ok(());
     }
-    let matching: Vec<_> = panes
-        .iter()
-        .filter(|p| p.session_id.as_deref() == Some(&session.provider_session))
-        .collect();
-    let facts = store::hosts::facts(matching.iter().copied());
     let flying = generated::occupied(&store::unseen(&tx, &main)?);
-    if !generated::sendable(generated::receiver(true, true, flying, &facts), true) {
+    let (known, found) = store::hosts::verdict(hosts, &session.provider_session, flying);
+    let Some((host, pane)) = found.filter(|_| generated::sendable(known, true)) else {
         return Ok(());
-    }
+    };
     let unread = store::pending(&tx, Some(&main), store::View::Count, notices)?
         .iter()
         .any(|p| !p.commander.is_empty());
@@ -93,7 +88,7 @@ pub(super) fn tick(
     }
     tx.commit()?;
     if let Some((_, refusal)) =
-        overlord::deliver(base, matching[0], &session.provider_session, &id, &text)?
+        overlord::deliver(&host.base, pane, &session.provider_session, &id, &text)?
     {
         db.execute(
             "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ',sent_at,'-30 seconds') WHERE session=?1 AND attempt=?2",
