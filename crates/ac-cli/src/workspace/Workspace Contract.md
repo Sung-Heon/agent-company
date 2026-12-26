@@ -1,5 +1,5 @@
 The workspace connects preserved conversations, delegated decisions and named consumer assessment through one authenticated controller.
-The [Lean definition](../journal/spec/Workspace.lean) generates command shapes and authority predicates; the [journal contract](<../journal/Journal Contract.md>) owns task transitions and the [wiki contract](<wiki/Wiki Contract.md>) owns adoption.
+The [Lean definition](spec/Workspace.lean) generates command shapes and authority predicates; the [journal contract](<../../../ac-journal/src/journal/Journal Contract.md>) owns task transitions and the [wiki contract](<wiki/Wiki Contract.md>) owns adoption.
 
 ## Identity and writer ownership
 
@@ -258,7 +258,7 @@ Execution grants allow atomic pickup of eligible unassigned or actor-routed work
 
 Management authority allows revision, cancellation, context and routing within scope, and `revise` and `cancel` need only management.
 Assessment needs an assessment grant and the current judging seat.
-The [journal acceptance rule](<../journal/Journal Contract.md#consumer-assessment>) checks evidence against current numbered counterexamples.
+The [journal acceptance rule](<../../../ac-journal/src/journal/Journal Contract.md#consumer-assessment>) checks evidence against current numbered counterexamples.
 It refuses a latest report corrected after linked work, covering only messages whose recorded outcome is this task.
 Receipts record authority and actor, and requirements and assessments keep consumer provenance.
 An authorized technical consumer may assess its own work while independent critique remains another context claim.
@@ -275,7 +275,7 @@ To stay independent, name the commander or a session that never held main.
 Naming a former main is allowed because revisions carry the consumer over, and views show the holder at once.
 The board, waiting list, pulse, installed-report notice, premortem, retro summary and wiki conclusion name the same seat.
 They name former main while vacant (marked former by the pulse).
-The bind history decides, and [Seat.lean](../journal/spec/Workspace/Seat.lean) holds the rules.
+The bind history decides, and [Seat.lean](spec/Workspace/Seat.lean) holds the rules.
 
 The assessment records the judging session, and usage counts an accepted change judged from the seat.
 Only actual human input establishes human acceptance; credential access is not evidence of one.
@@ -299,7 +299,7 @@ Routing provenance is separate from session identity; historical routes are neve
 
 - `open` preserves the exact body and atomically creates mission, task, conversation and receipt. Delegated creation keeps it an assistant message and takes the mission's user source from the grant.
 - `discuss` opens a non-task conversation. `comment` and `acknowledge` identify `thread`, and an acknowledgement names the digest its session read. It records receipt of that text only and never lowers what it holds.
-- In a main-routed conversation another registered session may set `request_reply: true` on a comment, checked by the [rule](../journal/spec/Workspace.lean).
+- In a main-routed conversation another registered session may set `request_reply: true` on a comment, checked by the [rule](spec/Workspace.lean).
 - A request stays owed across vacancy, is not owed to a sender that becomes main, and is owed again to another main. [reply obligations](owed.rs) name sender `actor` and receiver `session`.
 - An MCP quote or goal proposal without `request_reply` is owed the same while main-routed with a non-main author, staying unverified and never becoming a mission or approval.
 - Decisions shows a pending session goal proposal once in place of its reply card, its key reproducing the comment ID, adding no commander question and linking to its conversation.
@@ -323,7 +323,7 @@ State and `show` expose drafts only to their identity.
 Keeping or removing needs the revision read and refuses another identity, ids over 96 bytes and unknown images.
 
 Posting under a draft's id sends it when the command matches the stored one, removing the draft in the same commit.
-One identity keeps at most 200 drafts within a message's size, and [Compose.lean](<../journal/spec/Compose.lean>) holds the rest.
+One identity keeps at most 200 drafts within a message's size, and [Compose.lean](<spec/Compose.lean>) holds the rest.
 Images are authenticated, content-addressed stored bytes linked to their message and downloadable through `workspace image`.
 Optional `image_releases` stores one full Git revision or null per image as client-reported [attachment context](../../../../web/Workspace.md#page-updates), missing revisions staying unknown.
 
@@ -359,7 +359,7 @@ The controller posts one summary per due period carrying unfinished and accepted
 An accepted task stays `효과 미확인` until a later `ac:effect:KIND TASK EVIDENCE` comment on its own or a retro conversation says `improved` or `stopped`.
 `recurred` and `not-yet` stay labelled.
 Labels are `효과 확인`, `추적 중단`, `재발`, `비교 기회 없음` and `효과 미확인`.
-Ordering, formatting and budget are Rust, while `retroAction`, `fewer` and `effectSeen` in [Board/Retro.lean](../journal/spec/Board/Retro.lean) prove eligibility and mapping.
+Ordering, formatting and budget are Rust, while `retroAction`, `fewer` and `effectSeen` in [Board/Retro.lean](spec/Board/Retro.lean) prove eligibility and mapping.
 
 No task is created again.
 Main chooses follow-up within existing goals, and a commander decision needs a separate question.
@@ -508,7 +508,7 @@ Mismatch between brief and journal fails the read without changing notices, ackn
 
 Questions carry `state` (`answered`, `superseded`, `stale`, `waiting`, `yours`).
 Messages carry `mark` (`uncovered`, `recent`, `covered`), and attempts carry `label` and `note`.
-Proposals and conclusions carry status as [Delivery.lean](../journal/spec/Delivery.lean) and [Publication.lean](../journal/spec/Publication.lean) hold.
+Proposals and conclusions carry status as [Delivery.lean](spec/Delivery.lean) and [Publication.lean](spec/Publication.lean) hold.
 `conditions` order attention, unknown, fine, then byte-order subject with source ties.
 `inbox` filters assignments and waits up to 60 seconds for ready work or unacknowledged input.
 Source origin follows [SourceOrigin.lean](../../../ac-sessions/src/conversations/spec/SourceOrigin.lean): no verified observation is unknown, internal observation excludes human eligibility, and conflicts stay visible.
@@ -574,7 +574,7 @@ It does not see a caller that publishes a value a reviewed function returned, or
 ## Provider identity
 
 Registered sessions carry a provider kind as an opaque identifier, not an adapter, execution path or authority.
-The [provider definition](../journal/spec/Provider.lean) generates its syntax predicate, with a proof that agreement on four states and every byte suffices for the UTF-8 fold and length bound.
+The [provider definition](spec/Provider.lean) generates its syntax predicate, with a proof that agreement on four states and every byte suffices for the UTF-8 fold and length bound.
 The commander may register an unknown syntactically valid kind; registration does not enable delivery or prove a provider is running.
 Delivery types to whichever pane overlord reports as running the registered provider session; the kind is shown and decides nothing there.
 

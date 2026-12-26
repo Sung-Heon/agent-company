@@ -46,9 +46,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
     if !matches!(plan.status, PlanStatus::Pending | PlanStatus::Retrying) {
         return Ok(false);
     }
-    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-        row.get(0)
-    })?;
+    let at = crate::journal::store::now(&tx)?;
     let mut retry = false;
     match action {
         Action::Set {

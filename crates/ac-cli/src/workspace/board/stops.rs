@@ -8,7 +8,6 @@ use crate::workspace::{
 
 pub(super) const NO_REVIEWER: &str =
     "Waiting for a designated reviewer with current assessment authority";
-pub const UNKNOWN: &str = "Unknown · ";
 
 pub fn stops<'a, C>(
     db: &rusqlite::Connection,
@@ -56,18 +55,6 @@ pub fn stops<'a, C>(
     Ok(())
 }
 
-pub(in crate::workspace) fn told(seen: &crate::workspace::delivery::Observation) -> Option<String> {
-    use crate::workspace::delivery::generated::Receiver;
-    match seen.receiver {
-        Receiver::Question => Some("its terminal has a question open".to_owned()),
-        Receiver::Unanswered => Some(format!(
-            "{UNKNOWN}Overlord did not answer, so whether it still runs cannot be read"
-        )),
-        Receiver::Ambiguous => Some(seen.label.trim_start_matches("Waiting: ").to_owned()),
-        _ => None,
-    }
-}
-
 fn running_stop(
     db: &rusqlite::Connection,
     work: &super::GoalWork,
@@ -95,7 +82,7 @@ fn running_stop(
         .receivers
         .iter()
         .find(|r| observed_now && &r.session == owner && r.observed_at.as_str() >= started);
-    let stop = receiver.and_then(told);
+    let stop = receiver.and_then(crate::workspace::delivery::told);
     if let Some(stop) = stop {
         return Ok(Some((stop, None)));
     }

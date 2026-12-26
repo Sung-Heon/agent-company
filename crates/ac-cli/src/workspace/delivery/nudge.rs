@@ -6,7 +6,12 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Reserve before sending so a crash or an uncertain response cannot cause a rapid duplicate.
-pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) -> Result<()> {
+pub(super) fn tick(
+    db: &mut Connection,
+    base: &str,
+    panes: &[overlord::Pane],
+    refresh: super::types::Refresh,
+) -> Result<()> {
     let tx = journal::store::begin(db)?;
     let Some(main) = workspace::lifecycle::main_session(&tx)? else {
         return Ok(());
@@ -28,7 +33,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
     if !generated::sendable(generated::receiver(true, true, flying, &facts), true) {
         return Ok(());
     }
-    let unread = store::pending(&tx, Some(&main))?
+    let unread = store::pending(&tx, Some(&main), refresh)?
         .iter()
         .any(|p| !p.commander.is_empty());
     let id = store::identity()?;

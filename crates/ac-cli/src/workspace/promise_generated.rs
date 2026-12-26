@@ -1,4 +1,4 @@
-// Generated from journal/spec/Promise.lean.
+// Generated from workspace/spec/Promise.lean.
 /// A promise refers to an actual human message in the same conversation. Its author is an agent.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]

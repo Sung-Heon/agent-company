@@ -261,4 +261,4 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 mod tests;
 
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;

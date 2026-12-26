@@ -328,9 +328,7 @@ pub(super) fn apply_from(
         }
         return Ok(receipt);
     }
-    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-        row.get(0)
-    })?;
+    let at = journal::store::now(&tx)?;
     let mut noted: Request = serde_json::from_str(&encoded)?;
     if let Command::Report { summary: said, .. } | Command::Wait { reason: said, .. } =
         &mut noted.command

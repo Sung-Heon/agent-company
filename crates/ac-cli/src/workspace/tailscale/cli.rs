@@ -1,5 +1,5 @@
 use super::{AclEffect, Effect, Result, SetupEffect, VAULT_RECIPE, api, policy};
-use crate::workspace::client;
+use crate::workspace::{client, credentials};
 use serde_json::{Value, json};
 use std::{env, path::Path};
 
@@ -69,23 +69,6 @@ pub fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn request_key() -> Result<String> {
-    let key = match env::var("AC_TAILSCALE_KEY") {
-        Ok(key) => key,
-        Err(env::VarError::NotPresent) => {
-            let mut bytes = [0u8; 16];
-            getrandom::fill(&mut bytes).map_err(|_| "Cannot generate request identity")?;
-            format!(
-                "ts-{}",
-                bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-            )
-        }
-        Err(error) => return Err(error.into()),
-    };
-    crate::journal::store::validate_key(&key)?;
-    Ok(key)
-}
-
 fn ask(
     endpoint: &str,
     credential: &Path,
@@ -110,7 +93,7 @@ fn ask(
         .get("basis")
         .cloned()
         .ok_or("The conversation has no current basis")?;
-    let key = request_key()?;
+    let key = credentials::request_key("AC_TAILSCALE_KEY", "ts", "request")?;
     let mut command = json!({
         "operation": "question",
         "thread": thread,

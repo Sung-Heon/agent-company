@@ -21,9 +21,7 @@ pub(super) fn submit(db: &Connection, root: &Path, request: &Request) -> Result<
 }
 
 fn record(db: &Connection, root: &Path, request: &Request, encoded: &str) -> Result<()> {
-    let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
-        r.get(0)
-    })?;
+    let at = crate::journal::store::now(db)?;
     drafts::leave(db, request)?;
     let authority = operations::decision_authority(db, request)?;
     let result = operations::execute(db, root, request, &at)?;
@@ -354,9 +352,7 @@ pub(super) fn limit_body(work: &Work, observed: &Value) -> String {
 
 pub(super) fn notice(db: &Connection, work: &Work, key: String, text: &str) -> Result<()> {
     let notice = task_comment(key, "controller", work, text.into());
-    let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
-        r.get(0)
-    })?;
+    let at = crate::journal::store::now(db)?;
     operations::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
     Ok(())
 }

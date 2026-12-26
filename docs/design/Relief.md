@@ -42,8 +42,8 @@ The existing registration and authenticated reads cover both gaps.
 
 ## Authority and concurrency
 
-The [workspace rules](../../crates/ac-cli/src/journal/spec/Workspace.lean) own operation authority.
-The [unique index](../../crates/ac-cli/src/workspace/conversation.sql) limits unrevoked main commissions to one.
+The [workspace rules](../../crates/ac-cli/src/workspace/spec/Workspace.lean) own operation authority.
+The [unique index](../../crates/ac-journal/src/journal/schema/conversation.sql) limits unrevoked main commissions to one.
 Revocation names the commission and bind checks generation, so a previously revoked commission cannot be revoked again and a stale bind fails.
 A holder change within the same commission can race the preflight because revocation checks no generation.
 

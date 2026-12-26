@@ -1,13 +1,14 @@
 use super::undo::undo_failed_problem;
 use super::{Attempt, Delivery, Refusal, UNREAD, Unread, WATCHED, pending, unseen};
+use crate::{journal::store::MIGRATIONS, workspace::landing::notice::refresh};
 use rusqlite::Connection;
 use serde_json::json;
 
 #[test]
 fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seconds() {
     let db = Connection::open_in_memory().unwrap();
-    let old = concat!("PRAGMA foreign_keys = OFF;", include_str!("../schema.sql"));
-    db.execute_batch(old).unwrap();
+    db.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+    db.execute_batch(MIGRATIONS[4]).unwrap();
     let document = json!({"id":"d","session":"s","provider_session":"p","thread":"t","generation":2,"messages":[{"id":"m","digest":"x"}],"digest":"batch","created_at":"2026-12-05T00:00:00.000Z"}).to_string();
     db.execute_batch(&format!(
         "INSERT INTO workspace_deliveries VALUES ('read','t','s',2,'{document}','received','native-1','2026-12-05T00:00:01.000Z','2026-12-05T00:00:02.000Z',NULL,NULL);
@@ -15,8 +16,8 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
          INSERT INTO workspace_connectors VALUES ('s','{{}}');"
     ))
     .unwrap();
-    db.execute_batch(include_str!("../overlord.sql")).unwrap();
-    db.execute_batch(include_str!("../nudge.sql")).unwrap();
+    db.execute_batch(MIGRATIONS[11]).unwrap();
+    db.execute_batch(MIGRATIONS[18]).unwrap();
     let mut rows = db
         .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries ORDER BY rowid")
         .unwrap();
@@ -95,7 +96,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m1', '{"command":{"operation":"bind","commission":"m1","session":"worker-a"}}', '{}');
     "#).unwrap();
     assert!(
-        pending(&db, None).unwrap().is_empty(),
+        pending(&db, None, refresh).unwrap().is_empty(),
         "nothing is pending before the later bind"
     );
     // A bind committed on the same connection is followed by a message: it is
@@ -107,7 +108,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         INSERT INTO workspace_comments(id, thread, actor, body, recorded_at, source, digest) VALUES ('c2', 't1', 'worker-b', 'later', '2026-01-03T00:00:00Z', '{}', 'x');
         INSERT INTO workspace_requests(key, request, receipt) VALUES ('c2', '{"command":{"operation":"comment","thread":"t1","body":"later"}}', '{}');
     "#).unwrap();
-    let pending = pending(&db, None).unwrap();
+    let pending = pending(&db, None, refresh).unwrap();
     assert_eq!(
         pending.len(),
         1,
@@ -218,7 +219,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
              "messages":[{"id":"held","digest":"x"},{"id":"also-held","digest":"z"}]}',NULL,NULL);
         CREATE TEMP VIEW workspace_deliveries AS SELECT * FROM main.workspace_deliveries WHERE read_once(id);
     "#).unwrap();
-    let next = super::pending(&db, None).unwrap();
+    let next = super::pending(&db, None, refresh).unwrap();
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].session, "worker-b");
     assert_eq!(next[0].commander, ["new"]);

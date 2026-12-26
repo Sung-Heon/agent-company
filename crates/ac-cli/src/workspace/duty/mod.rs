@@ -302,9 +302,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     }
     let mut db = crate::storage::database(&path)?;
     let tx = crate::journal::store::begin(&mut db)?;
-    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-        row.get(0)
-    })?;
+    let at = crate::journal::store::now(&tx)?;
     settle(&tx, &at, None)?;
     tx.commit()?;
     Ok(None)

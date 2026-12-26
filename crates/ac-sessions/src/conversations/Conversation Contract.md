@@ -26,7 +26,7 @@ Help text takes the agents' names from the registry, and the earlier command nam
 Every import records its adapter's registry name in the nullable `agent` column of `snapshots`, and an import of bytes that were recorded without one fills it in.
 A stored row is read with the adapter recorded on the snapshot that is cited for it, and the registry functions `marks`, `citable` and `record` ask that adapter alone; `statements` cites no snapshot, so it reads a row through each snapshot that holds it and takes the first reading by an adapter that owns the row, and an import under another name cannot change what an earlier snapshot says.
 The recorded name comes from the import command's argument, is never overwritten once recorded, and grants nothing by itself: the adapter's own `owns` still decides from the row's shape, so a row it does not own has no marks and is never a person's source, whatever its snapshot records, and a name that is no adapter reads nothing.
-The one effect is that a Claude Code record its adapter owns is read back exactly by `record`, so [intent admission](../../../ac-cli/src/journal/intent.rs) can verify it as a journal source, which the choice by row shape refuses.
+The one effect is that a Claude Code record its adapter owns is read back exactly by `record`, so [intent admission](../../../ac-journal/src/journal/intent.rs) can verify it as a journal source, which the choice by row shape refuses.
 Without a recorded adapter they decide by row shape, exactly as the readers did before they moved.
 `marks` then asks the adapters in order which one owns the row: the Claude Code adapter owns a row with a `uuid` and a `sessionId`, and the Codex adapter owns a message or tool-call payload with an `id`; `citable` holds the journal's source rule; `record` then decodes an exact source record with the Codex adapter alone.
 A row that no adapter owns has no marks, so its sender is unknown, and it is never a person's source; a native workspace comment is not an adapter's row and keeps its own role check in the journal.
@@ -76,7 +76,7 @@ A lost reply does not undo a commit; retrying the same source identities recover
 Each source log is stored once, as a container file `sources/N.container` that imports only append to.
 A snapshot is a row naming a container and a length, and its identity stays the SHA-256 of those first bytes, so every digest recorded before containers existed still names the same bytes.
 `open_snapshot` in [sources.rs](sources.rs) is the one reader: it streams exactly that length through a fixed buffer and fails unless the bytes have the digest.
-The `--check` report and the [journal](<../../../ac-cli/src/journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only the store action touches files under `sources`.
+The `--check` report and the [journal](<../../../ac-journal/src/journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only the store action touches files under `sources`.
 
 The store action is decided by `storeAction` in [Containers.lean](spec/Containers.lean) from six facts, and the generated function is the only place that decides it.
 A digest that is already recorded stores nothing.

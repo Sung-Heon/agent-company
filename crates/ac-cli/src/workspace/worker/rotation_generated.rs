@@ -1,4 +1,4 @@
-// Generated from journal/spec/Rotation.lean.
+// Generated from workspace/spec/Rotation.lean.
 /// A gap consumes its baseline. The first complete sample past the high mark only
 /// re-establishes the baseline for that counter; an equal one may be a replay.
 #[rustfmt::skip]

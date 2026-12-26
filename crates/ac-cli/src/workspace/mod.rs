@@ -2,7 +2,6 @@ mod amendments;
 mod ask_command;
 mod authority;
 mod board;
-pub(crate) use board::generated::work_finished;
 mod board_text;
 #[cfg(test)]
 mod board_text_tests;
@@ -37,9 +36,6 @@ mod readings;
 mod reply_config;
 mod report_commit;
 mod report_handoff;
-mod repository_rules;
-mod work_index;
-pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
 mod rule_changes;
@@ -63,14 +59,14 @@ mod verdict_delivery;
 mod watch;
 mod wiki;
 mod wip;
+mod work_index;
 mod work_sources;
 pub mod worker;
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare(
-        "journal",
+        "workspace",
         &[
-            ("journal", crate::journal::generated::rule),
             ("board", board::generated::rule),
             ("delivery", delivery::generated::rule),
             ("wiki", wiki::generated::rule),
@@ -307,19 +303,7 @@ pub fn run(args: &[String]) -> Result<()> {
         | ["resolve", thread, _, _, body] => {
             crate::journal::store::validate_key(thread)?;
             let (endpoint, credential) = reply_config::read(thread)?;
-            let key = match std::env::var("AC_REPLY_KEY") {
-                Ok(key) => key,
-                Err(std::env::VarError::NotPresent) => {
-                    let mut bytes = [0u8; 16];
-                    getrandom::fill(&mut bytes).map_err(|_| "Cannot generate reply identity")?;
-                    format!(
-                        "reply-{}",
-                        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-                    )
-                }
-                Err(error) => return Err(error.into()),
-            };
-            crate::journal::store::validate_key(&key)?;
+            let key = credentials::request_key("AC_REPLY_KEY", "reply", "reply")?;
             let command = match args.as_slice() {
                 ["reply", "--promise", _, source, deadline, _] => {
                     serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})

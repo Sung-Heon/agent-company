@@ -104,7 +104,7 @@ pub(super) fn landing(app: &Arc<App>) {
 }
 
 pub(super) fn delivery(app: &Arc<App>, overlord: Option<String>, endpoint: String) {
-    let backlog = Arc::new(super::super::delivery::Backlog::default());
+    let backlog = Arc::new(super::super::delivery::Backlog::new(super::CHECKS));
     for (primary, name, work) in [
         (true, "deliver-main", "deliver main input"),
         (false, "deliver-worker", "deliver worker input"),

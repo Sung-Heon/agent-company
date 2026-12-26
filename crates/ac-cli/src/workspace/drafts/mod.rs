@@ -121,9 +121,7 @@ pub fn keep(root: &Path, actor: &str, id: &str, expected: u64, command: Command)
         u64::try_from(count)?,
         spent,
     ))?;
-    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
-        r.get(0)
-    })?;
+    let at = crate::journal::store::now(&tx)?;
     tx.execute(
         "INSERT INTO workspace_drafts(id,owner,revision,command,written_at,revised_at) VALUES (?1,?2,1,?3,?4,?4) ON CONFLICT(id) DO UPDATE SET revision=revision+1,command=excluded.command,revised_at=excluded.revised_at",
         params![id, actor, serde_json::to_string(&command)?, at],

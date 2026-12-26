@@ -1,4 +1,4 @@
-// Generated from journal/spec/Compose.lean.
+// Generated from workspace/spec/Compose.lean.
 pub const RULES: &str = "Written text its author has not sent is a draft. A draft is kept outside the message record: it has no source and no digest, enters no conversation's coverage, starts no delivery, and is seen, changed, removed and sent only by the identity that wrote it. A change or removal names the revision it read and is refused when the draft changed since. A draft is sent by posting its message under the draft's id; it leaves exactly as stored and the post removes it. One identity keeps at most 200 drafts. A sent message is amended with a new nonblank text, and an answer to a question is never amended.\n";
 
 /// The most drafts one identity keeps; a draft holds at most one message's bytes.

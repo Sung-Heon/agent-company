@@ -8,7 +8,10 @@ use super::{
 };
 use crate::{
     journal, storage,
-    workspace::{Result, generated as ws_generated, images, store, threads, types::Thread},
+    workspace::{
+        Result, generated as ws_generated, images, store, threads,
+        types::{ConversationBasis, Thread},
+    },
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs, path::Path, time::Duration};
@@ -52,6 +55,7 @@ pub fn project(
     every: &[Thread],
     only: Option<Only<'_>>,
     detail: bool,
+    refresh: Refresh<ConversationBasis>,
 ) -> Result<Projection> {
     let threads = only
         .map(|only| serde_json::to_string(only.threads))
@@ -80,9 +84,15 @@ pub fn project(
         .transpose()?
         .flatten();
     let only = only.as_ref().map(|threads| Within { threads, history });
-    let pending = pending_for(db, session, every, only, false, detail, |thread, id| {
-        due(db, thread, id)
-    })?;
+    let pending = pending_for(
+        db,
+        session,
+        (every, refresh),
+        only,
+        false,
+        detail,
+        |thread, id| due(db, thread, id),
+    )?;
     for seen in &mut receivers {
         let refusal = refusing_now(db, seen)?;
         seen.action = generated::receiver_action_for(seen.receiver, refusal);
@@ -185,6 +195,7 @@ pub(super) fn claim(
     (id, provider, host): (&str, &str, Option<&str>),
     known: Receiver,
     channel: Channel<'_>,
+    checks: Checks,
 ) -> Result<Option<(String, String)>> {
     let limit = match channel {
         Channel::Hook(n) => Some(n),
@@ -194,7 +205,7 @@ pub(super) fn claim(
     let session = store::load_session(&tx, id)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
     let mut due = vec![];
-    for pending in pending(&tx, Some(&session.id))? {
+    for pending in pending(&tx, Some(&session.id), checks.refresh)? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
         let owed = match limit {
             Some(_) => generated::hooked(!pending.commander.is_empty(), true),
@@ -215,7 +226,7 @@ pub(super) fn claim(
     let (true, Some((_, _, thread))) = (granted, first) else {
         return Ok(None);
     };
-    if crate::workspace::worker::machines::retire::silent(&tx, root, id)? {
+    if (checks.retired)(&tx, root, id)? {
         if let Channel::Pane(detail) = channel {
             *detail = "Input held: this peer worker has retired".into();
         }
@@ -311,7 +322,7 @@ pub fn tick(
     primary: bool,
     backlog: &Backlog,
 ) -> Result<Option<Duration>> {
-    let path = root.join("journal.sqlite3");
+    let (path, checks) = (root.join("journal.sqlite3"), backlog.checks);
     let (mut waiting, marked, nudging, mut open);
     {
         let db = storage::read_database(&path)?;
@@ -339,6 +350,7 @@ pub fn tick(
             root,
             &hosts,
             (&session, needs_hook.then_some(marked)),
+            checks,
         ) {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
@@ -347,7 +359,7 @@ pub fn tick(
         && let Some(local) = hosts.first()
         && let Some(panes) = &local.panes
     {
-        super::nudge::tick(&mut db, &local.base, panes)?;
+        super::nudge::tick(&mut db, &local.base, panes, checks.refresh)?;
     }
     Ok(None)
 }
@@ -357,6 +369,7 @@ fn serve(
     root: &Path,
     hosts: &[HostRead],
     (session, channel): (&str, Option<bool>),
+    checks: Checks,
 ) -> Result<()> {
     let session = store::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
@@ -428,6 +441,7 @@ fn serve(
             ),
             known,
             Channel::Pane(&mut detail),
+            checks,
         )?
     {
         match overlord::deliver_pane(&host.base, pane, &session.provider_session, &id, &text) {

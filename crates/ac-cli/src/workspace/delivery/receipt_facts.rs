@@ -30,9 +30,6 @@ impl Fixture {
         db.execute_batch(
             r#"
             PRAGMA foreign_keys = ON;
-            CREATE TEMP TABLE live_installs(id TEXT PRIMARY KEY) WITHOUT ROWID;
-            CREATE TEMP TABLE live_premortems(id TEXT PRIMARY KEY) WITHOUT ROWID;
-            CREATE TEMP TABLE live_assessments(id TEXT PRIMARY KEY) WITHOUT ROWID;
             INSERT INTO missions(id,document) VALUES ('m-fact','{}');
             INSERT INTO workspace_sessions(id,document) VALUES
                 ('old1','{"engine":"fixture","provider_session":"p-old1"}'),
@@ -47,6 +44,7 @@ impl Fixture {
             "#,
         )
         .unwrap();
+        crate::workspace::landing::notice::refresh::<()>(&db, &[]).unwrap();
         let request = |operation: &str, session: Option<&str>| {
             let mut command = json!({"operation": operation});
             if let Some(session) = session {
@@ -324,7 +322,7 @@ impl Fixture {
 
 #[test]
 fn stored_receipt_evidence_matches_production_delivery_sql_on_every_sample() {
-    let output: Value = crate::test_lean::evaluate_args("journal", &["receipt-cases"], &());
+    let output: Value = crate::test_lean::evaluate_args("workspace", &["receipt-cases"], &());
     let modules = output.as_array().unwrap();
     assert_eq!(modules.len(), 1);
     assert_eq!(modules[0][0], "receipt::receipt_evidence");

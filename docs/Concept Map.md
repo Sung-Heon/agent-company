@@ -1,5 +1,5 @@
 The concept map shows what the company's core concepts are, what each one owns, which ones it needs and how they act on each other.
-It is generated from [Concepts.lean](../crates/ac-cli/src/journal/spec/Concepts.lean), so edit that file and run `cargo xtask generate`; a hand edit fails the generated-file check.
+It is generated from [Concepts.lean](../crates/ac-cli/src/workspace/spec/Concepts.lean), so edit that file and run `cargo xtask generate`; a hand edit fails the generated-file check.
 In the synchronization map, green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.
 An arrow there is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
@@ -110,7 +110,7 @@ flowchart TD
 
 ## Task phases
 
-The transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.
+The transitions are read from [Contract.lean](../crates/ac-journal/src/journal/spec/Contract.lean), not retyped.
 
 ```mermaid
 stateDiagram-v2
@@ -137,7 +137,7 @@ Rules open from many phases are not drawn:
 | Name | When | Then | Meaning | Evidence | Status |
 |---|---|---|---|---|---|
 | accepted-work | task.accept | mission.check | Accepted work contributes to closure alongside any dropped work. | Lean `AcBoard.goalClosed` | Lean name resolves |
-| dropped-work | task.cancel | mission.check | A cancellation can close the mission when it finishes the last outstanding task. | Lean `AcBoard.finished` | Lean name resolves |
+| dropped-work | task.cancel | mission.check | A cancellation can close the mission when it finishes the last outstanding task. | Lean `AcJournal.finished` | Lean name resolves |
 | goal-placement | mission.group | area.lookup | A task inherits its goal’s recorded area. Missing placement stays visible. | Lean `AcBoard.areaOf` | Lean name resolves |
 | lasting-area | mission.check | area.place | Closing a mission leaves its area available for future goals. | Design [docs/design/Areas.md](<../docs/design/Areas.md>) | cited, unchecked |
 | binding-fences | relief.bind | session.act | Only a current binding can exercise the commission within its delegated scope. | Lean `AcWorkspace.commissioned` | Lean name resolves |
@@ -260,7 +260,7 @@ A worker claims a ready task and reports evidence; the consumer accepts it, or r
 - Lean `AcJournal.Action.rule`
 - Lean `AcJournal.step`
 - Lean `AcJournal.tokensMatch`
-- Code [crates/ac-cli/src/journal/spec/Contract.lean](<../crates/ac-cli/src/journal/spec/Contract.lean>)
+- Code [crates/ac-journal/src/journal/spec/Contract.lean](<../crates/ac-journal/src/journal/spec/Contract.lean>)
 
 ## Report
 

@@ -15,7 +15,7 @@ This note fixes the boundary, one extension point, its enforcement and the order
 
 ## Existing practice
 
-Where ac names an agent, read at `4cd4ff9`, under `crates/ac-cli/src` unless rooted; `web/src`, the Lean and TLA+ sources, `deploy` and `.githooks` name none, and [`Provider.lean`](../../crates/ac-cli/src/journal/spec/Provider.lean) holds only the spelling of an engine name.
+Where ac names an agent, read at `4cd4ff9`, under `crates/ac-cli/src` unless rooted; `web/src`, the Lean and TLA+ sources, `deploy` and `.githooks` name none, and [`Provider.lean`](../../crates/ac-cli/src/workspace/spec/Provider.lean) holds only the spelling of an engine name.
 
 | What ac needs from an agent | Where it is special-cased | Needed by ac |
 |---|---|---|

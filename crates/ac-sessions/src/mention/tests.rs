@@ -1,6 +1,7 @@
 use super::{mentions, named};
+use crate::conversations::test_support::delivery_store;
 use crate::source_inventory::generated::Standing;
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 
 #[test]
 fn a_typed_text_names_its_delivery_through_wrapping_collapsed_whitespace_and_a_cut() {
@@ -48,23 +49,19 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
 
     let db = Connection::open(directory.path().join("journal.sqlite3")).unwrap();
     assert_eq!(read()[2][1], ("absent".to_owned(), Standing::Uncertain));
-    db.execute_batch(concat!(
-        "PRAGMA foreign_keys = OFF;",
-        include_str!("../../../ac-cli/src/workspace/delivery/schema.sql"),
-        include_str!("../../../ac-cli/src/workspace/delivery/overlord.sql")
-    ))
+    delivery_store(
+        directory.path(),
+        &[
+            ("mine", "provider-1"),
+            ("theirs", "provider-2"),
+            ("ownerless", ""),
+        ],
+    );
+    db.execute(
+        "UPDATE workspace_deliveries SET document='{}' WHERE id='ownerless'",
+        [],
+    )
     .unwrap();
-    for (id, session) in [
-        ("mine", Some("provider-1")),
-        ("theirs", Some("provider-2")),
-        ("ownerless", None),
-    ] {
-        db.execute(
-            "INSERT INTO workspace_deliveries (id, thread, session, generation, document, sent_at) VALUES (?1, 't', 's', 1, json_object('provider_session', ?2), 'now')",
-            params![id, session],
-        )
-        .unwrap();
-    }
     assert_eq!(
         read(),
         [

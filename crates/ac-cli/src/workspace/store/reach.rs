@@ -1,7 +1,7 @@
 use super::{Result, Value};
 use crate::journal::{self, generated::Phase, types::Journal};
 use crate::workspace::{
-    board::{self, generated as rules},
+    board,
     delivery::generated as delivery,
     repositories::{generated as repository, placement::Placement},
     types::{Attention, Frame, Target, Thread},
@@ -339,7 +339,7 @@ pub(super) fn labels(
 pub(super) fn unfinished(journal: &Journal) -> HashSet<&str> {
     let tasks = journal.tasks.iter();
     tasks
-        .filter(|t| !rules::finished(t.state.phase))
+        .filter(|t| !journal::generated::finished(t.state.phase))
         .map(|t| t.id.as_str())
         .collect()
 }

@@ -110,7 +110,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             .current();
         let previous = &prior["goals"][id];
         let mut open = json!({});
-        for task in tasks.filter(|t| !board::generated::finished(t.state.phase)) {
+        for task in tasks.filter(|t| !crate::journal::generated::finished(t.state.phase)) {
             let work = goal
                 .work
                 .iter()

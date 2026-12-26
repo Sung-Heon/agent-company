@@ -1,5 +1,10 @@
 use super::{Refusal, generated};
-use crate::workspace::{Result, board, delivery::types::Observation, lifecycle, types::Thread};
+use crate::workspace::{
+    Result,
+    delivery::types::{Observation, told},
+    lifecycle,
+    types::Thread,
+};
 use rusqlite::Connection;
 use std::collections::HashSet;
 
@@ -26,7 +31,7 @@ impl Only<'_> {
         let stopped: HashSet<&str> = receivers
             .iter()
             .filter(|seen| self.owners.contains(seen.session.as_str()))
-            .filter(|seen| board::told(seen).is_some())
+            .filter(|seen| told(seen).is_some())
             .map(|seen| seen.session.as_str())
             .collect();
         if main_unreachable || main.is_some_and(|main| stopped.contains(main.as_str())) {

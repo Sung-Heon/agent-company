@@ -47,11 +47,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         let home = path.trim_end_matches("/lakefile.toml");
         let (_, spec) = home.split_once("/src/").ok_or("malformed spec")?;
         let spec = spec.trim_end_matches("/spec");
-        let domain = if spec == "journal" {
-            "workspace".to_owned()
-        } else {
-            spec.replace('/', "::")
-        };
+        let domain = spec.replace('/', "::");
         let name = spec.rsplit('/').next().unwrap().trim_end_matches('s');
         let exe = format!("{home}/.lake/build/bin/{name}spec");
         let cases: Vec<(String, serde::de::IgnoredAny)> =
@@ -73,7 +69,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         }
     }
     rules.push(Rule {
-        spec: "journal".into(),
+        spec: "workspace".into(),
         module: "provider".into(),
         rule: "provider_kind".into(),
         file: file("provider")?,

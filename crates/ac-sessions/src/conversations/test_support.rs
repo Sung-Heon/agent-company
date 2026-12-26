@@ -62,13 +62,13 @@ pub(super) fn containers(root: &Path) -> Vec<(i64, i64, Option<i64>)> {
 }
 
 /// Writes a workspace store whose delivery table holds `(id, provider session)` rows.
-pub(super) fn delivery_store(root: &Path, deliveries: &[(&str, &str)]) {
+pub(crate) fn delivery_store(root: &Path, deliveries: &[(&str, &str)]) {
     let connection = Connection::open(root.join("journal.sqlite3")).unwrap();
     connection
         .execute_batch(concat!(
             "PRAGMA foreign_keys = OFF;",
-            include_str!("../../../ac-cli/src/workspace/delivery/schema.sql"),
-            include_str!("../../../ac-cli/src/workspace/delivery/overlord.sql")
+            include_str!("../../../ac-journal/src/journal/schema/delivery.sql"),
+            include_str!("../../../ac-journal/src/journal/schema/overlord.sql")
         ))
         .unwrap();
     for (id, session) in deliveries {

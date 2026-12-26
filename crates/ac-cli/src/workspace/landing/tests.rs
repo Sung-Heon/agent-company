@@ -94,7 +94,8 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     let counts = || {
         let threads = crate::workspace::threads::all(&db).unwrap();
         let projection =
-            crate::workspace::delivery::project(&db, None, &threads, None, true).unwrap();
+            crate::workspace::delivery::project(&db, None, &threads, None, true, notice::refresh)
+                .unwrap();
         let count = |name: &str| {
             projection
                 .pending
@@ -147,7 +148,8 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
             rusqlite::params![key,body.to_string(),main.to_string(),report],
         ).unwrap();
     };
-    let selected = || crate::workspace::delivery::selected_ids(&db, &other.task, "former");
+    let selected =
+        || crate::workspace::delivery::selected_ids(&db, &other.task, "former", notice::refresh);
     let fresh = |discussion: &str, at: i64| {
         let latest = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":at}]);
         let text = request(discussion, latest);
