@@ -48,6 +48,7 @@ jobs:
       skip: ${{ steps.scope.outputs.skip }}
       tree: ${{ steps.scope.outputs.tree }}
       playwright: ${{ steps.scope.outputs.playwright }}
+      parts: ${{ steps.scope.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -129,11 +130,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     # Each part builds the tests and runs its share of every test binary.
-    # The plan job checks this list against the suite's parts in ci_reuse.rs.
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: ${{ fromJSON(needs.plan.outputs.parts).rust }}
     env:
       CARGO_INCREMENTAL: 0
     steps:
@@ -153,11 +153,23 @@ jobs:
         run: cargo xtask formal
       - name: Linux isolation prerequisites
         run: cargo xtask ci-isolation
+      - name: Restore the pinned tracer
+        id: tracer
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .tools/bin/strace*
+          key: tracer-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/xtask/pins.rs') }}
       - name: Hooks, Rust tests and native observers
         run: cargo xtask ci-rust
         env:
           RUST_TEST_THREADS: 8
           CI_PART: ${{ matrix.part }}
+      - name: Save the tracer (main only, on a miss)
+        if: github.ref == 'refs/heads/main' && matrix.part == 1 && steps.tracer.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .tools/bin/strace*
+          key: ${{ steps.tracer.outputs.cache-primary-key }}
 
   # Documentation and structural checks. A docs-only pull
   # request runs only this job.
@@ -205,7 +217,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: ${{ fromJSON(needs.plan.outputs.parts).web }}
     env:
       CARGO_INCREMENTAL: 0
     steps:
