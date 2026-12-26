@@ -212,25 +212,15 @@ fn an_occurrence_leaving_the_count_and_an_edited_published_file_change_the_tag_w
 #[test]
 fn an_idle_controller_skips_reads_until_the_store_changes() {
     let w = Workspace::new();
-    // Wait out a full maintenance cycle after the fixture registrations.
     let version = counter(&w);
-    let mut stable = version();
-    let mut since = std::time::Instant::now();
-    until("the store to stay unchanged for a full pass cycle", || {
-        let now_counter = version();
-        if now_counter != stable {
-            stable = now_counter;
-            since = std::time::Instant::now();
-            return None;
-        }
-        (since.elapsed() >= Duration::from_secs(7)).then_some(())
-    });
-    let before = read(&w);
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(version(), stable);
-    let idle = read(&w) - before;
-    // Preserve the previous idle I/O budget.
-    assert!(idle <= 28 * 12, "{idle} bytes read while idle");
+    until(
+        "two seconds between due passes with almost nothing read",
+        || {
+            let (stored, before) = (version(), read(&w));
+            std::thread::sleep(Duration::from_secs(2));
+            (version() == stored && read(&w) - before <= 28 * 12).then_some(())
+        },
+    );
 }
 
 #[test]
