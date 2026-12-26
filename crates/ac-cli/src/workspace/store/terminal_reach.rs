@@ -89,14 +89,14 @@ pub(super) fn catch_up(root: &Path) {
 }
 
 pub(super) fn source(root: &Path, session: &str) -> crate::workspace::Result<String> {
-    let located = log_of(&input_db_path(), session).is_some();
+    let log = log_of(&input_db_path(), session);
     let archive = crate::storage::read_database(&root.join("conversations.sqlite3"))?;
     let last: Option<i64> = archive.query_row(
         "SELECT MAX(sequence) FROM events WHERE session_id=?1",
         [session],
         |row| row.get(0),
     )?;
-    Ok(format!("{located} {last:?}"))
+    Ok(format!("{log:?} {last:?}"))
 }
 
 struct Refreshed {
@@ -175,7 +175,8 @@ fn pending_for(
 ) -> (Option<u64>, bool) {
     if log == Log::Unverified && watch.imported_before() {
         let spoken = head.zip(watch.length()).is_none_or(|(head, bytes)| {
-            tail_events(tail, head.consumed, bytes, budget).is_none_or(|tail| tail.stale())
+            bytes <= head.source_bytes
+                || tail_events(tail, head.consumed, bytes, budget).is_none_or(|tail| tail.stale())
         });
         return (None, spoken);
     }

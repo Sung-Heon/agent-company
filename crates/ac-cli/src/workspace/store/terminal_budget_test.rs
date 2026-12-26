@@ -109,6 +109,7 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    let imported = text.len();
     let said = |stop: &str| {
         let message = json!({"role": "assistant", "stop_reason": stop, "content": [{"type": "text", "text": "Working."}]});
         let row = json!({"type": "assistant", "isSidechain": false, "uuid": stop, "sessionId": SESSION, "timestamp": "2026-12-08T00:01:00.000Z", "message": message});
@@ -118,6 +119,7 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
     assert!(!needed(&text), "work alone reads nothing again");
     assert!(needed(&format!("{text}{}", said("end_turn"))));
     assert!(needed(&format!("{text}{}", row(61, 1))));
+    assert!(needed(&text.replacen("Word 1 ", "Word 9 ", 1)[..imported]));
     assert!(
         needed(&text[..text.len() / 2]),
         "a shorter file is another one"
