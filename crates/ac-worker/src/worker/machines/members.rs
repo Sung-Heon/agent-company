@@ -1,4 +1,4 @@
-use super::{Result, Survey, now, rules, survey_with};
+use super::{Result, Survey, now_ms, rules, survey_with};
 use crate::journal::Journal;
 use serde::Serialize;
 
@@ -62,8 +62,8 @@ fn member_view(
 
 pub(in crate::worker) fn reported(base: &str) -> Result<Survey> {
     let (mut survey, _) = survey_with(base)?;
-    survey.members =
-        crate::worker::progress::members(base, now()).ok_or("Cannot read this machine's slots")?;
+    survey.members = crate::worker::progress::members(base, now_ms())
+        .ok_or("Cannot read this machine's slots")?;
     Ok(survey)
 }
 

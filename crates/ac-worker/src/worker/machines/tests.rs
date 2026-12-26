@@ -163,7 +163,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
 fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let survey = json!({"host":"local","checked_at":now(),"agents":{}});
+    let survey = json!({"host":"local","checked_at":now_ms(),"agents":{}});
     fs::write(root.join(LOCAL), json!([survey, ["peer"]]).to_string()).unwrap();
     let mut peer = json!({"host":"other","checked_at":1,"agents":{}});
     let save =
@@ -185,7 +185,7 @@ fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
 
 #[test]
 fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
-    let at = now();
+    let at = now_ms();
     let pair = ["opencode/a-free".to_owned(), "opencode-go/a".to_owned()];
     let model = ["deepseek/listed".to_owned()];
     let reading = |free: bool| -> Reading {
@@ -371,7 +371,7 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
     let root = dir.path();
     let read = |time| settings::peer_state(root, "peer", time);
     host::note(root, "peer", "request", Some("PATH missing"), None);
-    assert_eq!(read(now()), Some("peer service PATH failure"));
+    assert_eq!(read(now_ms()), Some("peer service PATH failure"));
     host::note(
         root,
         "peer",
@@ -380,8 +380,8 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
         None,
     );
     host::note(root, "peer", "request", None, None);
-    assert_eq!(read(now()), Some("peer refused · HTTP 403"));
-    assert_eq!(read(now() + 121_000), None);
+    assert_eq!(read(now_ms()), Some("peer refused · HTTP 403"));
+    assert_eq!(read(now_ms() + 121_000), None);
     let reason = rules::peer_idle(true, false, true, false, true);
     host::note(
         root,
@@ -390,10 +390,10 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
         None,
         Some(&json!({"reason":reason})),
     );
-    assert_eq!(read(now() + 121_000), Some("restart limit reached"));
+    assert_eq!(read(now_ms() + 121_000), Some("restart limit reached"));
     let overloaded = json!({"reason":"overloaded"});
     host::note(root, "busy", "request", None, Some(&overloaded));
     let busy = |time| settings::peer_state(root, "busy", time);
-    assert_eq!(busy(now()), Some("overloaded"));
-    assert_eq!(busy(now() + 122_000), None);
+    assert_eq!(busy(now_ms()), Some("overloaded"));
+    assert_eq!(busy(now_ms() + 122_000), None);
 }

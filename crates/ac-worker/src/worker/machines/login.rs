@@ -1,4 +1,4 @@
-use super::{Profile, Survey, now, readings};
+use super::{Profile, Survey, now_ms, readings};
 use crate::worker::rotation_generated as rules;
 use std::path::Path;
 
@@ -18,7 +18,7 @@ pub struct LoginWatch {
 
 pub fn watch(root: &Path) -> Vec<LoginWatch> {
     let (local, remote) = readings(root);
-    let time = now();
+    let time = now_ms();
     let mut out = Vec::new();
     if let Some(survey) = local.as_ref() {
         push(&mut out, survey, time);

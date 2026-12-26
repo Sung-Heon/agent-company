@@ -1,4 +1,4 @@
-use super::{LOCAL, PEERS, Survey, WORKERS, load, now, rules};
+use super::{LOCAL, PEERS, Survey, WORKERS, load, now_ms, rules};
 use std::{collections::BTreeMap, path::Path};
 
 /// Each machine's CLI settings by roster name, for the reach reading: when its survey was taken,
@@ -9,7 +9,7 @@ pub fn settings(
     seat: &super::super::seat_settings::Settings,
 ) -> BTreeMap<String, serde_json::Value> {
     let (local, remote) = readings(root);
-    let time = now();
+    let time = now_ms();
     local
         .into_iter()
         .map(|s| (s.host.clone(), Some(s)))

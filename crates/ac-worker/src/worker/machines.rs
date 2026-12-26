@@ -3,6 +3,7 @@ use super::{
     Result, overlord, rotation,
     rotation_generated::{self as rules, Mobility},
     seat,
+    this_machine::{self, now_ms},
 };
 use crate::{journal::Journal, storage, types::Session};
 use ac_agents::{account::RouteProblem, worker::WORKERS};
@@ -10,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     path::Path,
-    time::{Duration, Instant, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 mod activity;
@@ -133,19 +134,15 @@ pub(super) fn live_credits(key: Option<&(String, String)>) -> credit::Reading {
     credit::collect(key.map(|(_, value)| value.as_str()))
 }
 
-pub(super) fn now() -> u64 {
-    UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
-}
-
 pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
     let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
     let accounts = rotation::accounts(&quotas);
-    let config = seat::agents_path()
+    let config = this_machine::agents_path()
         .and_then(|path| rotation::configured(&path))
         .ok();
-    let checked_at = now();
+    let checked_at = now_ms();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
         let binding = rotation::discovered_binding(spec.name);
@@ -220,7 +217,7 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
     }
     Ok((
         Survey {
-            machine: Some(facts::observe(&roster.local, now())),
+            machine: Some(facts::observe(&roster.local, now_ms())),
             host: roster.local,
             checked_at,
             agents,
@@ -280,7 +277,7 @@ struct Agent {
 
 pub fn tag(root: &Path) -> String {
     let (local, remote) = readings(root);
-    let time = now();
+    let time = now_ms();
     let validity: Vec<_> = local
         .iter()
         .chain(remote.values().flatten())
@@ -337,7 +334,7 @@ pub fn project(
         .as_ref()
         .map_or("This machine".into(), |s| s.host.clone());
     let history = history::collect(root, journal, sessions, &here, &remote);
-    let time = now();
+    let time = now_ms();
     std::iter::once((here, local))
         .chain(remote)
         .enumerate()

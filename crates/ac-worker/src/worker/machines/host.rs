@@ -2,6 +2,7 @@
 //! ready work, register the CLI it started, raise a trust dialog and finish. The main key never
 //! leaves the controller; the peer receives one session key with work on one task.
 use super::{Result, Survey, history, rules, seat};
+use crate::worker::this_machine::now_ms;
 use crate::{
     client, credentials, storage,
     worker::{LandingLoad, named, reclaim, resume, seat_settings, source, trust_alert},
@@ -358,7 +359,7 @@ pub(super) fn note(
     problem: Option<&str>,
     reply: Option<&Value>,
 ) {
-    let mut value = json!({"at":super::now(),"ok":problem.is_none(),"problem":problem});
+    let mut value = json!({"at":now_ms(),"ok":problem.is_none(),"problem":problem});
     if let Some(reply) = reply {
         for key in ["act", "reason", "task", "name"] {
             if let Some(field) = reply.get(key) {

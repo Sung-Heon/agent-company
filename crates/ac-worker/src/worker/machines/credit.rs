@@ -1,5 +1,5 @@
-use super::now;
 use crate::worker::rotation_generated as rules;
+use crate::worker::this_machine::now_ms;
 use ac_agents::account::CREDITS_URL;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -128,7 +128,7 @@ impl Reading {
 }
 
 pub(in crate::worker) fn collect(key: Option<&str>) -> Reading {
-    observe(CREDITS_URL, key, now)
+    observe(CREDITS_URL, key, now_ms)
 }
 
 fn observe(url: &str, key: Option<&str>, clock: impl FnOnce() -> u64) -> Reading {

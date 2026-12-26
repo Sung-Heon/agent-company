@@ -1,5 +1,5 @@
 use super::machines::host::{Reservation, open};
-use super::{Result, cron_recovery, resume, window};
+use super::{Result, cron_recovery, resume, slot_files};
 use crate::board::StartHold;
 use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::slots;
@@ -20,7 +20,7 @@ pub(super) fn slot_holders(list: &Value) -> Result<Vec<SlotHolder>> {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
             continue;
         };
-        let record = fs::read(window::control(Path::new(tree))?.join("worker.json"))
+        let record = fs::read(slot_files::control(Path::new(tree))?.join("worker.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
         let window = record.as_ref().and_then(|r| r["task"].as_str());
@@ -66,7 +66,7 @@ fn records() -> Vec<Option<String>> {
             let held = list["slots"].as_array().into_iter().flatten();
             held.filter_map(|slot| Some((slot, slot["owner"].as_str().and(slot["tree"].as_str())?)))
                 .map(|(slot, tree)| {
-                    let control = window::control(Path::new(tree)).ok()?;
+                    let control = slot_files::control(Path::new(tree)).ok()?;
                     let window = fs::read(control.join("worker.json")).ok();
                     let seen = (window, cron_recovery::holding(slot));
                     serde_json::to_vec(&seen).ok().map(digest)

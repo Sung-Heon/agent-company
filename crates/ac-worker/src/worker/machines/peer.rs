@@ -2,9 +2,10 @@
 //! the controller and start a CLI for it. Every act that needs workspace authority goes to the
 //! controller through COMMAND; the peer keeps only the started worker's own key.
 use super::{Result, network, overlord, rotation, rules, seat};
+use crate::worker::slot_files;
 use crate::{
     repositories, slots,
-    worker::{base, generated, held, outcome, reclaim, resume, window},
+    worker::{base, generated, held, outcome, resume, window},
 };
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -83,7 +84,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
-    let (status, marked, child) = window::markers(&token, &files)?;
+    let (status, marked, child) = slot_files::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
@@ -147,7 +148,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             command,
             &json!({"op":"trust","name":name,"agent":agent_name,"request":request}),
         )?;
-        window::write(&token, files.join("trust-asked"), "")?;
+        slot_files::write(&token, files.join("trust-asked"), "")?;
     }
     match (act, pane_id, certain) {
         (generated::Act::Register, _, Some(session)) => {
@@ -175,7 +176,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 // The CLI holds no key. Close its window and mark it ended; a later tick releases
                 // the slot through the ordinary release once the pane is seen gone.
                 overlord::close(base, pane_id)?;
-                window::write(&token, files.join("exit"), "")?;
+                slot_files::write(&token, files.join("exit"), "")?;
                 act = generated::Act::Close;
                 says = format!("Refused by the controller; closing the window: {reply}");
             } else {
@@ -201,7 +202,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 _ => None,
             };
             match refused {
-                None => window::write(&token, files.join("exit"), "")?,
+                None => slot_files::write(&token, files.join("exit"), "")?,
                 Some(reason) => {
                     act = generated::Act::Look;
                     let summary =
@@ -219,7 +220,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         }
         (generated::Act::Release, ..) => {
             let cwd = record["cwd"].as_str().unwrap_or_default();
-            if let Some((live, program)) = reclaim::live_in_slot(base, cwd, &tree)? {
+            if let Some((live, program)) = slot_files::live_in_slot(base, cwd, &tree)? {
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {

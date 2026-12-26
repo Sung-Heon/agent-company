@@ -240,9 +240,7 @@ pub(super) struct Credit {
 }
 
 pub(super) fn go_credit(binding: &ac_agents::account::Binding, snapshot: Option<&Value>) -> Credit {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
+    let now = super::this_machine::now_ms();
     let unavailable = |reason| Credit {
         positive: false,
         at_ms: 0,

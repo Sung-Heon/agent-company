@@ -1,4 +1,4 @@
-use super::{Result, client, generated, overlord, reclaim::named};
+use super::{Result, client, generated, overlord, view::named};
 use crate::{
     board::episode::{Episode, idle_key},
     task_time::timestamp,
@@ -7,11 +7,6 @@ use crate::{
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::Path;
-
-pub(super) fn active<'a>(task: &'a Value, name: &str) -> Option<&'a Value> {
-    let current = named(&task["sorties"], "id", &task["current_sortie"])?;
-    (task["state"]["phase"] == "running" && current["owner"] == name).then_some(current)
-}
 
 pub fn notice_key(limit: &WorkerLimit, sortie: &str) -> String {
     let episode = generated::limit_episode(sortie, &limit.kind, limit.after_seq);
@@ -139,8 +134,7 @@ impl Check<'_> {
         // Peers connected to an older controller keep the existing limit protocol.
         let last = self.last.as_ref()?;
         // A repeated limit covers this completion even when it has no new notice.
-        let now = u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
-            .ok()?;
+        let now = super::this_machine::now_ms();
         let working = pane.state == "working";
         let finished_at = match &pane.task["finished_at"] {
             Value::Null if working => last.finished,

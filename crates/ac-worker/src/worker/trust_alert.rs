@@ -1,4 +1,4 @@
-use super::{Result, client, named};
+use super::{Result, client, named, slot_files};
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
@@ -105,7 +105,7 @@ pub(super) fn watch(w: Watch<'_>, record: &mut Value) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while std::time::Instant::now() < until {
         if let Ok(child) = fs::read_to_string(w.files.join("agent")) {
-            if super::window::exit_status(w.files).is_some() {
+            if slot_files::exit_status(w.files).is_some() {
                 break;
             }
             if let Ok(panes) = super::overlord::sessions(w.base)

@@ -25,22 +25,26 @@ pub mod holdings;
 mod launch;
 mod limit_peer;
 mod limit_recovery;
-mod lost_seat;
 pub mod machines;
 pub mod next;
 mod next_create;
 pub mod outcome;
 pub mod pi_setup;
 pub mod progress;
+mod prompt;
 pub mod reclaim;
 mod shortcut;
+mod slot_files;
 #[cfg(all(test, target_os = "linux"))]
 mod slot_reuse_tests;
 mod sweep;
+pub mod this_machine;
+mod view;
 use launch::{KEPT, begin, entry_config, record_fallback};
-pub use reclaim::base;
-pub use reclaim::repository;
-use reclaim::{conversation, held, named, source};
+use slot_files::held;
+pub use this_machine::base;
+pub use view::repository;
+use view::{conversation, named, source};
 mod pass;
 use pass::pass;
 pub mod resume;
@@ -53,8 +57,9 @@ pub mod selection;
 mod trust_alert;
 pub mod usage;
 mod window;
-pub use window::{continue_from, handoff_branch};
-use window::{prompt_tail, window};
+use prompt::prompt_tail;
+pub use prompt::{continue_from, handoff_branch};
+use window::window;
 
 mod help;
 use help::HELP;
@@ -199,7 +204,7 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5], landing: LandingLoad) -
 
 fn enter(name: &str) -> Result<()> {
     let (token, tree, files, mut record) = held(name)?;
-    let write = |file: &str, value: String| window::write(&token, files.join(file), value);
+    let write = |file: &str, value: String| slot_files::write(&token, files.join(file), value);
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
@@ -378,7 +383,7 @@ fn enter(name: &str) -> Result<()> {
         admission::read_credits(store_path, agent_name)
     };
     let admitted = if is_peer {
-        let path = seat::agents_path().ok();
+        let path = this_machine::agents_path().ok();
         let models: Vec<_> = record["model"]
             .as_str()
             .map(str::to_owned)
@@ -390,7 +395,7 @@ fn enter(name: &str) -> Result<()> {
             path.as_deref(),
             rotation::accounts(&snap),
             credits.as_ref(),
-            admission::now_ms(),
+            this_machine::now_ms(),
             &models,
         )
         .and_then(|(allowances, _)| {

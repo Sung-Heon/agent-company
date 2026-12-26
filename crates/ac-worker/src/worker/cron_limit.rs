@@ -23,10 +23,7 @@ pub(super) fn limited(state: &Path, cli: &str, model: Option<&str>, now: u64) ->
 }
 
 pub(super) fn record(state: &Path, cli: &str, model: Option<&str>, log: &Path) -> Option<u64> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs();
+    let now = super::this_machine::now_ms() / 1000;
     BufReader::new(fs::File::open(log).ok()?)
         .split(b'\n')
         .map_while(Result::ok)

@@ -114,7 +114,7 @@ fn describe<'a>(
         };
         return Some((claim, row));
     }
-    let files = crate::worker::window::control(tree).ok()?;
+    let files = crate::worker::slot_files::control(tree).ok()?;
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(files.join("worker.json")).ok()?).ok()?;
     let mut row = member(

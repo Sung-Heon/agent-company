@@ -1,6 +1,7 @@
 use super::admission::Stop;
 use super::cron_recovery::Disposition;
 use super::cron_work::{Stopped, Turn, prompt};
+use super::this_machine::now_ms;
 use super::*;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -50,12 +51,6 @@ pub(super) enum Ended {
     Exit(Option<i32>),
     Wall,
     Stalled,
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 pub(super) fn run_bounded(
@@ -205,7 +200,11 @@ pub(super) fn tick(
             "route_return": early, "opened": opened,
         }));
     }
-    let (base_url, cursor, now) = (super::base().ok(), read_cursor(state), now_ms() / 1000);
+    let (base_url, cursor, now) = (
+        this_machine::base().ok(),
+        read_cursor(state),
+        now_ms() / 1000,
+    );
     let snap = super::admission::quotas(base_url.as_deref());
     let gate = |board: Result<&Value>, cli: &str, snap: &Value| -> Result<_> {
         let settings = parse_starts(board).map_err(|e| e.to_string());

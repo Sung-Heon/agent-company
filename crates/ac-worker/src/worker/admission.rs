@@ -2,12 +2,13 @@ use super::{
     Result, machines, overlord, rotation,
     rotation_generated::{self as rules, Allowance, CliVerdict, Switch},
     seat_settings::Settings,
+    this_machine,
+    this_machine::now_ms,
 };
 use serde_json::Value;
 use std::{
     path::Path,
     process::{Child, Command},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug, Clone)]
@@ -87,7 +88,7 @@ impl Facts<'_> {
         let (mut allowances, _) = decide(
             cli,
             binding,
-            super::seat::agents_path().ok().as_deref(),
+            this_machine::agents_path().ok().as_deref(),
             rotation::accounts(self.quotas),
             self.credits,
             now_ms(),
@@ -228,7 +229,7 @@ fn switch_state(
 ) -> (Switch, Vec<String>, Option<String>) {
     let host = || {
         let base = base.ok_or("Set AC_OVERLORD to the overlord daemon's address")?;
-        super::seat_settings::here(base)
+        overlord::host(base)
     };
     match settings {
         Err(error) => (Switch::Unreadable, Vec::new(), Some(error.to_owned())),
@@ -290,12 +291,6 @@ pub fn quotas(base: Option<&str>) -> Value {
         .unwrap_or_default()
 }
 
-pub fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
 pub fn read_credits(store: Option<&Path>, cli: &str) -> Option<machines::credit::Reading> {
     uses_credits(cli)
         .then(|| store.and_then(|root| machines::local_credits(root, cli)))
@@ -340,7 +335,7 @@ pub(super) struct Admission {
 }
 
 pub(super) fn here(settings: Result<Settings>) -> Admission {
-    let base = super::base().ok();
+    let base = this_machine::base().ok();
     let error = settings.as_ref().err().map(ToString::to_string);
     let (state, skipped, err) = switch_state(
         settings
@@ -372,7 +367,7 @@ pub(super) fn wake(settings: Result<Settings>) -> Admission {
     let mut admission = here(settings);
     if admission.stop.is_none()
         && let Err(error) =
-            super::seat::agents_path().and_then(|path| rotation::configured(&path).map(|_| ()))
+            this_machine::agents_path().and_then(|path| rotation::configured(&path).map(|_| ()))
     {
         admission.stop = Some(Stop::Unreadable(error.to_string()));
     }

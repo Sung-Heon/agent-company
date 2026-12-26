@@ -12,7 +12,7 @@ fn old_surveys_parse_and_watch_classifies_only_fresh_agy_login_required() {
     .unwrap();
     assert_eq!(old.agents["codex"].profile, Profile::Recognized);
     let dir = tempfile::tempdir().unwrap();
-    let time = now();
+    let time = now_ms();
     let reading = |profile: &str| json!({"profile": profile, "observer": true, "configured": true, "quota": null});
     fs::write(
         dir.path().join("worker-local.json"),

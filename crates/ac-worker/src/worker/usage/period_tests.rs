@@ -55,7 +55,7 @@ fn token_totals_keep_unknown_and_zero_apart() {
 fn devices_union_local_peers_and_imported_surveys_without_zero_fill() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    let now = machines::now();
+    let now = this_machine::now_ms();
     let survey = |host: &str, checked_at: u64, quota: Value| json!({"host":host,"checked_at":checked_at,"agents":{"codex":{"profile":"recognized","observer":true,"configured":true,"quota":quota}}});
     let local = survey(
         "localbox",

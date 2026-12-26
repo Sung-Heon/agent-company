@@ -1,5 +1,5 @@
 use super::Result;
-use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
+use super::{launch, overlord, pi_setup, rotation_generated, seat_settings, this_machine};
 use ac_agents::{
     account::{Binding, GO_METERS},
     worker::{WORKERS, worker},
@@ -88,7 +88,7 @@ pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool
 }
 
 pub(super) fn inventory() -> Value {
-    let caps = super::base()
+    let caps = this_machine::base()
         .ok()
         .and_then(|base| overlord::capabilities(&base).ok());
     Value::Array(
@@ -151,7 +151,7 @@ pub(super) fn select_with(
     skips: &dyn Fn() -> Result<Vec<String>>,
     credits: &dyn Fn(&str) -> Option<super::machines::credit::Reading>,
 ) -> Result<Selected> {
-    let path = seat::agents_path()?;
+    let path = this_machine::agents_path()?;
     let skip = skips()?;
     let config = configured(&path)?;
     let caps = overlord::capabilities(base)?;
@@ -389,7 +389,7 @@ fn choose_with(
             })
             .collect()
     });
-    let now = super::admission::now_ms();
+    let now = this_machine::now_ms();
     let accounts = accounts(quotas);
     let (mut unknown, mut exhausted) = (0, 0);
     tx.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);")?;

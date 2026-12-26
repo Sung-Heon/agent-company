@@ -2,20 +2,9 @@ use super::{Result, generated, seat_settings};
 use crate::slots;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 pub(super) const STATE: &str = "state?seat=true";
-pub(crate) fn agents_path() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("AC_WORKER_AGENTS").filter(|v| !v.is_empty()) {
-        return Ok(path.into());
-    }
-    let home = std::env::var_os("HOME")
-        .ok_or("Set HOME or AC_WORKER_AGENTS for this machine's worker configuration")?;
-    Ok(Path::new(&home).join(".config/agent-company/worker-agents.json"))
-}
 
 pub(super) fn reserved_db(store: &Path) -> Result<Connection> {
     let db = Connection::open(store.join("worker-resume.sqlite"))?;

@@ -21,7 +21,7 @@ fn machines(root: &Path, journal: &crate::journal::Journal, sessions: &[Session]
 #[test]
 fn one_doubtful_run_leaves_the_other_machines_and_clis_idle() {
     let dir = tempfile::tempdir().unwrap();
-    let (root, t) = (dir.path(), now());
+    let (root, t) = (dir.path(), now_ms());
     let facts = |os: Option<&str>| {
         json!({"observed_at":t,"mobility":"fixed","power":null,"charging":null,
             "intent":"absent","server":null,"os":os})

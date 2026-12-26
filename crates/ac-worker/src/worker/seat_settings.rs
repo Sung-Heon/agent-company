@@ -93,11 +93,6 @@ impl Settings {
     }
 }
 
-/// This machine's name in its Overlord's roster, the name a `CLI@HOST` entry uses.
-pub fn here(base: &str) -> Result<String> {
-    crate::delivery::overlord::host(base)
-}
-
 fn setting(db: &Connection, key: &str) -> Result<Option<i64>> {
     Ok(db
         .query_row(

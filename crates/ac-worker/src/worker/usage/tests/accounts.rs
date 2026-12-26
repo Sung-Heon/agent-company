@@ -1,10 +1,11 @@
 use super::*;
+use crate::worker::machines;
 
 #[test]
 fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    let now = machines::now();
+    let now = this_machine::now_ms();
     let reset = now / 1000 + 3600;
     let collect = |at: u64, remaining: u64, end: u64| {
         sample(

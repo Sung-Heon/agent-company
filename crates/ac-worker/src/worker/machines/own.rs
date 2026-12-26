@@ -13,10 +13,10 @@ pub fn start(root: &Path, base: Option<&str>) {
             });
             let fresh = due.then(|| survey_with(&base).ok()).flatten();
             let mut after = 300;
-            if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
+            if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now_ms())) {
                 after = next;
                 if let Some(((survey, _), _)) = &mut last
-                    && let Some(members) = crate::worker::progress::members(&base, now())
+                    && let Some(members) = crate::worker::progress::members(&base, now_ms())
                 {
                     survey.members = members;
                 }

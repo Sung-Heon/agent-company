@@ -1,4 +1,4 @@
-use super::{Result, machines, overlord, rotation, rotation_generated as rules};
+use super::{Result, overlord, rotation, rotation_generated as rules, this_machine};
 use crate::storage;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -181,7 +181,7 @@ pub fn report(
             Err(e) => return Err(e.into()),
         };
     tx.busy_timeout(std::time::Duration::from_secs(5))?;
-    let now = machines::now();
+    let now = this_machine::now_ms();
     let since = now - hours * 3_600_000;
     let coverage = logs::collect(&tx, root, home, now - 7 * DAY, refresh)?;
     if refresh {

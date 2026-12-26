@@ -81,7 +81,7 @@ fn shared_success_keeps_the_local_login_failure_named() {
 
 #[test]
 fn an_inconsistent_or_failed_credit_reading_is_shown_as_that_failure_beside_a_good_one() {
-    let at = super::super::now();
+    let at = crate::worker::this_machine::now_ms();
     let dir = tempfile::tempdir().unwrap();
     let credit = json!({
         "observed_at": at,
@@ -133,7 +133,7 @@ fn an_inconsistent_or_failed_credit_reading_is_shown_as_that_failure_beside_a_go
 
 #[test]
 fn credit_freshness_requires_both_survey_and_observation_and_old_surveys_have_no_credit() {
-    let at = super::super::now();
+    let at = crate::worker::this_machine::now_ms();
     let dir = tempfile::tempdir().unwrap();
     let snapshot = json!({
         "currency":"USD","balance_micros":1,"credit_limit_micros":null,"available_balance_micros":1,

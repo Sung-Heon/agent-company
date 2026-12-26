@@ -1,11 +1,14 @@
-use super::{Result, client, credentials, trust_alert, window};
+use super::{Result, client, credentials, slot_files, trust_alert, view};
 use crate::{delivery::overlord, slots};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 use super::generated::{Act, Facts};
-use super::lost_seat::route_left;
-use super::reclaim::{base, conversation, held, named, source};
+use super::{
+    slot_files::held,
+    this_machine::base,
+    view::{conversation, named, route_left, source},
+};
 
 /// The refusal of an agent whose composer overlord cannot read, such as OpenCode.
 const UNREADABLE_COMPOSER: &str = "overlord: agent does not report whether its input is clear";
@@ -15,7 +18,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
     let entered = fs::read_to_string(files.join("entered")).is_ok();
-    let (status, marked, child) = window::markers(&token, &files)?;
+    let (status, marked, child) = slot_files::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
@@ -35,7 +38,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 && thread["target"] == json!({"kind":"task","id":record["task"]})
         })
     });
-    let active = task.and_then(|t| super::outcome::active(t, name));
+    let active = task.and_then(|t| view::active(t, name));
     // Cleanup includes sibling discussions and revoked grants. Observations need the live primary route.
     let routed = grant.is_some_and(|g| g["revoked_at"].is_null())
         && named(&view["threads"], "id", &record["task"]).is_some_and(|t| t["session"] == name);
@@ -291,7 +294,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 super::reclaim::clear_exit_refusals(
                     &files, endpoint, starter, name, acting, &view, &token,
                 );
-                window::write(&token, files.join("exit"), "")?;
+                slot_files::write(&token, files.join("exit"), "")?;
             } else {
                 let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
                 if super::reclaim::record_exit_refusal(
@@ -313,11 +316,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             overlord::close(&base, pane)?;
         }
         (Act::Release, ..) => {
-            let live = super::reclaim::live_in_slot(
-                &base,
-                record["cwd"].as_str().unwrap_or_default(),
-                &tree,
-            )?;
+            let live =
+                slot_files::live_in_slot(&base, record["cwd"].as_str().unwrap_or_default(), &tree)?;
             if let Some((pane_id, agent_name)) = live {
                 let _ = super::reclaim::show_live_agent(
                     endpoint,

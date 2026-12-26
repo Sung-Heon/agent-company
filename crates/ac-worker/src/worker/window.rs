@@ -1,137 +1,12 @@
 //! The part of a start that needs no workspace authority: a slot, the prompt, a window and the
 //! typed enter line. A local start and a peer start both use it.
-use super::{Result, launch::begin, named};
+use super::{Result, launch::begin, slot_files};
 use crate::{delivery::overlord, slots};
 use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
-
-const CONTROL: &str = ".ac";
-
-/// The path survives slot reuse. A delayed reply must still belong to this claim.
-pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Result<()> {
-    Ok(slots::with_claim(token, |_| fs::write(path, value))??)
-}
-
-pub(super) fn markers(token: &str, files: &Path) -> Result<(Option<String>, bool, Option<String>)> {
-    let status = exit_status(files);
-    let marked = fs::read_to_string(files.join("exit")).is_ok();
-    let child = fs::read_to_string(files.join("agent"))
-        .ok()
-        .filter(|_| status.is_none());
-    // Validate after the reads, including held's worker record, without locking over I/O.
-    slots::with_claim(token, |_| (status, marked, child))
-}
-
-// Older workers wrote exit records next to their own evidence. Only accept the
-// three forms written by enter, so an unrelated file cannot hide a live child.
-pub(super) fn exit_status(files: &Path) -> Option<String> {
-    fs::read_to_string(files.join("status")).ok().filter(|s| {
-        s.parse::<i32>().is_ok_and(|code| code.to_string() == *s)
-            || s == "signal"
-            || s.starts_with("not started: ")
-    })
-}
-
-/// Launch adapters use the canonical checkout or its parent. Both belong to the slot.
-pub(super) fn launch_dir(tree: &Path, cwd: &str) -> bool {
-    let dir = Path::new(cwd);
-    dir == tree || tree.parent() == Some(dir)
-}
-
-/// A worker already running during upgrade keeps its original control directory.
-pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
-    let work = tree.join(".worker");
-    let private = work.join(CONTROL);
-    if private.is_dir() && private.join("worker.json").try_exists()? {
-        Ok(private)
-    } else {
-        Ok(work)
-    }
-}
-
-pub fn handoff_branch(actor: &str, task: &str) -> String {
-    let name = format!("{actor}@{task}");
-    let safe = name.len() <= 200
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-@".contains(&c))
-        && !name.contains("..")
-        && !name.starts_with('.')
-        && !name.ends_with('.')
-        && !name.ends_with(".lock");
-    if safe {
-        format!("worker/{name}")
-    } else {
-        format!(
-            "worker/ac-handoff-{}",
-            &crate::storage::digest(name.as_bytes())[..24]
-        )
-    }
-}
-
-pub fn continue_from(commit: &str) -> String {
-    format!(
-        "Continue from {commit}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to."
-    )
-}
-
-/// The lines after the fixed head of a worker prompt, read from the workspace on the controller.
-pub(super) fn prompt_tail(view: &Value, task: &str, slug: &str) -> String {
-    let mut prompt = String::new();
-    if slug == "ac" {
-        prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
-        prompt.push_str(match view["seat"]["automatic_queue"].as_bool() {
-            Some(true) => "Use the automatic queue handoff in docs/Landing.md for verified public repository work with permission to publish. Keep a clean local worker branch. Only then push the handoff branch your take receipt names with `git push origin HEAD:refs/heads/<handoff>` and report exactly one extra ac:queue evidence row with decision or routine. The queue owns PRs, review and installation. For private, publication-forbidden, manual, unfinished or uncertain work, report instead one ac:outside-queue evidence row whose observation says why. A passing report with a commit and neither row is refused; never publish to clear that. Check result.handoff in the receipt before finishing.\n",
-            Some(false) => "For authorized public work, push your own worker branch (the handoff named in your take receipt) to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n",
-            None => "The controller's publication route is unknown. Keep the commit local and report with one ac:outside-queue evidence row explaining the missing route. Ask main to confirm the route before publication. Follow an explicit queue handoff direction from main for this task only for authorized public work.\n",
-        });
-    } else {
-        prompt.push_str("Commit on the handoff branch your take receipt names, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
-    }
-    let known = named(&view["journal"]["tasks"], "id", &json!(task));
-    if let Some(commit) = known.and_then(|t| t["continues"].as_str()) {
-        prompt.push_str(&continue_from(commit));
-        prompt.push('\n');
-    }
-    if let Some(t) = known
-        && let Some(a) = t["assessments"]
-            .as_array()
-            .and_then(|v| v.last().filter(|x| x["verdict"] == json!("reject")))
-    {
-        // Marker mirrors verdict_delivery from the same stored basis.
-        let revisions = t["revisions"].as_array();
-        let current = revisions.and_then(|revisions| revisions.last());
-        let basis_revision = a["basis"]["revision"].as_u64();
-        let older = match (
-            revisions.and_then(|revisions| {
-                revisions
-                    .iter()
-                    .find(|revision| revision["revision"].as_u64() == basis_revision)
-            }),
-            current,
-        ) {
-            (Some(old), Some(current)) => {
-                old["requirements"] != current["requirements"]
-                    || old["consumer"] != current["consumer"]
-            }
-            _ => true,
-        };
-        let marker = if older {
-            " This verdict is for an older revision of the requirements."
-        } else {
-            ""
-        };
-        prompt.push_str(&format!(
-            "Previous verdict on {task}: reject from {} — {}.{marker} Read it before planning.\n",
-            a["report"].as_str().unwrap_or(""),
-            a["summary"].as_str().unwrap_or("")
-        ));
-    }
-    prompt
-}
 
 pub(super) enum Window {
     Started(Value, PathBuf),
@@ -197,7 +72,7 @@ You may use subagents for independent parts and for read-only review that does n
 "
     );
     prompt.push_str(tail);
-    let files = files.join(CONTROL);
+    let files = files.join(slot_files::CONTROL);
     fs::create_dir(&files)?;
     fs::write(files.join("prompt.txt"), prompt)?;
     let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
@@ -210,7 +85,7 @@ You may use subagents for independent parts and for read-only review that does n
     let (begun, _) = begin(&record, &tree, &files)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| {
-        let saved = write(token, files.join("worker.json"), record.to_string());
+        let saved = slot_files::write(token, files.join("worker.json"), record.to_string());
         slots::moved();
         saved
     };
@@ -256,39 +131,11 @@ You may use subagents for independent parts and for read-only review that does n
     );
     if let Some(hold) = super::machines::network::before_start(&record)? {
         // The shell exists. Let the ordinary identity-checked close and release finish it.
-        write(token, files.join("exit"), "network hold")?;
+        slot_files::write(token, files.join("exit"), "network hold")?;
         return Ok(Window::Held(hold));
     }
     if let Some(refusal) = overlord::keys(base, &pane, None, &request, &line)? {
         return Err(format!("The enter line was not typed: {refusal}").into());
     }
     Ok(Window::Started(record, files))
-}
-
-#[test]
-fn publication_route_comes_only_from_the_controller() {
-    let ac = |seat| prompt_tail(&json!({"seat":seat}), "task", "ac");
-    for seat in [
-        json!({}),
-        json!({"automatic_queue":null}),
-        json!({"automatic_queue":"false"}),
-    ] {
-        let prompt = ac(seat);
-        assert!(!prompt.contains("open its PR"), "{prompt}");
-        assert!(!prompt.contains("git push"));
-        assert!(prompt.contains("ac:outside-queue"));
-        assert!(prompt.contains("main to confirm"));
-    }
-    let queued = ac(json!({"automatic_queue":true}));
-    assert!(queued.contains("automatic queue handoff"));
-    assert!(!queued.contains("open its PR"));
-    let manual = ac(json!({"automatic_queue":false}));
-    assert!(manual.contains("open its PR"));
-    assert!(!manual.contains("automatic queue handoff"));
-    let other = json!({"seat":{"automatic_queue":true},
-        "journal":{"tasks":[{"id":"task","continues":"c1"}]}});
-    let other = prompt_tail(&other, "task", "other");
-    assert!(other.contains("Continue from c1: git fetch"));
-    assert!(other.contains("another machine"));
-    assert!(!other.contains("ac:queue"));
 }

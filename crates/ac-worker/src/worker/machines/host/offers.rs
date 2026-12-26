@@ -1,12 +1,13 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
-use super::super::now;
 use super::{
     Connection, Controller, Reservation, Result, Survey, Value, json, ledger, named, named_row,
     on_roster, open, params, resume, rules, seat, seat_settings,
 };
+use crate::worker::this_machine::now_ms;
+use crate::worker::view;
 use crate::{
     lifecycle,
-    worker::{generated, outcome, prompt_tail, repository},
+    worker::{generated, prompt_tail, repository},
 };
 
 const TRIGGER: &str = "peer";
@@ -50,7 +51,7 @@ impl Controller<'_> {
             };
             let phase = rules::peer_phase(
                 entry.is_some_and(|t| named(&t["reports"], "actor", &json!(name)).is_some()),
-                entry.is_some_and(|t| outcome::active(t, name).is_some()),
+                entry.is_some_and(|t| view::active(t, name).is_some()),
                 row.is_some_and(|r| r.state == "reserved"),
                 confirmed,
             );
@@ -83,7 +84,7 @@ impl Controller<'_> {
         if survey.host != self.host {
             return Err("Peer survey names another host".into());
         }
-        if survey.overloaded(now()) {
+        if survey.overloaded(now_ms()) {
             return Ok(json!({"act":"idle","reason":"overloaded"}));
         }
         on_roster(&self.view, self.host)?;
@@ -156,7 +157,7 @@ impl Controller<'_> {
                 break;
             }
             let skipped = self.settings.skipped_for(self.host);
-            let time = now();
+            let time = now_ms();
             let checked = survey.checked_at;
             let current =
                 rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));

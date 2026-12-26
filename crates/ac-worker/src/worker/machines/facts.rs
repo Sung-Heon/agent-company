@@ -2,6 +2,7 @@
 //! how it is powered, plus what its operator declared once. Only enumerated values leave the host:
 //! no model, serial, battery, interface or network name, and no raw command output.
 use super::rules::{Mobility, chassis_mobility, observed_mobility};
+use crate::worker::this_machine;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
@@ -96,7 +97,7 @@ struct Declaration {
 
 /// Beside `worker-agents.json`, so a configuration moved by `AC_WORKER_AGENTS` moves it too.
 fn declaration_path() -> Option<std::path::PathBuf> {
-    let agents = super::seat::agents_path().ok()?;
+    let agents = this_machine::agents_path().ok()?;
     Some(agents.parent()?.join("machine.json"))
 }
 

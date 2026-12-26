@@ -1,7 +1,7 @@
 use super::{
     client,
     launch::{self, Pair},
-    reclaim, rotation_generated, window,
+    reclaim, rotation_generated, slot_files, view,
 };
 use crate::types::WorkerLimit;
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,7 @@ fn load(files: &Path) -> Saved {
 
 fn save(ctx: &Context<'_>, state: &Saved) -> bool {
     serde_json::to_vec(state)
-        .is_ok_and(|bytes| window::write(ctx.token, ctx.files.join(STATE), bytes).is_ok())
+        .is_ok_and(|bytes| slot_files::write(ctx.token, ctx.files.join(STATE), bytes).is_ok())
 }
 
 fn lock(files: &Path) -> Option<fs::File> {
@@ -170,13 +170,13 @@ pub(super) fn authorize(
     sortie: Option<&str>,
     name: &str,
 ) -> std::result::Result<(), &'static str> {
-    let task_row = reclaim::named(&view["journal"]["tasks"], "id", &json!(task))
+    let task_row = view::named(&view["journal"]["tasks"], "id", &json!(task))
         .ok_or("the worker task is no longer present")?;
     if let Some(sortie) = sortie {
         if task_row["state"]["phase"] != "running" || task_row["current_sortie"] != json!(sortie) {
             return Err("the worker task or take changed before recovery");
         }
-        let sortie_row = reclaim::named(&task_row["sorties"], "id", &json!(sortie))
+        let sortie_row = view::named(&task_row["sorties"], "id", &json!(sortie))
             .ok_or("the worker take is no longer present")?;
         if sortie_row["owner"] != json!(name) {
             return Err("the worker take owner changed before recovery");
@@ -197,7 +197,7 @@ pub(super) fn authorize(
     if route["session"] != json!(name) {
         return Err("the task route changed before recovery");
     }
-    let grant = reclaim::named(&view["grants"], "id", &json!(format!("{name}-grant")))
+    let grant = view::named(&view["grants"], "id", &json!(format!("{name}-grant")))
         .ok_or("the worker grant is no longer present")?;
     if !grant["revoked_at"].is_null() {
         return Err("the worker grant was revoked before recovery");

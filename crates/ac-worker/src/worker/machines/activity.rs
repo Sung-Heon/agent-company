@@ -1,4 +1,4 @@
-use super::{BTreeMap, Machine, now};
+use super::{BTreeMap, Machine, now_ms};
 impl Machine {
     pub fn activity(&self) -> String {
         let mut groups = BTreeMap::<_, Vec<_>>::new();
@@ -24,7 +24,7 @@ impl Machine {
             if let Some(os) = &f.facts.os {
                 parts.push(os.clone());
             }
-            if f.facts.overloaded(now()) {
+            if f.facts.overloaded(now_ms()) {
                 parts.push("overloaded".into());
             }
         }

@@ -1,8 +1,8 @@
-use super::{BTreeMap, Path, now, readings, rotation, rules};
+use super::{BTreeMap, Path, now_ms, readings, rotation, rules};
 use serde_json::{Value, json};
 
 pub fn panel(root: &Path, snapshot: &Value) -> Value {
-    let at = now();
+    let at = now_ms();
     let (local, peers) = readings(root);
     let mut surveys = Vec::new();
     let mut credits = Vec::new();
