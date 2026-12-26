@@ -79,4 +79,12 @@ fn a_refused_send_leaves_again_and_an_unnoticed_change_waits_only_for_the_full_c
     let again = stand.post(200, 2);
     assert!(again["text"].as_str().unwrap().contains("> second"));
     assert!(from.elapsed() < FULL_CHECK + SOON, "{:?}", from.elapsed());
+    read(&w, &stand, 2, "idle", &again);
+    sql(&w, "CREATE TRIGGER kept BEFORE DELETE ON workspace_deliveries BEGIN SELECT RAISE(ABORT,'kept'); END");
+    stand.answers(Some((409, "agent input is not clear")));
+    say(&w, "commander", &thread, "third");
+    let problem = until("the failed take-back", || {
+        w.show()["delivery"]["attempts"][3]["problem"].as_str().map(str::to_owned)
+    });
+    assert!(problem.starts_with("Not delivered:") && problem.contains("kept"), "{problem}");
 }

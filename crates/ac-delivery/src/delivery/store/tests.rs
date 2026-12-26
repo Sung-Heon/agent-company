@@ -1,5 +1,7 @@
 use super::undo::undo_failed_problem;
-use super::{Attempt, Delivery, Notices, Refusal, UNREAD, Unread, View, WATCHED, pending, unseen};
+use super::{
+    Attempt, Delivery, Notices, Refusal, UNREAD, Unread, View, WATCHED, pending, recorded, unseen,
+};
 use crate::journal::store::{MIGRATIONS, begin};
 use rusqlite::Connection;
 use serde_json::json;
@@ -127,6 +129,21 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     assert_eq!(pending[0].count, 1);
     assert_eq!(pending[0].thread, "t1");
     assert_eq!(pending[0].session, "worker-a");
+    let notice = "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES ('install-needed-1','t1','controller','install','now','{}','i')";
+    db.execute(notice, []).unwrap();
+    let live = Notices {
+        live: |_, _| Ok(vec!["install-needed-1".into()]),
+        ..Notices::NONE
+    };
+    for (notices, count) in [(&live, 2), (&live, 2), (&Notices::NONE, 1)] {
+        let read = super::pending(&db, None, View::Count, notices).unwrap();
+        assert_eq!(read[0].count, count, "each scan asks which notices live");
+    }
+    db.execute(
+        "DELETE FROM workspace_comments WHERE id=?1",
+        ["install-needed-1"],
+    )
+    .unwrap();
 
     let mut observation: super::Observation = serde_json::from_value(json!({
         "session":"worker-a", "receiver":"ready", "detail":"refused", "observed_at":"now",
@@ -259,4 +276,25 @@ fn an_unread_row_whose_latest_amendment_cannot_be_read_fails_instead_of_typing_t
     assert_eq!(read(amended).unwrap(), "Amended");
     assert!(read("'[3'").is_err());
     assert!(read("json_array('three','Amended','later','then')").is_err());
+}
+
+#[test]
+fn a_recorded_id_keeps_its_session_and_a_store_without_deliveries_is_unread() {
+    let named = ["sent", "unnamed", "unknown"].map(str::to_owned);
+    let empty = tempfile::tempdir().unwrap();
+    assert_eq!(recorded(empty.path(), &named).unwrap(), None);
+    Connection::open(empty.path().join("journal.sqlite3"))
+        .unwrap()
+        .execute_batch("CREATE TABLE other(id)")
+        .unwrap();
+    assert_eq!(recorded(empty.path(), &named).unwrap(), None);
+    let (root, db) = store();
+    db.execute_batch(
+        r#"INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at) VALUES
+        ('sent','t','s',1,'{"provider_session":"p"}','then'),('unnamed','t','s',1,'{}','then')"#,
+    )
+    .unwrap();
+    let found = [("sent", Some("p")), ("unnamed", None)]
+        .map(|(id, session)| (id.to_owned(), session.map(str::to_owned)));
+    assert_eq!(recorded(root.path(), &named).unwrap(), Some(found.into()));
 }

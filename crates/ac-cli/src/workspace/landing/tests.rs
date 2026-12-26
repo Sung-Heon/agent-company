@@ -280,3 +280,24 @@ fn timed_out_provider_kills_descendant_before_delayed_effect() {
 }
 
 mod provider_tests;
+
+#[test]
+fn a_change_in_any_notice_source_moves_what_delivery_compares() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let sources = || (notice::notices::<()>().sources)(&db).unwrap();
+    let mut seen = sources();
+    assert!(seen.is_empty(), "a store without landing still delivers");
+    for change in [
+        "CREATE TABLE workspace_schedule_runs(finished_at); INSERT INTO workspace_schedule_runs VALUES(1)",
+        "UPDATE workspace_schedule_runs SET finished_at=2",
+        "CREATE TABLE landing_progress(task,report,status); INSERT INTO landing_progress VALUES('t','r','active')",
+        "UPDATE landing_progress SET status='done'",
+        "CREATE TABLE landing_checks(report,snapshot); INSERT INTO landing_checks VALUES('r','a')",
+        "UPDATE landing_checks SET snapshot='b'",
+    ] {
+        db.execute_batch(change).unwrap();
+        let now = sources();
+        assert_ne!(now, seen, "{change}");
+        seen = now;
+    }
+}
