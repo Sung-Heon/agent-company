@@ -370,7 +370,9 @@ fn group_models(name: &str) -> Result<Vec<Model>> {
             jobs.extend(domain_models("slots")?);
             Ok(jobs)
         }
-        "conversations" | "threads" | "delivery" | "board" | "worker" | "workspace" => domain_models(name),
+        "conversations" | "threads" | "delivery" | "board" | "worker" | "workspace" => {
+            domain_models(name)
+        }
         "duty" => domain_models("threads/duty"),
         "push" => domain_models("workspace/push"),
         "schedule" => domain_models("board/schedule"),
