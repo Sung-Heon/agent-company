@@ -13,6 +13,20 @@ unsafe extern "C" {
     fn close(fd: i32) -> i32;
 }
 
+fn close_leases(cmd: &mut Command) {
+    let leases = env::var("AC_VERIFY_LEASE_FDS").unwrap_or_default();
+    let fds = leases.split(',').filter_map(|fd| fd.parse::<i32>().ok());
+    for fd in fds.filter(|fd| *fd > 2) {
+        // SAFETY: close is async-signal-safe and runs in the child before exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                close(fd);
+                Ok(())
+            });
+        }
+    }
+}
+
 #[path = "isolated/portable.rs"]
 mod portable;
 #[cfg(test)]
@@ -84,16 +98,7 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
     require("/usr/bin/bwrap", "install Bubblewrap")?;
     let cwd = env::current_dir()?;
     let mut cmd = Command::new("/usr/bin/bwrap");
-    let leases = env::var("AC_VERIFY_LEASE_FDS").unwrap_or_default();
-    for fd in leases.split(',').filter_map(|fd| fd.parse::<i32>().ok()) {
-        // SAFETY: close is async-signal-safe and runs in the child before exec.
-        unsafe {
-            cmd.pre_exec(move || {
-                close(fd);
-                Ok(())
-            });
-        }
-    }
+    close_leases(&mut cmd);
     cmd.env_clear()
         .env("HOME", PRIVATE)
         .env("PATH", "/guard:/usr/bin:/bin")

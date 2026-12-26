@@ -3,7 +3,6 @@ use std::{
     ffi::OsString,
     fs, io,
     os::unix::fs::{PermissionsExt, symlink},
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
@@ -192,6 +191,7 @@ pub fn new(mut args: impl Iterator<Item = OsString>) -> io::Result<Portable> {
     if let Some(browsers) = browsers {
         cmd.env("PLAYWRIGHT_BROWSERS_PATH", browsers);
     }
+    super::close_leases(&mut cmd);
     Ok(Portable {
         command: cmd,
         root: private,
