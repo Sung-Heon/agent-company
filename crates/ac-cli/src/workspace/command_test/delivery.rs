@@ -251,7 +251,8 @@ fn sql(w: &Workspace, statement: &str) {
 }
 
 const EXPIRE: &str =
-    "UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')";
+    "UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds');
+     UPDATE workspace_threads SET rowid=rowid+1 WHERE rowid=(SELECT MAX(rowid) FROM workspace_threads)";
 const OWN: &str = "thread-worker-a";
 
 fn started(panes: Vec<Value>) -> (Workspace, Overlord, String) {

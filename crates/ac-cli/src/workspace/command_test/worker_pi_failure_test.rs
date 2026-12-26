@@ -82,7 +82,19 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
 
     let start = |name: &str, shell: &Value| {
         stand.set(vec![shell.clone()]);
-        let started = begin(&w, name, "pi", "%1").output().unwrap();
+        let created = stand.posts(201).len();
+        let starting = begin(&w, name, "pi", "%1").stderr(Stdio::piped()).spawn().unwrap();
+        let agent = Path::new(shell["cwd"].as_str().unwrap()).join(".worker/.ac/agent");
+        if name != "w5" {
+            until("the window", || (stand.posts(201).len() > created).then_some(()));
+            let mut seen = shell.clone();
+            seen["session_id"] = json!("seen");
+            stand.set(vec![seen]);
+            std::fs::write(&agent, "77").unwrap();
+        }
+        let started = starting.wait_with_output().unwrap();
+        let _ = std::fs::remove_file(&agent);
+        stand.set(vec![shell.clone()]);
         assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
     };
     let refuses = |mut enter: Command, files: &Path, reason: &str| {

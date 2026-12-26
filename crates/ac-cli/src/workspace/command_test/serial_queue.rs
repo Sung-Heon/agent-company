@@ -127,13 +127,13 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
             pause(&q.w, task, "pause-merge", "worker-b");
-            screen::web_trial(&q.w, &root, &repo, head, &merged, || q.verify(&lane));
-        } else {
-            if turn == 3 {
-                git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
-            }
-            q.verify(&lane);
+            screen::photos_and_link(&root);
         }
+        if matches!(turn, 3 | 6) {
+            let shown = if turn == 3 { head } else { &merged };
+            git(&["push", "origin", &format!("+{shown}:refs/pull/7/merge")]);
+        }
+        q.verify(&lane);
         if turn == 2 {
             // The next external review has not arrived. The lane must stay with this report;
             // releasing it here would publish a second integration on the same base.

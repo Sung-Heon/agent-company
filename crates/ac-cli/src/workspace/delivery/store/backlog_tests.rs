@@ -1,4 +1,5 @@
 use super::*;
+const FULL_CHECK: Duration = Duration::from_secs(60);
 
 fn store() -> (tempfile::TempDir, Connection) {
     let root = tempfile::tempdir().unwrap();
@@ -56,7 +57,7 @@ fn a_send_that_takes_a_withdrawn_sends_row_moves_the_stamp() {
 fn a_reused_selection_rests_only_for_the_time_left_before_the_full_check() {
     let (root, _) = store();
     let db = crate::storage::read_database(&root.path().join("journal.sqlite3")).unwrap();
-    let backlog = Backlog::new(crate::workspace::server::CHECKS);
+    let backlog = Backlog::new(crate::workspace::server::CHECKS, FULL_CHECK);
     let read = || {
         backlog
             .read(&db, root.path(), "http://fixture")

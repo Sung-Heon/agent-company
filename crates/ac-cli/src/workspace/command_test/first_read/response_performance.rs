@@ -107,7 +107,8 @@ fn budget_status_reaches_workspace_show_and_clears() {
 
 #[test]
 fn an_unfinished_first_read_counts_and_a_scoped_board_read_does_not() {
-    let w = Workspace::new();
+    let mut w = Workspace::new();
+    w.restart_with("view-wait", "3000");
     let record = w.store.join("evidence/board-response-perf.json");
     fs::create_dir_all(record.parent().unwrap()).unwrap();
     let made = std::process::Command::new("mkfifo").arg(&record).status();
@@ -117,6 +118,9 @@ fn an_unfinished_first_read_counts_and_a_scoped_board_read_does_not() {
         .write(true)
         .open(&record)
         .unwrap();
+    let later =
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Later","session":null});
+    w.apply("later", "commander", later);
     let bounded = [("ac-view", "first"), ("ac-wait", "bounded")];
     let mut waited = get(&w, "commander", "state", &bounded);
     let ready = record.with_extension("ready");

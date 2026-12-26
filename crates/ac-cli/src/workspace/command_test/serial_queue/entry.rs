@@ -43,14 +43,10 @@ fn told(q: &Queue, result: &Value) -> String {
 }
 
 #[test]
-fn a_defective_candidate_is_held_and_the_next_report_is_published() {
-    for (case, cause) in [
+fn a_candidate_with_an_unusable_page_is_held_and_the_next_report_is_published() {
+    defective(&[
         ("noop", "index.html could not be read"),
         ("malformed", "index.html is missing its page head"),
-        ("candidate-exit", "exit status: 23"),
-        ("candidate-exit-ready", "exit status: 23"),
-        ("candidate-exit-key", "exit status: 23"),
-        ("candidate-partial", "EOF"),
         (
             "baseline-empty-rule",
             "level0 390x844-touch: no-horizontal-overflow",
@@ -59,7 +55,21 @@ fn a_defective_candidate_is_held_and_the_next_report_is_published() {
             "baseline-empty-candidate-invalid",
             "exited without measurements",
         ),
-    ] {
+    ]);
+}
+
+#[test]
+fn a_candidate_whose_server_ends_early_is_held_and_the_next_report_is_published() {
+    defective(&[
+        ("candidate-exit", "exit status: 23"),
+        ("candidate-exit-ready", "exit status: 23"),
+        ("candidate-exit-key", "exit status: 23"),
+        ("candidate-partial", "EOF"),
+    ]);
+}
+
+fn defective(cases: &[(&str, &str)]) {
+    for &(case, cause) in cases {
         let (q, commits, _, result) = captured(case);
         assert_eq!(result["outcome"], "product observation", "{case}");
         let said = told(&q, &result);
@@ -137,6 +147,8 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
         let ask = |key: &str, command: Value| q.w.apply(key, "worker-b", command);
         let basis = &crate::conversation::thread(&q.w, &lane.task())["basis"];
         let install = format!("Install {}", lane.head);
+        let passes = fs::File::open(q.w.store.join("landing.lock")).unwrap();
+        passes.lock().unwrap();
         let asked = ask(
             "accept",
             json!({"operation":"question","thread":lane.task(),"basis":basis,
@@ -148,6 +160,7 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
             json!({"operation":"answer","question":"accept","thread":lane.task(),
             "basis":asked["result"]["response_basis"],"body":install}),
         );
+        drop(passes);
         q.wait("merge request", || q.sent().is_some());
         assert_eq!(q.sent().unwrap(), lane.head);
         let hold = fs::read_to_string(q.repo.join(".git/ac-landing-pending")).unwrap();

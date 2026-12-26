@@ -973,7 +973,7 @@ test('Home after a deep link never asks for a key the phone already has, even wh
     await expect(firstView(page)).toBeVisible({ timeout: 30000 });
     expect(await asked()).toBe(false);
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-    await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
+    f.hurried = 1000; await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
     await expect(heading(page, 'Alpha works')).toBeVisible();
     const again = await watch(page, 'form.connect');
     await page.route('**/api/state', route => route.fulfill({ status: 500, body: '{}' }));

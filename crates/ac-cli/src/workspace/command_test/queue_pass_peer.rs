@@ -4,9 +4,7 @@ fn queue_pass_context_reaches_peer_without_controller_environment() {
     for automatic in [false, true] {
         let mut w = controller(&["fixture"], &[]);
         if automatic {
-            w.stop();
-            fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
-            w.start();
+            w.restart_with("builtin-landing", "");
         }
         let peer = Peer::new(&w);
         peer.stand.set(vec![pane(

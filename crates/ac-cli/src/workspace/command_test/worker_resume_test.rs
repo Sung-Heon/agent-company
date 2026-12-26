@@ -19,23 +19,7 @@ fn join(w: &Workspace, name: &str) {
 }
 
 fn prepare(w: &Workspace, root: &Path, project: &Path, title: &str) -> Value {
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac":project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
+    crate::seat_loop::account(root, project);
     w.apply("request", "commander", json!({"operation":"open","title":title,"body":"Continue work","requirements":"Finished","consumer":"commander","session":null}));
     for name in ["z-main", "old-worker"] {
         join(w, name);
@@ -69,10 +53,8 @@ fn phase(w: &Workspace) -> Value {
     w.show()["journal"]["tasks"][0]["state"]["phase"].clone()
 }
 
-fn resume_ticks(w: &mut Workspace, root: &Path) {
-    w.stop();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    w.start();
+fn resume_ticks(w: &mut Workspace) {
+    w.restart_with("resume-enabled", "");
 }
 
 fn slot(root: &Path, args: &[&str]) -> Value {
@@ -210,7 +192,7 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     broken_worker(&root);
     w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":saved}));
     w.apply("ended", "commander", json!({"operation":"revoke","grant":"old-grant","reason":"The session ended"}));
-    resume_ticks(&mut w, &root);
+    resume_ticks(&mut w);
     crate::seat_loop::enable(&w);
     let machines = ["cron-a", "cron-b"].map(|name| Machine::new(&w, &root, name));
     settle();
@@ -287,7 +269,7 @@ fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
     std::fs::write(files.join("worker.json"), json!({"task":TASK,"agent":"codex","pane":"%4","pid":77,"started":5,"cwd":cwd,"seat_start":false}).to_string()).unwrap();
     let live = |delivery: &str| pane("%4", "codex", "old-worker", "working", json!({"pid":77,"started":5,"cwd":cwd,"delivery":delivery}));
     request_repair(&w);
-    resume_ticks(&mut w, &root);
+    resume_ticks(&mut w);
     crate::seat_loop::enable(&w);
     for delivery in ["none", "unknown"] {
         stand.set(vec![live(delivery)]);
@@ -331,7 +313,7 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     let saved = saved_draft(&root);
     let branch = format!("worker/old-worker@{TASK}");
     git(&project, &["push", "--quiet", "origin", &format!("{saved}:refs/heads/saved"), &format!("HEAD:refs/heads/{branch}")]);
-    resume_ticks(&mut w, &root);
+    resume_ticks(&mut w);
     crate::seat_loop::enable(&w);
     let wait = |key: &str, commit: Option<&str>| w.apply(key, "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":commit}));
     wait("old-wait", Some(&saved));
@@ -369,7 +351,7 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
 #[test]
 fn resume_tick_follows_a_new_main_without_a_restart() {
     let (mut w, _stand, root) = fixture();
-    resume_ticks(&mut w, &root);
+    resume_ticks(&mut w);
     let project = project(&root, "First");
     let picked = prepare(&w, &root, &project, "Resume");
     w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));

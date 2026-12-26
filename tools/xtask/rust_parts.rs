@@ -12,7 +12,7 @@ fn tests(hosted: bool, parts: &str) -> Result<Command> {
     rust_suite(hosted, &[helper, &format!("--part={parts}")])
 }
 
-const UNIT_PARTS: usize = 8;
+const UNIT_PARTS: usize = 12;
 
 fn names(binary: &str, ignored: bool) -> Result<Vec<String>> {
     let mut list = command(binary);

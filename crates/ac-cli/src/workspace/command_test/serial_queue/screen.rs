@@ -1,5 +1,5 @@
-use super::helpers::{diagnostic, wait};
-use super::{Workspace, run};
+use super::helpers::{diagnostic, pause, wait};
+use super::run;
 use serde_json::Value;
 use std::{fs, path::Path};
 
@@ -42,19 +42,15 @@ pub(super) fn photos_and_link(root: &Path) {
     }
 }
 
-pub(super) fn web_trial(
-    w: &Workspace,
-    root: &Path,
-    repo: &Path,
-    head: &str,
-    merged: &str,
-    mut ci: impl FnMut(),
-) {
+#[test]
+fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
+    let (q, commits) = super::Queue::single(&["manual", "second+web/second"], "none");
+    let lane = q.publish("second", &commits[0], 7);
+    let (merged, _) = q.merge_of(&lane);
+    let (w, root, repo, head) = (&q.w, &*q.root, &*q.repo, &lane.head);
+    let (merged, ci) = (&*merged, || q.verify(&lane));
+    pause(w, &lane.task(), "pause-merge", "worker-b");
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
-    let unsent = || {
-        assert!(!repo.join(".git/ac-landing-pending").exists());
-        assert!(!root.join("sent").exists());
-    };
     let missing = || {
         log()
             .matches(&format!("No Verify pull_request run found for {head}"))
@@ -69,6 +65,11 @@ pub(super) fn web_trial(
                 |row| row.get::<_, bool>(0),
             )
             .unwrap()
+    };
+    let unsent = || {
+        assert!(!repo.join(".git/ac-landing-pending").exists());
+        assert!(!root.join("sent").exists());
+        assert!(!fenced());
     };
     unsent();
     assert!(!repo.join(".git/ac-screens").exists());
@@ -93,15 +94,22 @@ pub(super) fn web_trial(
             reason.contains("candidate defect") && diagnostic(repo, reason).contains(expected)
         })
     };
+    let failures = || {
+        log()
+            .matches(&format!("Screen comparison for {merged} failed"))
+            .count()
+    };
+    let unrecorded = || {
+        assert!(!evidence.exists());
+        assert!(!captures.join(merged).exists());
+        unsent();
+        assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    };
     wait(root, "product screen observation", || {
         log().contains(&format!("Screen comparison for {merged} failed"))
             && observed("expected region missing")
     });
-    assert!(!evidence.exists());
-    assert!(!captures.join(merged).exists());
-    unsent();
-    assert!(!fenced());
-    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    unrecorded();
     let drivers = root.join("failed-drivers");
     fs::write(root.join("later-browser-failure"), "").unwrap();
     fs::remove_file(root.join("product-observation")).unwrap();
@@ -112,41 +120,20 @@ pub(super) fn web_trial(
     assert!(!captures.join(merged).exists());
     assert!(observed("expected region missing"));
     unsent();
-    assert!(!fenced());
-    let failed = log()
-        .matches(&format!("Screen comparison for {merged} failed"))
-        .count();
+    let failed = failures();
     fs::remove_file(root.join("later-browser-failure")).unwrap();
     wait(root, "fatal malformed screen record", || {
-        log()
-            .matches(&format!("Screen comparison for {merged} failed"))
-            .count()
-            > failed
-            && log().contains("Invalid captured photograph level0-1280x800.png")
+        failures() > failed && log().contains("Invalid captured photograph level0-1280x800.png")
     });
-    assert!(!evidence.exists());
-    assert!(!captures.join(merged).exists());
-    unsent();
-    assert!(!fenced());
-    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    unrecorded();
     fs::remove_file(&drivers).unwrap();
     fs::remove_file(root.join("malformed-after")).unwrap();
-    let failed = log()
-        .matches(&format!("Screen comparison for {merged} failed"))
-        .count();
+    let failed = failures();
     fs::write(root.join("complete-without-measurements"), "").unwrap();
     wait(root, "completed output without measurements", || {
-        log()
-            .matches(&format!("Screen comparison for {merged} failed"))
-            .count()
-            > failed
-            && observed("exited without measurements")
+        failures() > failed && observed("exited without measurements")
     });
-    assert!(!evidence.exists());
-    assert!(!captures.join(merged).exists());
-    unsent();
-    assert!(!fenced());
-    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    unrecorded();
     fs::remove_file(root.join("complete-without-measurements")).unwrap();
     fs::write(root.join("cleanup-failure"), "").unwrap();
     wait(root, "Verify changed during capture", || {
@@ -156,7 +143,6 @@ pub(super) fn web_trial(
         missing() > absent
     });
     unsent();
-    assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
     ci();
     wait(root, "successful screen record", || evidence.is_file());

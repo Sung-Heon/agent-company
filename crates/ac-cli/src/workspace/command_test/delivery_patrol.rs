@@ -1,6 +1,7 @@
 use super::*;
 const SOON: Duration = Duration::from_secs(20);
-const FULL_CHECK: Duration = Duration::from_secs(60);
+const FULL_CHECK: Duration = Duration::from_secs(8);
+const REST: Duration = Duration::from_millis(1500);
 
 fn own(state: &str, id: &str) -> Vec<Value> {
     let latest = json!({"latest_request":format!("Agent Company delivery {id}")});
@@ -26,13 +27,13 @@ fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
     receiver(&w, "unmatched");
     let first = typed(&stand, 0, "a pane that appears", || stand.set(own("idle", "none")));
     read(&w, &stand, 0, "idle", &first);
-    std::thread::sleep(Duration::from_secs(5));
+    std::thread::sleep(REST);
 
     let second = typed(&stand, 1, "a new message", || {
         say(&w, "commander", &thread, "second");
     });
     read(&w, &stand, 1, "idle", &second);
-    std::thread::sleep(Duration::from_secs(5));
+    std::thread::sleep(REST);
 
     let amend = json!({"operation":"amend","thread":thread,"comment":"second","body":"corrected"});
     let third = typed(&stand, 2, "a correction", || {
@@ -63,7 +64,8 @@ fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
 
 #[test]
 fn a_refused_send_leaves_again_and_an_unnoticed_change_waits_only_for_the_full_check() {
-    let (w, stand, thread) = started(vec![]);
+    let (mut w, stand, thread) = started(vec![]);
+    w.restart_with("full-check", "8000");
     receiver(&w, "unmatched");
     stand.answers(Some((409, "agent input is not clear")));
     stand.set(own("idle", "none"));
@@ -73,7 +75,7 @@ fn a_refused_send_leaves_again_and_an_unnoticed_change_waits_only_for_the_full_c
     say(&w, "commander", &thread, "second");
     let second = stand.post(200, 1);
     read(&w, &stand, 1, "idle", &second);
-    std::thread::sleep(Duration::from_secs(5));
+    std::thread::sleep(REST);
     let from = Instant::now();
     sql(&w, "DELETE FROM workspace_acknowledgements WHERE comment='second'");
     let again = stand.post(200, 2);

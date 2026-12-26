@@ -163,10 +163,8 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
 #[test]
 fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
     let store = w.store.clone();
     fs::create_dir_all(&store).unwrap();
-    fs::write(root.join("login-fast"), "").unwrap();
     let devices = rusqlite::Connection::open(store.join("push-devices.sqlite3")).unwrap();
     devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL CHECK(route IN ('off','ac','overlord')), endpoint TEXT UNIQUE, decisions INTEGER NOT NULL CHECK(decisions IN (0,1)), comments INTEGER NOT NULL CHECK(comments IN (0,1)), decision_after INTEGER NOT NULL DEFAULT 0, comment_after INTEGER NOT NULL DEFAULT 0, CHECK((route = 'off' AND endpoint IS NULL) OR (route <> 'off' AND endpoint IS NOT NULL)));").unwrap();
     devices.execute("INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES('test_device_123456','overlord','https://push.example.test/phone',1,0)", []).unwrap();
@@ -221,7 +219,7 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     w.stop();
     local("login_required", sample - 1);
     w.start();
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(w.show()["questions"].as_array().unwrap().is_empty());
     local("login_required", sample + 1);
     peer("login_required", now());
@@ -266,16 +264,16 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
         .unwrap()
     };
     assert_eq!(outbox(), 2);
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert_eq!(w.show()["decisions"].as_array().unwrap().len(), 2);
     assert_eq!(outbox(), 2);
     local("recognized", sample);
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert_eq!(w.show()["decisions"].as_array().unwrap().len(), 2);
     assert_eq!(outbox(), 2);
     local("unverified", now());
     peer("recognized", now() - 3_600_000);
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert_eq!(w.show()["decisions"].as_array().unwrap().len(), 2);
     local("recognized", now());
     let one = until("local decision withdrawn", || {
@@ -305,7 +303,7 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     assert_eq!(state(&ids[1])["withdrawal"]["actor"], "controller");
     w.stop();
     w.start();
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     let ahead = now() + 60_000;
     local("login_required", ahead);
@@ -338,11 +336,11 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     until("answered decision leaves the board", || {
         w.show()["decisions"].as_array()?.is_empty().then_some(())
     });
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     assert_eq!(outbox(), 3);
     local("recognized", ahead - 1);
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(state(second)["withdrawal"].is_null());
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     assert_eq!(outbox(), 3);
@@ -354,7 +352,7 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     local("recognized", ahead + 1_500);
     observed(ahead + 1_500);
     local("login_required", ahead + 1_499);
-    std::thread::sleep(std::time::Duration::from_millis(2200));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     assert_eq!(outbox(), 3);
     local("login_required", ahead + 2_000);

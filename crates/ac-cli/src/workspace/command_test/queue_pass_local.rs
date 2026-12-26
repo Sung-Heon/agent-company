@@ -5,9 +5,7 @@ fn queue_pass_context_reaches_real_local_start() {
     for automatic in [false, true] {
         let (mut w, stand, root) = fixture();
         if automatic {
-            w.stop();
-            std::fs::write(root.join("builtin-landing"), "").unwrap();
-            w.start();
+            w.restart_with("builtin-landing", "");
         }
         project(&root, "Public fixture");
         let bin = root.join("bin");

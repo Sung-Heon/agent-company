@@ -12,6 +12,12 @@ pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
         &["commit", "--quiet", "--allow-empty", "--message", "First"],
     );
     crate::fixture::executable::script(root.join("bin/codex"), AGENT);
+    account(root, &project);
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    project
+}
+
+pub(super) fn account(root: &std::path::Path, project: &std::path::Path) {
     std::fs::write(
         root.join("repositories.json"),
         json!({"ac": project}).to_string(),
@@ -29,8 +35,6 @@ pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
             .to_string(),
     )
     .unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    project
 }
 
 pub(super) fn ready_task(w: &Workspace) {
