@@ -30,12 +30,12 @@ pub(super) fn tick(
         .iter()
         .filter(|p| p.session_id.as_deref() == Some(&session.provider_session))
         .collect();
-    let facts = super::panes::facts(&matching);
+    let facts = store::hosts::facts(matching.iter().copied());
     let flying = generated::occupied(&store::unseen(&tx, &main)?);
     if !generated::sendable(generated::receiver(true, true, flying, &facts), true) {
         return Ok(());
     }
-    let unread = store::pending(&tx, Some(&main), notices)?
+    let unread = store::pending(&tx, Some(&main), store::View::Count, notices)?
         .iter()
         .any(|p| !p.commander.is_empty());
     let id = store::identity()?;
@@ -93,7 +93,7 @@ pub(super) fn tick(
     }
     tx.commit()?;
     if let Some((_, refusal)) =
-        overlord::deliver_pane(base, matching[0], &session.provider_session, &id, &text)?
+        overlord::deliver(base, matching[0], &session.provider_session, &id, &text)?
     {
         db.execute(
             "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ',sent_at,'-30 seconds') WHERE session=?1 AND attempt=?2",

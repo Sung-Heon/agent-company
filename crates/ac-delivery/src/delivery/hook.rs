@@ -55,7 +55,12 @@ pub fn mark(
 ) -> Result<(BTreeMap<String, bool>, bool)> {
     let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
-    for row in attempts::marker_rows(db, &scope, notices)? {
+    let refresh_preserves_the_hook = !matches!(scope, Mark::Dispatch);
+    let view = match refresh_preserves_the_hook {
+        true => attempts::View::Commander,
+        false => attempts::View::Count,
+    };
+    for row in attempts::pending(db, None, view, notices)? {
         let held = waiting.entry(row.session).or_default();
         *held = generated::pending_commander(*held, !row.commander.is_empty());
     }
@@ -336,23 +341,13 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn Fn
                 owed
             .iter()
             .map(|item| {
-                if let Some(actor) = item["actor"].as_str().filter(|actor| *actor != "commander") {
-                    let thread = item["thread"].as_str().unwrap_or("?");
-                    let comment = item["comment"].as_str().unwrap_or("?");
-                    let digest = item["digest"].as_str().unwrap_or("?");
-                    let body = item["body"].as_str().unwrap_or("");
-                    return format!("Peer request from {actor}: {body} — ac workspace reply --to {thread} {comment} {digest} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON)");
+                let field = |name: &str| item[name].as_str().unwrap_or("?");
+                let (thread, comment, digest) = (field("thread"), field("comment"), field("digest"));
+                let body = item["body"].as_str().unwrap_or("");
+                match item["actor"].as_str().filter(|actor| *actor != "commander") {
+                    Some(actor) => format!("Peer request from {actor}: {body} — ac workspace reply --to {thread} {comment} {digest} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON)"),
+                    None => format!("{thread}: {body} — ac workspace reply {thread} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON); to ask a decision use ac workspace ask {thread} TEXT (ask needs manage)"),
                 }
-                format!(
-                    "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
-                    item["thread"].as_str().unwrap_or("?"),
-                    item["body"].as_str().unwrap_or(""),
-                    item["thread"].as_str().unwrap_or("?"),
-                    item["thread"].as_str().unwrap_or("?"),
-                    item["comment"].as_str().unwrap_or("?"),
-                    item["digest"].as_str().unwrap_or("?"),
-                    item["thread"].as_str().unwrap_or("?")
-                )
             })
             .collect::<Vec<_>>()
             .join("\n")

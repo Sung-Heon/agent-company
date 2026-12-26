@@ -4,7 +4,7 @@
 use super::{
     HostRead,
     generated::{self, Receiver},
-    matching_pane, overlord, read_host, runs,
+    overlord, read_host, runs, verdict,
 };
 use crate::storage;
 use ac_agents::Result;
@@ -12,30 +12,6 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
 const TYPING: &str = "ac types only into a pane it opened in that same call, a pane whose provider session equals a registered session's on the one machine holding it, and the exit keys of a worker it started. Nothing here is typed by this reading. Do not call Overlord's keys or terminal-create by hand.";
-
-/// The delivery verdict for PROVIDER across the machines read, with the machine holding it.
-fn verdict<'a>(hosts: &'a [HostRead], provider: &str) -> (Receiver, Option<&'a str>) {
-    let holding: Vec<&HostRead> = hosts
-        .iter()
-        .filter(|host| matching_pane(host, provider).is_some())
-        .collect();
-    let panes: Vec<&overlord::Pane> = holding
-        .first()
-        .and_then(|host| host.panes.as_deref())
-        .unwrap_or_default()
-        .iter()
-        .filter(|pane| runs(provider, pane))
-        .collect();
-    let downed = generated::down(&hosts.iter().map(|h| h.panes.is_some()).collect::<Vec<_>>());
-    let known = generated::addressed(
-        true,
-        downed,
-        holding.len() > 1,
-        &crate::delivery::facts(&panes),
-        false,
-    );
-    (known, holding.first().map(|host| host.name.as_str()))
-}
 
 fn word(known: Receiver) -> String {
     format!("{known:?}").to_lowercase()
@@ -162,9 +138,8 @@ pub fn reach(
                         if let Some(provider) =
                             pane.session_id.as_deref().filter(|_| !sessions.is_empty())
                         {
-                            let (known, holder) = verdict(&hosts, provider);
-                            let input = generated::receiver_certain(known)
-                                && holder == Some(host.name.as_str());
+                            let (known, _) = verdict(&hosts, provider, false);
+                            let input = generated::receiver_certain(known);
                             row["receiver"] = json!(word(known));
                             row["input"] = json!(input);
                             if known == Receiver::Approximate {

@@ -2,24 +2,10 @@ use super::receipt_fact_selected_ids;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-struct Attempt<'a> {
-    id: &'a str,
-    thread: &'a str,
-    comment: &'a str,
-    session: &'a str,
-    generation: i64,
-    seen: bool,
-    hook: bool,
-    identity_wrong: bool,
-}
-
 struct Fixture {
     db: Connection,
-    cases: u64,
-    ack_sequence: i64,
-    ignored_tenure_sequence: i64,
-    receiver_ack_sequence: i64,
-    question_sequence: i64,
+    cases: i64,
+    acks: i64,
 }
 
 impl Fixture {
@@ -69,221 +55,118 @@ impl Fixture {
         Self {
             db,
             cases: 0,
-            ack_sequence: 10,
-            ignored_tenure_sequence: 1_500_000,
-            receiver_ack_sequence: 4_500_000,
-            question_sequence: 7_000_000,
+            acks: 0,
         }
+    }
+
+    fn run(&self, sql: &str, params: impl rusqlite::Params) {
+        self.db.execute(sql, params).unwrap();
     }
 
     fn request(&self, sequence: i64, key: &str, actor: &str, command: Value) {
         let request = json!({"actor": actor, "command": command}).to_string();
-        self.db
-            .execute(
-                "INSERT INTO workspace_requests(sequence,key,request,receipt) VALUES (?1,?2,?3,'{}')",
-                params![sequence, key, request],
-            )
-            .unwrap();
+        self.run(
+            "INSERT INTO workspace_requests(sequence,key,request,receipt) VALUES (?1,?2,?3,'{}')",
+            params![sequence, key, request],
+        );
     }
 
-    fn acknowledge_row(&self, session: &str, comment: &str) {
-        self.db
-            .execute(
-                "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,'then',0)",
-                params![session, comment],
-            )
-            .unwrap();
-    }
-
-    fn delivery(&self, attempt: Attempt<'_>) {
-        let Attempt {
-            id,
-            thread,
-            comment,
-            session,
-            generation,
-            seen,
-            hook,
-            identity_wrong,
-        } = attempt;
-        let mut document = json!({
-            "id": if identity_wrong { format!("wrong-{id}") } else { id.to_owned() },
-            "thread": thread,
-            "session": session,
-            "generation": generation,
-            "provider_session": format!("p-{session}"),
-            "messages": [{"id": comment, "digest": "d"}],
-        });
-        if hook {
-            document["hook"] = json!(true);
-            document["log"] = json!(1);
-        } else if seen {
-            document["log"] = json!(1);
-        }
-        self.db
-            .execute(
-                "INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at,seen_at) VALUES (?1,?2,?3,?4,?5,'then',?6)",
-                params![
-                    id,
-                    thread,
-                    session,
-                    generation,
-                    document.to_string(),
-                    seen.then_some("then")
-                ],
-            )
-            .unwrap();
-    }
-
-    fn case(&mut self, follows_main: bool, rows: &[&str]) -> (bool, Vec<String>, Option<String>) {
-        let index = self.cases;
+    fn case(&mut self, follows_main: bool, rows: &[&str]) -> Vec<String> {
         self.cases += 1;
-        let thread = format!("t-{index}");
-        let comment = format!("c-{index}");
+        let index = self.cases;
+        let (thread, comment, question) = (
+            format!("t-{index}"),
+            format!("c-{index}"),
+            format!("q-{index}"),
+        );
         let generation = if follows_main { 6 } else { 1 };
-        self.db
-            .execute(
-                "INSERT INTO tasks(id,mission,document) VALUES (?1,'m-fact','{}')",
-                params![thread],
-            )
-            .unwrap();
-        self.db
-            .execute(
-                "UPDATE workspace_threads SET session=?2,route_role=?3,generation=?4 WHERE id=?1",
-                params![thread, "worker", follows_main.then_some("main"), generation],
-            )
-            .unwrap();
+        self.run(
+            "INSERT INTO tasks(id,mission,document) VALUES (?1,'m-fact','{}')",
+            [&thread],
+        );
+        self.run(
+            "UPDATE workspace_threads SET session='worker',route_role=?2,generation=?3 WHERE id=?1",
+            params![thread, follows_main.then_some("main"), generation],
+        );
         let source = if follows_main {
             "{}"
         } else {
             r#"{"kind":"answer"}"#
         };
-        self.db
-            .execute(
-                "INSERT INTO workspace_comments(sequence,id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,'commander','receipt fact','then',?4,'d')",
-                params![index as i64 + 1, comment, thread, source],
-            )
-            .unwrap();
-        let question = format!("q-{index}");
-        self.db
-            .execute(
-                "INSERT INTO workspace_questions(sequence,id,thread,document) VALUES (?1,?2,?3,?4)",
-                params![
-                    index as i64 + 1,
-                    question,
-                    thread,
-                    json!({"actor":"cur"}).to_string()
-                ],
-            )
-            .unwrap();
+        self.run(
+            "INSERT INTO workspace_comments(sequence,id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,'commander','receipt fact','then',?4,'d')",
+            params![index, comment, thread, source],
+        );
+        self.run(
+            r#"INSERT INTO workspace_questions(sequence,id,thread,document) VALUES (?1,?2,?3,'{"actor":"cur"}')"#,
+            params![index, question, thread],
+        );
         self.request(
-            self.question_sequence,
+            7_000_000 + index,
             &question,
             "cur",
             json!({"operation":"question","thread":thread}),
         );
-        self.question_sequence += 1;
-        self.db
-            .execute(
-                "INSERT INTO workspace_answers(id,question) VALUES (?1,?2)",
-                params![comment, question],
-            )
-            .unwrap();
+        self.run(
+            "INSERT INTO workspace_answers(id,question) VALUES (?1,?2)",
+            [&comment, &question],
+        );
         for (position, kind) in rows.iter().enumerate() {
-            let delivery_id = format!("d-{index}-{position}");
+            let name = format!("{kind}-{index}-{position}");
+            let session = match *kind {
+                "sent" => "old2",
+                "receiver_ack" => "worker",
+                _ => "old1",
+            };
+            self.run(
+                "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,'then',0)",
+                [session, &comment],
+            );
             match *kind {
-                "acknowledged" => {
-                    self.acknowledge_row("old1", &comment);
+                "acknowledged" | "ignored_digest" | "ignored_tenure" | "receiver_ack" => {
+                    let tenure = match *kind {
+                        "ignored_tenure" => 1_500_000,
+                        "receiver_ack" => 4_500_000,
+                        _ => 10,
+                    };
+                    let digest = if *kind == "ignored_digest" {
+                        "other"
+                    } else {
+                        "d"
+                    };
+                    self.acks += 1;
                     self.request(
-                        self.ack_sequence,
-                        &format!("ack-{index}-{position}"),
-                        "old1",
-                        json!({"operation":"acknowledge","thread":thread,"comment":comment,"digest":"d"}),
+                        tenure + self.acks,
+                        &name,
+                        session,
+                        json!({"operation":"acknowledge","thread":thread,"comment":comment,"digest":digest}),
                     );
-                    self.ack_sequence += 1;
                 }
-                "hook" => {
-                    self.acknowledge_row("old1", &comment);
-                    self.delivery(Attempt {
-                        id: &delivery_id,
-                        thread: &thread,
-                        comment: &comment,
-                        session: "old1",
-                        generation,
-                        seen: false,
-                        hook: true,
-                        identity_wrong: false,
+                "hook" | "seen" | "sent" | "ignored_identity" => {
+                    let generation = if *kind == "sent" && follows_main {
+                        2
+                    } else {
+                        generation
+                    };
+                    let seen = matches!(*kind, "seen" | "ignored_identity");
+                    let mut document = json!({
+                        "id": if *kind == "ignored_identity" { "wrong" } else { &name },
+                        "thread": thread,
+                        "session": session,
+                        "generation": generation,
+                        "provider_session": format!("p-{session}"),
+                        "messages": [{"id": comment, "digest": "d"}],
                     });
-                }
-                "seen" => {
-                    self.acknowledge_row("old1", &comment);
-                    self.delivery(Attempt {
-                        id: &delivery_id,
-                        thread: &thread,
-                        comment: &comment,
-                        session: "old1",
-                        generation,
-                        seen: true,
-                        hook: false,
-                        identity_wrong: false,
-                    });
-                }
-                "sent" => {
-                    self.acknowledge_row("old2", &comment);
-                    let sent_generation = if follows_main { 2 } else { 1 };
-                    self.delivery(Attempt {
-                        id: &delivery_id,
-                        thread: &thread,
-                        comment: &comment,
-                        session: "old2",
-                        generation: sent_generation,
-                        seen: false,
-                        hook: false,
-                        identity_wrong: false,
-                    });
-                }
-                "ignored_digest" => {
-                    self.acknowledge_row("old1", &comment);
-                    self.request(
-                        self.ack_sequence,
-                        &format!("ignored-digest-{index}-{position}"),
-                        "old1",
-                        json!({"operation":"acknowledge","thread":thread,"comment":comment,"digest":"other"}),
+                    if *kind == "hook" {
+                        document["hook"] = json!(true);
+                    }
+                    if *kind != "sent" {
+                        document["log"] = json!(1);
+                    }
+                    self.run(
+                        "INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at,seen_at) VALUES (?1,?2,?3,?4,?5,'then',?6)",
+                        params![name, thread, session, generation, document.to_string(), seen.then_some("then")],
                     );
-                    self.ack_sequence += 1;
-                }
-                "ignored_identity" => {
-                    self.acknowledge_row("old1", &comment);
-                    self.delivery(Attempt {
-                        id: &delivery_id,
-                        thread: &thread,
-                        comment: &comment,
-                        session: "old1",
-                        generation,
-                        seen: true,
-                        hook: false,
-                        identity_wrong: true,
-                    });
-                }
-                "ignored_tenure" => {
-                    self.acknowledge_row("old1", &comment);
-                    self.request(
-                        self.ignored_tenure_sequence,
-                        &format!("ignored-tenure-{index}-{position}"),
-                        "old1",
-                        json!({"operation":"acknowledge","thread":thread,"comment":comment,"digest":"d"}),
-                    );
-                    self.ignored_tenure_sequence += 1;
-                }
-                "receiver_ack" => {
-                    self.acknowledge_row("worker", &comment);
-                    self.request(
-                        self.receiver_ack_sequence,
-                        &format!("receiver-ack-{index}-{position}"),
-                        "worker",
-                        json!({"operation":"acknowledge","thread":thread,"comment":comment,"digest":"d"}),
-                    );
-                    self.receiver_ack_sequence += 1;
                 }
                 other => panic!("unknown stored receipt kind {other}"),
             }
@@ -315,7 +198,7 @@ impl Fixture {
                 "stored row {kind} was classified as {evidence:?}"
             );
         }
-        (selected.is_empty(), selected, evidence)
+        selected
     }
 }
 
@@ -337,9 +220,10 @@ fn stored_receipt_evidence_matches_production_delivery_sql_on_every_sample() {
             .map(|kind| kind.as_str().unwrap())
             .collect();
         let expected = row[2].as_bool().unwrap();
-        let (suppressed, selected, _) = fixture.case(follows_main, &kinds);
+        let selected = fixture.case(follows_main, &kinds);
         assert_eq!(
-            suppressed, expected,
+            selected.is_empty(),
+            expected,
             "receipt_evidence for follows_main={follows_main}, rows={kinds:?}, selected={selected:?}"
         );
     }

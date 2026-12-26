@@ -1,4 +1,4 @@
-use super::{Delivery, NOW, Result, generated, overlord};
+use super::{Delivery, NOW, Receiver, Result, generated, overlord};
 use rusqlite::Connection;
 
 pub mod reach;
@@ -44,19 +44,15 @@ impl HostRead {
 }
 
 pub(super) fn read_host(base: String, name: String) -> HostRead {
-    match overlord::sessions(&base) {
-        Ok(panes) => HostRead {
-            name,
-            base,
-            panes: Some(panes),
-            problem: String::new(),
-        },
-        Err(error) => HostRead {
-            name,
-            base,
-            panes: None,
-            problem: overlord::problem(error.as_ref()),
-        },
+    let (panes, problem) = match overlord::sessions(&base) {
+        Ok(panes) => (Some(panes), String::new()),
+        Err(error) => (None, overlord::problem(error.as_ref())),
+    };
+    HostRead {
+        name,
+        base,
+        panes,
+        problem,
     }
 }
 /// The controller's own host first, then each peer overlord lists over the tailnet.
@@ -104,4 +100,38 @@ pub(super) fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'
     host.panes
         .as_deref()
         .and_then(|panes| panes.iter().find(|pane| runs(provider, pane)))
+}
+
+pub(in crate::delivery) fn facts<'a>(
+    panes: impl Iterator<Item = &'a overlord::Pane>,
+) -> Vec<generated::Pane> {
+    panes
+        .map(|p| generated::Pane {
+            idle: generated::is_idle(&p.state),
+            approximate: p.state_approx,
+            asked: p.pending_questions > 0,
+        })
+        .collect()
+}
+
+pub(super) fn verdict<'a>(
+    hosts: &'a [HostRead],
+    provider: &str,
+    flying: bool,
+) -> (Receiver, Option<(&'a HostRead, &'a overlord::Pane)>) {
+    let mut holding = hosts
+        .iter()
+        .filter_map(|host| Some((host, matching_pane(host, provider)?)));
+    let first = holding.next();
+    let panes = first.and_then(|(host, _)| host.panes.as_deref());
+    let panes = panes.unwrap_or_default().iter();
+    let answered: Vec<bool> = hosts.iter().map(|host| host.panes.is_some()).collect();
+    let known = generated::addressed(
+        !hosts.is_empty(),
+        generated::down(&answered),
+        holding.next().is_some(),
+        &facts(panes.filter(|pane| runs(provider, pane))),
+        flying,
+    );
+    (known, first)
 }

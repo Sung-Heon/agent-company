@@ -1,32 +1,16 @@
 use super::{
-    Connection, Notices, Pending, Result, generated, main_history, pending_for, threads,
+    Connection, Notices, Pending, Result, View, generated, main_history, pending_for, threads,
     ws_generated,
 };
 
-// Only the board displays due_at. Claim reads the hold and age in its own transaction.
 pub(in crate::delivery) fn pending(
     db: &Connection,
     session: Option<&str>,
+    view: View,
     notices: &Notices,
 ) -> Result<Vec<Pending>> {
     let routes = threads::read(db, |_, _| Ok(()))?;
-    let every = (routes.as_slice(), notices);
-    pending_for(db, session, every, None, false, false, |_, _| Ok(None))
-}
-
-pub(in crate::delivery) fn marker_rows(
-    db: &Connection,
-    scope: &super::super::Mark,
-    notices: &Notices,
-) -> Result<Vec<Pending>> {
-    // Refresh writes the main marker unconditionally. Only commander input can
-    // require a worker marker (refresh_preserves_the_hook).
-    let commander_only = !matches!(scope, super::super::Mark::Dispatch);
-    let routes = threads::read(db, |_, _| Ok(()))?;
-    let every = (routes.as_slice(), notices);
-    pending_for(db, None, every, None, commander_only, false, |_, _| {
-        Ok(None)
-    })
+    pending_for(db, session, (&routes, notices), None, view)
 }
 
 // An answer to a question that a session asked while it was bound main, for the current main.

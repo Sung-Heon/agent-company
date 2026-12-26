@@ -1,8 +1,6 @@
 use super::{
     generated::{self, Receiver, Refusal},
-    hook,
-    overlord::{self, Pane as OPane},
-    render,
+    hook, overlord, render,
     types::*,
     unread::Unread,
 };
@@ -26,16 +24,14 @@ mod prior;
 mod selection;
 pub use backlog::Backlog;
 pub(super) use pending::Waiting;
-use pending::due;
-pub use pending::stopped_refreshed;
-pub use pending::{Within, pending_for};
+pub use pending::{View, Within, pending_for, stopped_refreshed};
 pub use selection::check_report;
+pub(super) use selection::pending;
 use selection::{UNREAD, rules};
-pub(super) use selection::{marker_rows, pending};
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 pub mod hosts;
-use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
+use hosts::{HostRead, observe, read_hosts, verdict};
 mod observation;
 mod only;
 pub use observation::{recorded, started};
@@ -84,15 +80,8 @@ pub fn project(
         .transpose()?
         .flatten();
     let only = only.as_ref().map(|threads| Within { threads, history });
-    let pending = pending_for(
-        db,
-        session,
-        (every, notices),
-        only,
-        false,
-        detail,
-        |thread, id| due(db, thread, id),
-    )?;
+    let view = View::Board { detail };
+    let pending = pending_for(db, session, (every, notices), only, view)?;
     for seen in &mut receivers {
         let refusal = refusing_now(db, seen)?;
         seen.action = generated::receiver_action_for(seen.receiver, refusal);
@@ -154,11 +143,6 @@ pub fn of_session(db: &Connection, whole: &Projection, session: &str) -> Result<
     })
 }
 
-fn thread_of(db: &Connection, message: &str) -> Result<Option<String>> {
-    let thread = "SELECT thread FROM workspace_comments WHERE id=?1";
-    Ok(db.query_row(thread, [message], |r| r.get(0)).optional()?)
-}
-
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
     if seen.refused.is_empty() {
         return Ok(Refusal::Absent);
@@ -168,7 +152,9 @@ fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
         UNREAD.replacen("WHERE thread=?1", "WHERE +thread=?1", 1)
     ))?;
     for message in &seen.refused {
-        if let Some(thread) = thread_of(db, &message.id)?
+        let thread = "SELECT thread FROM workspace_comments WHERE id=?1";
+        let thread = db.query_row(thread, [&message.id], |r| r.get::<_, String>(0));
+        if let Some(thread) = thread.optional()?
             && found.exists(params![thread, seen.session, message.id, message.digest])?
         {
             return Ok(seen
@@ -205,7 +191,7 @@ pub(super) fn claim(
     let session = session_list::load_session(&tx, id)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
     let mut due = vec![];
-    for pending in pending(&tx, Some(&session.id), &checks.notices)? {
+    for pending in pending(&tx, Some(&session.id), View::Count, &checks.notices)? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
         let owed = match limit {
             Some(_) => generated::hooked(!pending.commander.is_empty(), true),
@@ -373,61 +359,31 @@ fn serve(
 ) -> Result<()> {
     let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
-    let (known, mut detail, target): (Receiver, String, Option<(&HostRead, &OPane)>) = if hosts
-        .is_empty()
-    {
-        (Receiver::Unconfigured, String::new(), None)
-    } else {
-        let holding: Vec<&HostRead> = hosts
+    let (known, found) = verdict(hosts, &session.provider_session, flying);
+    let mut detail = match known {
+        Receiver::Unanswered => hosts
             .iter()
-            .filter(|host| matching_pane(host, &session.provider_session).is_some())
-            .collect();
-        let panes: Vec<generated::Pane> = holding
-            .first()
+            .filter(|host| host.panes.is_none())
             .map(|host| {
-                let matching: Vec<&overlord::Pane> = host
-                    .panes
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .filter(|pane| runs(&session.provider_session, pane))
-                    .collect();
-                super::panes::facts(&matching)
+                if host.name.is_empty() {
+                    host.problem.clone()
+                } else {
+                    format!("{}: {}", host.name, host.problem)
+                }
             })
-            .unwrap_or_default();
-        let downed = generated::down(
-            &hosts
-                .iter()
-                .map(|host| host.panes.is_some())
-                .collect::<Vec<_>>(),
-        );
-        let known = generated::addressed(true, downed, holding.len() > 1, &panes, flying);
-        let detail = match known {
-            Receiver::Unanswered => hosts
-                .iter()
-                .filter(|host| host.panes.is_none())
-                .map(|host| {
-                    if host.name.is_empty() {
-                        host.problem.clone()
-                    } else {
-                        format!("{}: {}", host.name, host.problem)
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("; "),
-            Receiver::Busy => holding
-                .first()
-                .and_then(|host| {
-                    matching_pane(host, &session.provider_session).map(|p| host.busy(&hosts[0], p))
-                })
-                .unwrap_or_default(),
-            _ => String::new(),
-        };
-        let target = match (generated::sendable(known, true), &holding[..]) {
-            (true, [host]) => matching_pane(host, &session.provider_session).map(|p| (*host, p)),
-            _ => None,
-        };
-        (known, detail, target)
+            .collect::<Vec<_>>()
+            .join("; "),
+        Receiver::Busy => found
+            .map(|(host, pane)| host.busy(&hosts[0], pane))
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
+    let target = found.filter(|_| generated::sendable(known, true));
+    let failed = |db: &Connection, id: &str, problem: String| {
+        db.execute(
+            "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",
+            params![id, problem],
+        )
     };
     let (mut refused, mut refusal) = (vec![], None);
     if let Some((host, pane)) = target
@@ -444,7 +400,7 @@ fn serve(
             checks,
         )?
     {
-        match overlord::deliver_pane(&host.base, pane, &session.provider_session, &id, &text) {
+        match overlord::deliver(&host.base, pane, &session.provider_session, &id, &text) {
             Ok(None) => {}
             Ok(Some((cause, reason))) => match undo::undo(db, &session.id, &id) {
                 Ok(delivery) => {
@@ -458,19 +414,13 @@ fn serve(
                 }
                 Err(error) => {
                     eprintln!("ac: refused delivery {id} was not taken back: {error:#}");
-                    if let Err(record) = db.execute(
-                        "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",
-                        params![id, undo::undo_failed_problem(&error)],
-                    ) {
+                    if let Err(record) = failed(db, &id, undo::undo_failed_problem(&error)) {
                         eprintln!("ac: the failed take-back of {id} was not recorded: {record:#}");
                     }
                 }
             },
             Err(error) => {
-                db.execute(
-                    "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",
-                    params![id, error.to_string()],
-                )?;
+                failed(db, &id, error.to_string())?;
             }
         }
     }
@@ -483,7 +433,9 @@ fn serve(
         known,
         said.collect::<Vec<_>>().join(" · "),
         (refused, refusal),
-        target.as_ref().map(|(h, p)| (h.base.as_str(), p.label())),
+        target
+            .as_ref()
+            .map(|(h, p)| (h.base.as_str(), p.pane.as_str())),
     )
 }
 

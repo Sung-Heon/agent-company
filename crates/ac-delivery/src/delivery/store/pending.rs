@@ -58,18 +58,23 @@ pub struct Within<'a> {
     pub history: bool,
 }
 
+#[derive(Clone, Copy)]
+pub enum View {
+    Commander,
+    Count,
+    Board { detail: bool },
+}
+
 pub fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
     (every, notices): (&[crate::threads::types::Thread<C>], &Notices<C>),
     only: Option<Within<'_>>,
-    markers_only: bool,
-    detail: bool,
-    deadline: impl Fn(&str, &str) -> Result<Option<String>>,
+    view: View,
 ) -> Result<Vec<Pending>> {
     let reach = only.filter(|only| !only.history).map(|only| only.threads);
     refresh(db, reach, every, notices)?;
-    pending_refreshed(db, session, every, only, markers_only, detail, deadline)
+    pending_refreshed(db, session, every, only, view)
 }
 
 pub(super) fn refresh<C>(
@@ -99,18 +104,16 @@ fn pending_refreshed<C>(
     session: Option<&str>,
     every: &[crate::threads::types::Thread<C>],
     only: Option<Within<'_>>,
-    markers_only: bool,
-    detail: bool,
-    deadline: impl Fn(&str, &str) -> Result<Option<String>>,
+    view: View,
 ) -> Result<Vec<Pending>> {
     let mut pending = vec![];
     let main = crate::threads::lifecycle::main_session(db)?;
-    let suffix = if markers_only {
+    let suffix = if matches!(view, View::Commander) {
         "AND c.actor='commander'"
     } else {
         ""
     };
-    let details = if detail {
+    let details = if matches!(view, View::Board { detail: true }) {
         "json_group_array(json_object('id',c.id,'actor',c.actor,'recorded_at',c.recorded_at,'body',c.latest_body,'digest',c.latest_digest,'amended_at',c.latest_at))"
     } else {
         "'[]'"
@@ -144,7 +147,10 @@ fn pending_refreshed<C>(
                 pending.push(Pending {
                     commander: serde_json::from_str(&ids)?,
                     messages,
-                    due_at: deadline(&thread.id, session)?,
+                    due_at: match view {
+                        View::Board { .. } => due(db, &thread.id, session)?,
+                        View::Commander | View::Count => None,
+                    },
                     thread: thread.id.clone(),
                     session: session.to_owned(),
                     count: usize::try_from(count)?,
@@ -155,7 +161,7 @@ fn pending_refreshed<C>(
     Ok(pending)
 }
 
-pub(super) fn due(db: &Connection, thread: &str, session: &str) -> Result<Option<String>> {
+fn due(db: &Connection, thread: &str, session: &str) -> Result<Option<String>> {
     if threads::held(db, thread)? == 0 {
         return Ok(None);
     }
@@ -173,8 +179,8 @@ pub fn stopped_refreshed<C>(
         let mut seen = super::receivers_of(db, session)?;
         seen.retain(|seen| told(seen).is_some());
         if !seen.is_empty() {
-            let when = |thread: &str, id: &str| due(db, thread, id);
-            let own = pending_refreshed(db, session, every, None, false, false, when)?;
+            let view = View::Board { detail: false };
+            let own = pending_refreshed(db, session, every, None, view)?;
             found.receivers.extend(seen);
             found.pending.extend(own);
         }

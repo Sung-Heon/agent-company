@@ -30,12 +30,6 @@ pub struct Pane {
     pub delivery: Option<String>,
 }
 
-impl Pane {
-    pub fn label(&self) -> &str {
-        &self.pane
-    }
-}
-
 #[derive(Deserialize)]
 struct Sessions {
     sessions: Vec<Pane>,
@@ -66,7 +60,7 @@ pub fn sessions(base: &str) -> Result<Vec<Pane>> {
 }
 
 pub fn screen(base: &str, pane: &str) -> Result<String> {
-    if !pane.starts_with('%') || !pane[1..].bytes().all(|b| b.is_ascii_digit()) {
+    if !pane_id(pane) {
         return Err("Invalid pane identity".into());
     }
     let frame: Value = read(base, &format!("screen?pane=%25{}&lines=60", &pane[1..]))?;
@@ -222,34 +216,16 @@ pub fn keys(
 
 pub(super) type Refused = (super::generated::Refusal, String);
 
-pub(super) fn deliver_pane(
+pub(super) fn deliver(
     base: &str,
     pane: &Pane,
     session: &str,
     id: &str,
     text: &str,
 ) -> Result<Option<Refused>> {
-    deliver(
-        base,
-        &pane.pane,
-        session,
-        id,
-        text,
-        pane.delivery.as_deref() == Some("prompt"),
-    )
-}
-
-pub(super) fn deliver(
-    base: &str,
-    pane: &str,
-    session: &str,
-    id: &str,
-    text: &str,
-    prompt: bool,
-) -> Result<Option<Refused>> {
-    let mut body = json!({"pane":pane,"text":text,"submit":true,"id":id,
+    let mut body = json!({"pane":pane.pane,"text":text,"submit":true,"id":id,
         "expect_session_id":session,"expect_idle":true});
-    if prompt {
+    if pane.delivery.as_deref() == Some("prompt") {
         body["delivery"] = json!(true);
     }
     match post(base, "keys", body) {
@@ -289,11 +265,7 @@ pub fn switch_and_resume(
         "expect_session_id":request.session,"expect_idle":true,"delivery":true,
         "model":{"providerID":provider,"id":model},
         "restore_model":{"providerID":restore_provider,"id":restore_model}});
-    match post(base, "keys", body) {
-        Err(error) => Err(error),
-        Ok(Ok(_)) => Ok(None),
-        Ok(Err(refusal)) => Ok(Some(refusal)),
-    }
+    Ok(post(base, "keys", body)?.err())
 }
 
 #[derive(Debug)]
@@ -422,6 +394,10 @@ mod tests {
     #[test]
     fn a_refused_connection_is_uncertain_for_a_switch() {
         let base = closed();
+        let pane = serde_json::from_value(
+            json!({"pane":"%5","state":"idle","state_approx":false,"pending_questions":0}),
+        )
+        .unwrap();
         assert!(
             switch_and_resume(
                 &base,
@@ -438,7 +414,7 @@ mod tests {
             "a switch connection failure must stay uncertain, not a definite refusal"
         );
         assert_eq!(
-            deliver(&base, "%5", "session", "delivery-1", "hello", true).unwrap(),
+            deliver(&base, &pane, "session", "delivery-1", "hello").unwrap(),
             Some((
                 super::super::generated::Refusal::Unreachable,
                 "overlord: connection refused".into()

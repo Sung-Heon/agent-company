@@ -1,5 +1,5 @@
 use super::undo::undo_failed_problem;
-use super::{Attempt, Delivery, Notices, Refusal, UNREAD, Unread, WATCHED, pending, unseen};
+use super::{Attempt, Delivery, Notices, Refusal, UNREAD, Unread, View, WATCHED, pending, unseen};
 use crate::journal::store::{MIGRATIONS, begin};
 use rusqlite::Connection;
 use serde_json::json;
@@ -104,7 +104,9 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m1', '{"command":{"operation":"bind","commission":"m1","session":"worker-a"}}', '{}');
     "#).unwrap();
     assert!(
-        pending(&db, None, &Notices::NONE).unwrap().is_empty(),
+        pending(&db, None, View::Count, &Notices::NONE)
+            .unwrap()
+            .is_empty(),
         "nothing is pending before the later bind"
     );
     // A bind committed on the same connection is followed by a message: it is
@@ -116,7 +118,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         INSERT INTO workspace_comments(id, thread, actor, body, recorded_at, source, digest) VALUES ('c2', 't1', 'worker-b', 'later', '2026-01-03T00:00:00Z', '{}', 'x');
         INSERT INTO workspace_requests(key, request, receipt) VALUES ('c2', '{"command":{"operation":"comment","thread":"t1","body":"later"}}', '{}');
     "#).unwrap();
-    let pending = pending(&db, None, &Notices::NONE).unwrap();
+    let pending = pending(&db, None, View::Count, &Notices::NONE).unwrap();
     assert_eq!(
         pending.len(),
         1,
@@ -227,7 +229,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
              "messages":[{"id":"held","digest":"x"},{"id":"also-held","digest":"z"}]}',NULL,NULL);
         CREATE TEMP VIEW workspace_deliveries AS SELECT * FROM main.workspace_deliveries WHERE read_once(id);
     "#).unwrap();
-    let next = super::pending(&db, None, &Notices::NONE).unwrap();
+    let next = super::pending(&db, None, View::Count, &Notices::NONE).unwrap();
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].session, "worker-b");
     assert_eq!(next[0].commander, ["new"]);
