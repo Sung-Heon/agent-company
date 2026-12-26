@@ -1,5 +1,5 @@
 use super::{
-    Result, authority, operations,
+    Result, authority, connection, operations,
     retro::Retro,
     session_list::{load_session, schema, sessions},
     types::*,
@@ -231,6 +231,7 @@ pub fn initialize(root: &Path) -> Result<()> {
     )?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
     tx.execute_batch(briefs::SCHEMA)?;
+    tx.execute_batch(connection::INDEXES)?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
          WHERE json_extract(request,'$.command.request_reply')=1",
@@ -319,6 +320,7 @@ pub(super) fn apply_from(
             left_out = super::report_commit::left_out(&db, task, kind, commit)?;
         }
     }
+    let _routes = connection::moving(&db, &request.command)?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
@@ -329,6 +331,9 @@ pub(super) fn apply_from(
             wiki::finish(root, &request.key)?;
         }
         return Ok(receipt);
+    }
+    if request.key.starts_with(super::terminal::COPIED) {
+        return Err("Request keys starting with terminal- name copied terminal words".into());
     }
     let at = journal::store::now(&tx)?;
     let mut noted: Request = serde_json::from_str(&encoded)?;
@@ -357,6 +362,7 @@ pub(super) fn apply_from(
         "INSERT INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
         params![request.key, encoded, receipt.to_string()],
     )?;
+    connection::only_duty(&tx)?;
     tx.commit().map_err(|e| {
         ReceiptUncertain(format!(
             "Commit outcome unknown ({e}); retry the identical request."

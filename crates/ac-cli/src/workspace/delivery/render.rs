@@ -32,7 +32,10 @@ pub fn heading(id: &str, kind: &str, thread: &str, earlier: i64) -> String {
     )
 }
 
-pub fn reply(thread: &str, commander: bool) -> String {
+pub fn reply(thread: &str, commander: bool, connected: bool) -> String {
+    if connected {
+        return "\nAnswer here in this terminal. ac copies your answer to the page.\n".into();
+    }
     let mut reply = format!(
         "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
     );

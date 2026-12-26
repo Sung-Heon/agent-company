@@ -72,7 +72,10 @@ AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS ?2,COALESCE(c.r
 // task and workspace timestamp. A later take can reuse an older post.
 pub(super) const UNREAD: &str = selected!(
     r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)"#,
-    r#"AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
+    r#"AND NOT EXISTS(SELECT 1 FROM live_connections k WHERE k.thread=c.thread AND k.session=?2
+    AND coalesce(c.latest_at,c.recorded_at)<k.since AND (c.actor<>'commander' OR EXISTS(
+        SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND NOT outstanding(a.amendment,c.latest))))
+AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
     SELECT 1 FROM main_reviews r WHERE r.thread=c.thread AND r.sequence>c.sequence
     AND answered_review(c.body,r.report,r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id)))
   AND NOT EXISTS(SELECT 1 FROM workspace_comments newer WHERE newer.thread=c.thread AND newer.sequence>c.sequence
@@ -178,6 +181,7 @@ pub(super) fn rules(
     only: Option<&std::collections::HashSet<String>>,
 ) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
+    crate::workspace::connection::fill_live(db)?;
     #[rustfmt::skip] db.create_scalar_function("received",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::received(c.get(0)?,&c.get::<String>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("main_route",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::main_route(c.get(0)?,c.get(1)?,c.get(2)?)))?;
     #[rustfmt::skip] db.create_scalar_function("incoming",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::incoming(c.get(0)?,c.get(1)?,c.get(2)?)))?;

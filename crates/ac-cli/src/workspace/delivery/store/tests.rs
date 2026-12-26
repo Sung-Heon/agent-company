@@ -161,7 +161,8 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     // The 3b8e549 regression walked workspace_requests once per comment and
     // answer. Both lookups in the actual plan must be keyed, even through views.
     db.execute_batch(
-        "CREATE INDEX workspace_comment_reports ON workspace_comments(report) WHERE report IS NOT NULL",
+        "CREATE INDEX workspace_comment_reports ON workspace_comments(report) WHERE report IS NOT NULL;
+         CREATE INDEX workspace_comment_readers ON workspace_acknowledgements(comment, session, amendment)",
     )
     .unwrap();
     let plan: Vec<String> = db

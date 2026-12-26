@@ -1,5 +1,6 @@
 pub mod amendments;
 pub mod authority;
+pub mod connection;
 pub mod conversation;
 pub mod credentials;
 pub mod drafts;
@@ -322,6 +323,7 @@ pub fn return_to_main(db: &Connection, request: &Request) -> Result<serde_json::
     if changed != 1 {
         return Err("Conversation route changed; read it before returning it".into());
     }
+    terminal::acknowledge_answered(db, &journal::store::now(db)?)?;
     Ok(serde_json::json!({"thread":thread,"session":main,"generation":generation+1}))
 }
 

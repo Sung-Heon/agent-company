@@ -98,9 +98,9 @@ pub(super) fn read(
     let threads: Vec<&str> = visible.iter().map(|t| t.id.as_str()).collect();
     let mut rows = tx.prepare(&format!(
         "WITH posts AS (SELECT c.id,c.thread,c.latest_body AS text,coalesce(c.latest_at,c.recorded_at) AS at,
-                coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay,c.thread GLOB 'terminal-thread-*' AS terminal {POSTS}
+                coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay,c.thread GLOB 'terminal-thread-*' OR c.id GLOB 'terminal-*' AS terminal {POSTS}
              WHERE {MESSAGE} AND (c.actor=?1 OR {RELAY}) AND c.thread IN (SELECT value FROM json_each(?2))), {SAID}
-         SELECT id,thread,at,text,version,next,iif(terminal,'In the terminal',{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1))),relay,written,
+         SELECT id,thread,at,text,version,next,iif(thread GLOB 'terminal-thread-*','In the terminal',{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1))),relay,written,
                 (SELECT json_group_array(p.id) FROM workspace_promises p CROSS JOIN workspace_requests r ON r.key=p.id
                  WHERE p.source=said.id AND p.resolution IS NULL AND r.sequence>said.version)
          FROM said WHERE newest<=50 ORDER BY at DESC,version DESC"
