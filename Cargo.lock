@@ -56,7 +56,6 @@ dependencies = [
  "p256",
  "png",
  "ra-ap-rustc_lexer",
- "regex",
  "rusqlite",
  "rustix",
  "serde",

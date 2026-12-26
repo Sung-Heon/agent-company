@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
 
-pub const SCREEN_PAGES: [&str; 6] = [
+pub(crate) const SCREEN_PAGES: [&str; 6] = [
     "level0",
     "repository",
     "goal-board",
@@ -12,7 +12,7 @@ pub const SCREEN_PAGES: [&str; 6] = [
     "files",
     "links",
 ];
-pub const SCREEN_SIZES: [(&str, usize, usize); 2] =
+pub(crate) const SCREEN_SIZES: [(&str, usize, usize); 2] =
     [("390x844-touch", 390, 844), ("1280x800", 1280, 800)];
 const MANDATORY_RULES: [&str; 7] = [
     "no-horizontal-overflow",
@@ -24,7 +24,7 @@ const MANDATORY_RULES: [&str; 7] = [
     "no-boilerplate",
 ];
 
-pub fn retained_report_valid(screens: &[Value], markdown: &str) -> bool {
+pub(crate) fn retained_report_valid(screens: &[Value], markdown: &str) -> bool {
     let mut expected = String::from("# Look rules\n\n");
     for screen in screens {
         let (Some(name), Some(size)) = (screen["screen"].as_str(), screen["size"].as_str()) else {

@@ -26,7 +26,7 @@ pub(super) fn prepare_turns(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub fn prepare(db: &Connection) -> Result<()> {
+pub(super) fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
         CREATE TABLE IF NOT EXISTS landing_publication_bindings(report TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(report,base)) STRICT;
         DELETE FROM landing_checks WHERE report NOT IN (SELECT report FROM landing_progress WHERE status='active');")?;
@@ -204,7 +204,7 @@ impl Pass {
     }
 
     /// Keep the candidates' saved checks so the first stale check can bound re-entry.
-    pub fn survey(&self, parked: Vec<(Work, Value)>) {
+    pub(super) fn survey(&self, parked: Vec<(Work, Value)>) {
         let _ = self.parked.set(parked);
     }
 
@@ -228,7 +228,7 @@ impl Pass {
     }
 
     /// A parked check may carry the age of its outstanding installation notice.
-    pub fn priority(
+    pub(super) fn priority(
         &self,
         db: Option<&Connection>,
         root: &Path,

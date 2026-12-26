@@ -27,13 +27,13 @@ pub(super) struct Status {
 
 impl Status {
     /// Waiting for main's choice on the current base. One such report bounds re-entry.
-    pub fn awaiting(&self) -> bool {
+    pub(super) fn awaiting(&self) -> bool {
         !self.clear && self.needs_main && self.base == Base::Current
     }
 
     /// Whether the check still waits, given whether another report already awaits main's
     /// choice on the current base.
-    pub fn parked(&self, other_awaiting: bool) -> bool {
+    pub(super) fn parked(&self, other_awaiting: bool) -> bool {
         // A pre-upgrade check lacks the verified receipt. Resume preflight once on the
         // current base so a receipt and notice follow.
         if !self.clear && self.needs_main && !self.reviewed && self.base == Base::Current {

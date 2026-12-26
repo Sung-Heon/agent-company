@@ -1,7 +1,7 @@
 use super::Result;
 use std::io::Cursor;
 
-pub fn pixels(bytes: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
+pub(crate) fn pixels(bytes: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
     let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info()?;
     let info = reader.info();
     if info.width as usize != width

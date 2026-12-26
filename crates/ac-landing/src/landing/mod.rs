@@ -5,22 +5,22 @@ pub mod board;
 pub mod checkout;
 pub mod checks;
 mod evidence;
-pub mod external;
-pub mod generated;
-pub mod github;
+mod external;
+pub(crate) mod generated;
+mod github;
 mod github_publish;
 pub mod handoff;
 pub mod installer;
 pub mod manual;
 pub mod notice;
 pub mod queue;
-pub mod repair;
+mod repair;
 mod rerun;
 pub mod retire;
 pub mod screens;
-pub mod serial;
+mod serial;
 mod stale;
-pub mod step;
+mod step;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;
@@ -37,7 +37,7 @@ use std::{fs::OpenOptions, path::Path};
 /// The controller must obtain these from the currently delivered report, never from HEAD or prose.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Work {
+struct Work {
     pub task: String,
     pub report: String,
     pub commit: String,

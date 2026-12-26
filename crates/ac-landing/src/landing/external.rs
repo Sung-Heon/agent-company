@@ -182,7 +182,7 @@ impl Receipt {
             .as_str()
             .is_some_and(|s| s.starts_with(super::absence::LABEL))
     }
-    pub fn matches(&self, row: &Value) -> bool {
+    pub(super) fn matches(&self, row: &Value) -> bool {
         self.evidence == *row
     }
 
@@ -250,7 +250,7 @@ impl Receipt {
         self.verdict(&view, name("task"), name("report"))
     }
 
-    pub fn verdict(&self, view: &Value, task: &str, report: &str) -> (String, String) {
+    pub(super) fn verdict(&self, view: &Value, task: &str, report: &str) -> (String, String) {
         let latest = latest(view, task, report);
         let choice = latest.and_then(|c| {
             let decision: Decision = serde_json::from_str(c["body"].as_str()?).ok()?;
@@ -312,14 +312,14 @@ impl Receipt {
     }
 }
 
-pub fn subject(request: &str) -> Option<String> {
+pub(super) fn subject(request: &str) -> Option<String> {
     let (about, evidence) = request.split_once(". ")?;
     let about = about.split(" after review record ").next()?;
     let (_, reference) = evidence.split_once(r#""reference":""#)?;
     Some(format!("{about} {}", reference.split(['#', '"']).next()?))
 }
 
-pub fn answered(text: &str, report: &str, body: &str, original: bool) -> bool {
+pub(super) fn answered(text: &str, report: &str, body: &str, original: bool) -> bool {
     let Ok(decision) = serde_json::from_str::<Decision>(body) else {
         return false;
     };

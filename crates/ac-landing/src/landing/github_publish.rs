@@ -67,7 +67,7 @@ fn run(executable: &Path, checkout: &Path, args: &[&str], input: &[u8]) -> Resul
     bounded_nested(cmd, input, std::time::Duration::from_secs(15))
 }
 
-pub fn branch(report: &str) -> Result<String> {
+pub(super) fn branch(report: &str) -> Result<String> {
     crate::journal::store::validate_key(report)?;
     Ok(format!(
         "ac-report-{}",
@@ -136,7 +136,7 @@ fn pull_valid(pr: &Value, repo: &str, branch: &str, commit: &str) -> bool {
 }
 
 /// Clear a creation reservation only after observing the exact open or merged PR.
-pub fn confirm_observed(
+pub(super) fn confirm_observed(
     store: &Path,
     repo: &str,
     report: &str,
@@ -160,7 +160,7 @@ pub fn confirm_observed(
 }
 
 /// Read an existing open or merged PR, refusing an ambiguous or closed-unmerged result.
-pub fn lookup(
+pub(super) fn lookup(
     repo: &str,
     report: &str,
     commit: &str,
