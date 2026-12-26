@@ -3,15 +3,18 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 pub(super) fn recorded(db: &Connection, work: &Work) -> Result<Option<(Option<String>, u64)>> {
-    let row: Option<(Option<String>, i64)> = db
+    Ok(asked(db, work)?.and_then(|(head, run, age)| (head == work.commit).then_some((run, age))))
+}
+
+fn asked(db: &Connection, work: &Work) -> Result<Option<(String, Option<String>, u64)>> {
+    Ok(db
         .query_row(
-            "SELECT run, max(unixepoch('now') - coalesce(asked, 0), 0) FROM landing_rerun
-             WHERE task=?1 AND report=?2 AND head=?3",
-            params![work.task, work.report, work.commit],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            "SELECT head, run, max(unixepoch('now') - coalesce(asked, 0), 0) FROM landing_rerun
+             WHERE task=?1 AND report=?2",
+            params![work.task, work.report],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)?.unsigned_abs())),
         )
-        .optional()?;
-    Ok(row.map(|(run, age)| (run, u64::try_from(age).unwrap_or(0))))
+        .optional()?)
 }
 
 pub(super) fn record(db: &Connection, work: &Work, result: &Value) -> Result<Option<String>> {
@@ -73,15 +76,8 @@ pub(super) fn owned(recorded: Recorded<'_>, work: &Work, facts: Value) -> Value 
 }
 
 pub(super) fn withdrawn(db: &Connection, work: &Work, ended: &Value) -> Result<bool> {
-    let row: Option<(Option<String>, i64)> = db
-        .query_row(
-            "SELECT run, max(unixepoch('now') - coalesce(asked, 0), 0) FROM landing_rerun
-             WHERE task=?1 AND report=?2",
-            params![work.task, work.report],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    Ok(row.is_some_and(|(run, age)| unseen(Some((run.as_deref(), age.unsigned_abs())), ended)))
+    let row = asked(db, work)?;
+    Ok(row.is_some_and(|(_, run, age)| unseen(Some((run.as_deref(), age)), ended)))
 }
 
 pub(super) fn request(run_id: &str) -> Result<()> {

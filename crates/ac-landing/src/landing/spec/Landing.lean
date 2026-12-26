@@ -264,7 +264,7 @@ rust_module rules where
   emit_fn needsMainInstall
   emit_fn serialParked
   emit_fn serialReviewWait
-  emit_type Retirement
+  emit_type Retirement "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn retirement
   emit_fn retirementDue
   emit_fn manualClear

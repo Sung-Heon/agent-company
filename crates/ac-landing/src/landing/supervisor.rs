@@ -20,29 +20,23 @@ pub(super) fn request_gate_retry(
     db: &Connection,
     app: Application,
     actor: &str,
-    task: &str,
-    report: &str,
-    commit: &str,
+    work: &Work,
     item: &Value,
 ) -> Result<bool> {
+    let Work { report, commit, .. } = work;
     let Some(observed) = failed_gate(db, report)? else {
         return Ok(false);
     };
     if queue::mode_of(item).is_none() {
         return Ok(false);
     }
-    let work = Work {
-        task: task.into(),
-        report: report.into(),
-        commit: commit.into(),
-    };
     let text = format!(
         "보고 {report}의 게이트가 실패했습니다: {observed} 같은 커밋 {commit}에서 전체 검증을 다시 실행하고 통과한 결과를 새 보고로 남겨 주세요. 자동 재검증은 이 커밋에 한 번만 시도합니다."
     );
     let spent = format!(
         "보고 {report}의 게이트가 같은 커밋 {commit}에서 다시 실패했습니다: {observed} 자동 재검증은 커밋마다 한 번이라 다시 요청하지 않습니다. 실패를 고친 새 커밋으로 보고하거나, 같은 실패가 되풀이되는 까닭을 메인에게 알려 주세요."
     );
-    repair::gate_retry(db, app, actor, &work, text, spent)
+    repair::gate_retry(db, app, actor, work, text, spent)
 }
 
 fn arrival_block_reason(main: &Result<String>, block: &Value) -> Option<String> {
@@ -107,9 +101,9 @@ fn tick(
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL) STRICT;")?;
     let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN run TEXT;");
     let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN asked INTEGER;");
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
     let scope = queue::scope(&tx)?;
     let mains = crate::lifecycle::Mains::read(&tx)?;
     let mut candidates = Vec::new();
@@ -159,7 +153,7 @@ fn tick(
                 continue;
             }
             if !queue::eligible(&tx, item)? {
-                if request_gate_retry(&tx, app, &actor, id, report, commit, item)? {
+                if request_gate_retry(&tx, app, &actor, &work, item)? {
                     untold.push(format!(
                         "Report {report} gate failed; automatic verification retry requested for commit {commit}"
                     ));

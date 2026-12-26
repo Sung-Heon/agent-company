@@ -40,8 +40,7 @@ fn withdraw(
     work: &Work,
     binding: &Value,
 ) -> Result<()> {
-    let revision = |key: &str| binding[key].as_str().ok_or("Missing publication binding");
-    let (base, head) = (revision("base")?, revision("head")?);
+    let (base, head) = bound(binding)?;
     let identity = github_publish::identity(&work.report, base);
     let repo = super::super::checkout::primary()?;
     let found = github_publish::lookup(REPO, &identity, head, &repo, gh.executable);

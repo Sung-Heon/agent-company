@@ -184,7 +184,8 @@ pub fn serial_review_wait(external: bool, absent: bool, stable: bool, current: b
     ((((external && absent) && stable) && current) && mergeable) && no_hold
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Retirement {
     Close,
     Queued,

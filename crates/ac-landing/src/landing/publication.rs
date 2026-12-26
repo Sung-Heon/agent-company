@@ -76,15 +76,26 @@ pub(in crate::landing) fn stale_unresolved(db: &Connection, work: &Work) -> Resu
     }
 }
 
+pub(super) fn bound(binding: &Value) -> Result<(&str, &str)> {
+    let revision = |key: &str| binding[key].as_str().ok_or("Missing publication binding");
+    Ok((revision("base")?, revision("head")?))
+}
+
+pub(in crate::landing) fn saved(db: &Connection, work: &Work) -> Result<Option<String>> {
+    let row = "SELECT snapshot FROM landing_checks WHERE report=?1";
+    Ok(db.query_row(row, [&work.report], |r| r.get(0)).optional()?)
+}
+
+pub(in crate::landing) fn save(db: &Connection, work: &Work, check: &Value) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
+        params![work.report, check.to_string()],
+    )?;
+    Ok(())
+}
+
 pub(in crate::landing) fn snapshot(db: &Connection, work: &Work) -> Result<Value> {
-    let row: Option<String> = db
-        .query_row(
-            "SELECT snapshot FROM landing_checks WHERE report=?1",
-            [&work.report],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(row
+    Ok(saved(db, work)?
         .map(|s| serde_json::from_str(&s).map(Value::Object))
         .transpose()?
         .unwrap_or_default())
@@ -102,11 +113,7 @@ pub(in crate::landing) fn publish(db: &Connection, work: &Work) -> Result<()> {
         }
     }
     next["publishing"] = serde_json::json!(true);
-    db.execute(
-        "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
-        params![work.report, next.to_string()],
-    )?;
-    Ok(())
+    save(db, work, &next)
 }
 
 pub(in crate::landing) fn reenter(db: &Connection, work: &Work) -> Result<()> {
@@ -122,10 +129,7 @@ pub(in crate::landing) fn claim(db: &Connection, work: &Work) -> Result<()> {
     publish(db, work)?;
     let mut check = snapshot(db, work)?;
     check["claim_version"] = serde_json::json!(1);
-    db.execute(
-        "UPDATE landing_checks SET snapshot=?2 WHERE report=?1",
-        params![work.report, check.to_string()],
-    )?;
+    save(db, work, &check)?;
     db.execute(
         "INSERT INTO landing_progress(task,report,status,attempts,after_sequence,turn)
          VALUES(?1,?2,'active',1,(SELECT max(sequence) FROM journal),
@@ -161,11 +165,7 @@ pub(in crate::landing) fn bind(db: &Connection, work: &Work, base: &str, head: &
         return Err("Report and base already bind a different integration".into());
     }
     check["binding"] = identity;
-    db.execute(
-        "UPDATE landing_checks SET snapshot=?2 WHERE report=?1",
-        params![work.report, check.to_string()],
-    )?;
-    Ok(())
+    save(db, work, &check)
 }
 
 /// A failed final check invalidates its readiness. Only a parked decision still
@@ -221,12 +221,7 @@ pub(in crate::landing) fn record(db: &Connection, work: &Work, facts: &Value) ->
         // Final validation keeps the lane through merge and installation. A parked decision
         // check has no lane and waits for its own answer.
         if check["review_wait"] == true {
-            let base = prior["binding"]["base"]
-                .as_str()
-                .ok_or("Missing publication binding")?;
-            let head = prior["binding"]["head"]
-                .as_str()
-                .ok_or("Missing publication binding")?;
+            let (base, head) = bound(&prior["binding"])?;
             if check["base"] != base
                 || check["head"] != head
                 || !confirmed(db, &work.report, base, head)?
@@ -241,10 +236,7 @@ pub(in crate::landing) fn record(db: &Connection, work: &Work, facts: &Value) ->
                 }
             }
         }
-        db.execute(
-            "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
-            params![work.report, check.to_string()],
-        )?;
+        save(db, work, &check)?;
     } else if generated::serial_release(
         retry || facts["action"] == "done",
         facts["terminal_hold"] == true,

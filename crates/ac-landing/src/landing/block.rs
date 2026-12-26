@@ -11,21 +11,9 @@ pub(super) fn parked(check: &Value) -> bool {
 }
 
 pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
-    let prior: Option<String> = db
-        .query_row(
-            "SELECT snapshot FROM landing_checks WHERE report=?1",
-            [&work.report],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let prior = checks::saved(db, work)?;
     checks::yield_lane(db, work)?;
-    let after: Option<String> = db
-        .query_row(
-            "SELECT snapshot FROM landing_checks WHERE report=?1",
-            [&work.report],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let after = checks::saved(db, work)?;
     let until = now_ms() / 1000 + 300;
     let mut snapshot = after
         .or(prior)
@@ -40,11 +28,7 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
     }
     snapshot["blocked"] = serde_json::json!(reason);
     snapshot["blocked_until"] = serde_json::json!(until);
-    db.execute(
-        "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
-        params![work.report, snapshot.to_string()],
-    )?;
-    Ok(())
+    checks::save(db, work, &snapshot)
 }
 
 pub(super) fn fenced(db: &Connection, work: &Work) -> Result<Option<String>> {

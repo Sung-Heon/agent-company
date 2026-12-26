@@ -2,6 +2,7 @@ use super::{Application, Result, Work};
 use crate::{
     authority, drafts, messages, storage,
     types::{Command, Request},
+    worker::resume::repair_key,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -58,9 +59,8 @@ pub(super) fn comment(
     work: &Work,
     body: String,
 ) -> Result<()> {
-    let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
-    let request = task_comment(format!("repair-{}", &digest[..32]), main, work, body);
-    submit(db, app, &request)
+    let key = repair_key(&work.task, &work.report);
+    submit(db, app, &task_comment(key, main, work, body))
 }
 
 pub(super) fn install_notices(db: &Connection, work: &Work, observed: &Value) -> Result<()> {
@@ -98,7 +98,7 @@ pub(super) fn progress(
             "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE thread=?1 AND id IN (?2,?3))",
             params![
                 work.task,
-                crate::worker::resume::repair_key(&work.task, &work.report),
+                repair_key(&work.task, &work.report),
                 limit_key(&work.task, &work.report)
             ],
             |r| r.get(0),
@@ -135,6 +135,11 @@ pub(super) fn limit_key(task: &str, report: &str) -> String {
     format!("landing-limit-{}", &digest[..32])
 }
 
+fn said(db: &Connection, key: &str) -> Result<bool> {
+    let known = "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)";
+    Ok(db.query_row(known, [key], |r| r.get(0))?)
+}
+
 pub(super) fn limit_comment(
     db: &Connection,
     app: Application,
@@ -143,12 +148,7 @@ pub(super) fn limit_comment(
     body: String,
 ) -> Result<()> {
     let key = limit_key(&work.task, &work.report);
-    let said: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
-        [&key],
-        |r| r.get(0),
-    )?;
-    if said {
+    if said(db, &key)? {
         return Ok(());
     }
     submit(db, app, &task_comment(key, main, work, body))
@@ -224,14 +224,7 @@ pub(super) fn gate_retry(
     body: String,
     spent: String,
 ) -> Result<bool> {
-    let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
-    let key = format!("repair-{}", &digest[..32]);
-    let existing: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
-        [&key],
-        |r| r.get(0),
-    )?;
-    if existing {
+    if said(db, &repair_key(&work.task, &work.report))? {
         return Ok(false);
     }
     let attempts: i64 = db.query_row(
@@ -269,6 +262,11 @@ pub(super) fn bump(db: &Connection, table: &str, task: &str) -> Result<u64> {
     db.execute(&format!("INSERT INTO {table}(task,rounds) VALUES(?1,?2) ON CONFLICT(task) DO UPDATE SET rounds=excluded.rounds"), params![task, next as i64])?;
     Ok(next)
 }
+fn blocked_by(observed: &Value) -> String {
+    let detail = observed["review_detail"].as_str();
+    let detail = detail.filter(|detail| !detail.is_empty());
+    detail.map_or_else(String::new, |detail| format!(" {detail}."))
+}
 pub(super) fn retry_body(
     work: &Work,
     observed: &Value,
@@ -284,12 +282,7 @@ pub(super) fn retry_body(
     }
     let review = observed["review"].as_str().unwrap_or("");
     if review == "blocker" {
-        let detail = observed["review_detail"].as_str().unwrap_or("");
-        let extra = if detail.is_empty() {
-            String::new()
-        } else {
-            format!(" {detail}.")
-        };
+        let extra = blocked_by(observed);
         return format!(
             "보고 {}의 독립 검토가 막았습니다.{extra} 요구사항 조건마다 diff와 검증 기록으로 관찰된 주장을 보여 주세요 (검토 고침 {} of 2). 이전 커밋: {}",
             work.report, review_round, work.commit
@@ -334,12 +327,7 @@ pub(super) fn limit_body(work: &Work, observed: &Value) -> String {
             work.report, work.commit
         );
     }
-    let detail = observed["review_detail"].as_str().unwrap_or("");
-    let extra = if detail.is_empty() {
-        String::new()
-    } else {
-        format!(" {detail}.")
-    };
+    let extra = blocked_by(observed);
     format!(
         "보고 {}의 독립 검토가 다시 막았지만 자동 검토 고침 한도(2회)를 이미 썼습니다.{extra} 요구사항 조건마다 diff와 검증 기록으로 관찰된 주장을 보여 주거나, 막힌 까닭을 메인에게 알려 주세요. 이전 커밋: {}",
         work.report, work.commit

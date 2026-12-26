@@ -117,11 +117,7 @@ fn standing_judges_the_latest_report_by_the_gate_and_request_its_journal_already
     )
     .unwrap();
     for task in ["passed", "unchecked", "unasked"] {
-        let asked = if task == "unasked" {
-            "other"
-        } else {
-            "ac:queue"
-        };
+        let asked = ["ac:queue", "other"][usize::from(task == "unasked")];
         let report = |id: String| {
             serde_json::json!({"id":id,"sortie":"take","actor":"worker","outcome":"delivered","summary":"Done","recorded_at":"2026-12-19T00:00:00Z",
                 "basis":{"mission_revision":1,"revision":1,"generation":0},"evidence":[{"reference":asked,"observation":"routine"}]})

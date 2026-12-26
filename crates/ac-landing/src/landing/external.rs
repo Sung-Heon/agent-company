@@ -107,10 +107,10 @@ pub(super) fn snapshot(
         .then(|| chosen.and_then(verdict_line))
         .flatten()
         .map(|v| format!(", Verdict: {v}"));
-    if let (Some(_), Some(gh)) = (&tail, gate) {
-        if !quiet(gh, number)? {
-            tail = None;
-        }
+    if let (Some(_), Some(gh)) = (&tail, gate)
+        && !quiet(gh, number)?
+    {
+        tail = None;
     }
     let tail = tail.unwrap_or_default();
     Ok(Receipt {

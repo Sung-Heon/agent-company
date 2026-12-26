@@ -246,7 +246,7 @@ pub(super) fn submit(
     let latest = pull(gh, number, head)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == base;
-    let refreshed = same_base.then(|| read_review()).transpose()?;
+    let refreshed = same_base.then(read_review).transpose()?;
     let view = state()?;
     let current = report(&view, task)?;
     let choice = installation(&view, task, current, &screens, requested, head)?;

@@ -22,16 +22,12 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     let first = "1".repeat(40);
     let second = "2".repeat(40);
     let retry = |report: &str, commit: &str, item: &Value| {
-        request_gate_retry(
-            db,
-            board.app(),
-            "main",
-            "ws-open-task",
-            report,
-            commit,
-            item,
-        )
-        .unwrap()
+        let work = Work {
+            task: "ws-open-task".into(),
+            report: report.into(),
+            commit: commit.into(),
+        };
+        request_gate_retry(db, board.app(), "main", &work, item).unwrap()
     };
     assert!(!retry("unrun", &first, &item));
     assert!(!retry("missing", &first, &item));

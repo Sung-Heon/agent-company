@@ -207,13 +207,7 @@ fn judge(at: &Checkout, repository: &str, pr: &Value) -> Result<Option<(Retireme
             (decided, reason)
         }
     };
-    row["disposition"] = json!(match decided {
-        Retirement::Close => "close",
-        Retirement::Queued => "queued",
-        Retirement::Kept => "kept",
-        Retirement::Left => "left",
-        Retirement::Unknown => "unknown",
-    });
+    row["disposition"] = json!(decided);
     row["reason"] = json!(reason);
     Ok(Some((decided, row)))
 }
