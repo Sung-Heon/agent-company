@@ -312,7 +312,7 @@ pub fn run(root: &Path) -> Result<Option<Duration>> {
     let archive = root.join("conversations.sqlite3");
     if !archive.is_file() {
         for tenure in &held {
-            super::reach::load(root, &tenure.provider, &mut Default::default());
+            super::reach::load(root, &[&tenure.provider]);
         }
         if !archive.is_file() {
             return Ok(None);
@@ -347,7 +347,7 @@ fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Res
     if synced().get(&place) == Some(&state) {
         return Ok(());
     }
-    let Some(found) = super::reach::load(root, provider, &mut Default::default()).0 else {
+    let Some((Some(found), _)) = super::reach::load(root, &[provider]).pop() else {
         return Ok(());
     };
     let events = unheld(root, read, tenure, asked(read, tenure, found)?)?;

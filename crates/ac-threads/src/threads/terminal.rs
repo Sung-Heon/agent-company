@@ -51,20 +51,21 @@ pub fn hear(root: &Path, mains: &Mains, sessions: &[Session]) -> Speech {
         .collect();
     let root = root.to_owned();
     std::thread::spawn(move || {
-        let mut budget = reach::Budget::default();
-        let load = |(session, provider): (String, String)| {
-            let (found, reach) = reach::load(&root, &provider, &mut budget);
+        let sessions: Vec<&str> = held.iter().map(|(_, provider)| provider.as_str()).collect();
+        let loaded = reach::load(&root, &sessions);
+        let heard = |((session, provider), (found, reach)): (&(String, String), _)| {
+            let found: Option<Found> = found;
             let newest = found
                 .iter()
                 .flat_map(|f| f.statements.iter().rev().take(50));
             let asked: Vec<&str> = newest.map(|s| s.event.as_str()).collect();
-            let replies = replies(&root, &provider, &asked).unwrap_or_else(|error| {
+            let replies = replies(&root, provider, &asked).unwrap_or_else(|error| {
                 let _ = writeln!(std::io::stderr(), "ac terminal replies unread: {error}");
                 HashMap::new()
             });
-            (session, found, reach, replies)
+            (session.clone(), found, reach, replies)
         };
-        held.into_iter().map(load).collect()
+        held.iter().zip(loaded).map(heard).collect()
     })
 }
 
