@@ -353,6 +353,7 @@ theorem later_report_kept (seen later : Nat) (changed : seen < later) :
     reportCurrent seen (some later) = false := by simp [reportCurrent, Nat.ne_of_gt changed]
 
 rust_module rules where
+  emit_type Idle "#[derive(serde::Deserialize, serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn editReading
   emit_fn reportCurrent
   emit_type Action
