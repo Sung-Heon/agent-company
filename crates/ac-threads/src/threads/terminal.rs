@@ -14,7 +14,7 @@ use std::{
 mod reach;
 pub use reach::Reach;
 #[path = "terminal_sync.rs"]
-mod sync;
+pub mod sync;
 pub use sync::{acknowledge_answered, conversation, unanswered};
 pub(crate) const THREADS: &str = "terminal-thread-";
 
@@ -98,10 +98,6 @@ pub fn read(speech: Speech) -> Result<Terminal> {
         .iter()
         .try_fold(0u64, |sum, r| r.captured_later.map(|n| sum + n));
     Ok(terminal)
-}
-
-pub fn sync(root: &Path) -> Result<()> {
-    sync::run(root)
 }
 
 pub fn stamps(root: &Path) -> Vec<Option<(u64, Option<std::time::SystemTime>)>> {

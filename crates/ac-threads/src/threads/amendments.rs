@@ -120,7 +120,9 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         refused => return Err(generated::amending_refusal(refused).into()),
     }
     let content = vec![json!({"type":"text","text":body})];
-    let (source, digest) = messages::event(request, thread, body, content, at, Some(comment))?;
+    let record = json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body,"amends":comment,"main":false});
+    let role = messages::role(&request.actor);
+    let (source, digest) = messages::event(&request.key, role, "message", at, content, record)?;
     db.execute(
         "INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6)",
         params![request.key, comment, body, at, source, digest],

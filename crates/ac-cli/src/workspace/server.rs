@@ -196,7 +196,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         state.clone(),
         "keep what main heard in its terminal",
         |store| {
-            super::terminal::sync(store)?;
+            super::terminal::sync::run(store)?;
             Ok(None)
         },
     );

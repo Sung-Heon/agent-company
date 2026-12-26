@@ -57,20 +57,6 @@ pub fn append_with_images(
     append_anchored(db, request, thread, body, images, None, at)
 }
 
-/// Whether an actor is the current main at write time. Stored in the source
-/// record so later relief never changes its classification.
-fn is_main_author(db: &Connection, actor: &str) -> bool {
-    db.query_row(
-        "SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL",
-        [],
-        |r| r.get::<_, Option<String>>(0),
-    )
-    .ok()
-    .flatten()
-    .as_deref()
-        == Some(actor)
-}
-
 pub enum Anchor<'a> {
     Report(&'a str, Option<&'a str>),
     Retro(Value),
@@ -123,42 +109,30 @@ pub fn append_anchored(
         snapshot: digest,
     })
 }
-/// The preserved record of a message or of an amendment of the message `amends`, and its digest.
-pub(crate) fn event(
-    request: &Request,
-    thread: &str,
-    body: &str,
-    content: Vec<Value>,
-    at: &str,
-    amends: Option<&str>,
-) -> Result<(String, String)> {
-    // Amendments keep kind message and re-read main status from the transaction via caller
-    // that has db; this shim is used only by amendments where db is needed. Fall back to false
-    // here and prefer event_with_kind with db at call sites that have it.
-    let _ = at;
-    let mut record =
-        json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body});
-    if let Some(comment) = amends {
-        record["amends"] = json!(comment);
+pub(crate) fn role(actor: &str) -> &'static str {
+    match actor {
+        "commander" => "user",
+        _ => "assistant",
     }
-    // Amendments are not notices and never change main classification; record main as false and
-    // rely on the original comment's source.main for delivery (amendments store their own source).
-    record["main"] = json!(false);
-    let event = Event {
-        id: request.key.clone(),
+}
+
+pub(crate) fn event(
+    id: &str,
+    role: &str,
+    kind: &str,
+    at: &str,
+    content: Vec<Value>,
+    record: Value,
+) -> Result<(String, String)> {
+    let encoded = serde_json::to_string(&Event {
+        id: id.into(),
         timestamp: at.into(),
-        kind: "message".into(),
-        role: if request.actor == "commander" {
-            "user"
-        } else {
-            "assistant"
-        }
-        .into(),
+        kind: kind.into(),
+        role: role.into(),
         origin: "ac.workspace".into(),
         content,
         record,
-    };
-    let encoded = serde_json::to_string(&event)?;
+    })?;
     let digest = storage::digest(encoded.as_bytes());
     Ok((encoded, digest))
 }
@@ -190,24 +164,16 @@ pub(crate) fn event_with_kind(
     {
         record["relay"] = json!(true);
     }
-    record["main"] = json!(is_main_author(db, &request.actor));
-    let event = Event {
-        id: request.key.clone(),
-        timestamp: at.into(),
-        kind: kind.into(),
-        role: if request.actor == "commander" {
-            "user"
-        } else {
-            "assistant"
-        }
-        .into(),
-        origin: "ac.workspace".into(),
+    let main = super::lifecycle::main_session(db).ok().flatten();
+    record["main"] = json!(main.as_deref() == Some(&request.actor));
+    event(
+        &request.key,
+        role(&request.actor),
+        kind,
+        at,
         content,
         record,
-    };
-    let encoded = serde_json::to_string(&event)?;
-    let digest = storage::digest(encoded.as_bytes());
-    Ok((encoded, digest))
+    )
 }
 
 pub fn append_notice(

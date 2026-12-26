@@ -247,7 +247,7 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn run(root: &Path) -> Result<()> {
+pub fn run(root: &Path) -> Result<()> {
     if !root.join("conversations.sqlite3").is_file() {
         return Ok(());
     }

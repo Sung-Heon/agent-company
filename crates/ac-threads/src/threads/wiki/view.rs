@@ -9,6 +9,7 @@ use crate::{
 };
 use rusqlite::Connection;
 use std::{
+    borrow::Borrow,
     collections::{HashMap, HashSet},
     path::Path,
 };
@@ -123,56 +124,20 @@ pub fn current_and_covered(
     })
 }
 
-pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
-    // Proposals and publications share one read. The supplied threads define visibility and order.
-    // Index only this reader's threads. The vector keeps decision order, including
-    // conversations with no proposal. Published files use their own historical cutoff.
-    let mut decisions_made = Vec::new();
-    let mut visible = HashMap::new();
-    // Keep first-visible order for the cards. The SQL target key also covers secondary discussions.
-    let mut order = vec![];
-    let mut tasks = HashMap::new();
-    for thread in threads {
-        if let Some(id) = task_id(thread)
-            && let std::collections::hash_map::Entry::Vacant(entry) = tasks.entry(id)
-        {
-            entry.insert(super::task(db, id)?);
-            order.push(id);
-        }
-        let start = decisions_made.len();
-        decisions_made.extend(super::decisions_for(db, &thread.id)?);
-        visible.insert(thread.id.as_str(), (thread, start..decisions_made.len()));
-    }
-    let task_for = |thread: &Thread| task_id(thread).map(|id| &tasks[id]);
-    let mut proposals = vec![];
-    for proposal in journal::store::query::<Proposal>(
-        db,
-        "SELECT document FROM workspace_proposals ORDER BY sequence",
-        [],
-    )? {
-        if let Some((thread, decisions)) = visible.get(proposal.thread.as_str()) {
-            let standing = super::standing(proposal.progress);
-            let basis = proposal.basis.as_ref();
-            let task = task_for(thread);
-            let current = current_and_covered(task, thread, basis, standing)
-                && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
-            let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
-            proposals.push(ProposalView {
-                current,
-                html: render(&proposal.content, false)?,
-                review_ready,
-                status: generated::proposal_label(standing, current, review_ready),
-                critique_status: generated::critique_label(
-                    proposal.critique.as_ref().map(|c| u64::from(c.required)),
-                    review_ready,
-                ),
-                reviews_digest: super::reviews::digest(&reviews)?,
-                reviews,
-                decisions: decisions_made[decisions.clone()].to_vec(),
-                proposal,
-            });
-        }
-    }
+pub fn task_for<'a, T: Borrow<Task>>(
+    tasks: &'a HashMap<&String, T>,
+    thread: &Thread,
+) -> Option<&'a Task> {
+    task_id(thread).map(|id| tasks[id].borrow())
+}
+
+pub fn publications<T: Borrow<Task>>(
+    db: &Connection,
+    root: &Path,
+    visible: &HashMap<&str, (&Thread, bool)>,
+    tasks: &HashMap<&String, T>,
+    proposals: &[ProposalView],
+) -> Result<Vec<PublicationView>> {
     let mut publications = vec![];
     let mut statement = db.prepare(
         "SELECT document,state,resolved_at,problem FROM workspace_publications ORDER BY sequence",
@@ -188,7 +153,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
     for row in rows {
         let (encoded, state, resolved_at, mut problem) = row?;
         let publication: Publication = serde_json::from_str(&encoded)?;
-        if let Some((thread, _)) = visible.get(publication.thread.as_str()) {
+        if let Some((thread, read)) = visible.get(publication.thread.as_str()) {
             let (file, content) = match files::observe(root, &publication.path, &publication.digest)
             {
                 Ok(found) => (Some(found.state), found.content),
@@ -211,7 +176,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let is_current = is_head
                 && observation == "matching"
                 && current_and_covered(
-                    task_for(thread),
+                    task_for(tasks, thread),
                     thread,
                     publication.basis.as_ref(),
                     super::standing(publication.progress),
@@ -219,7 +184,8 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 && proposal.review_ready;
             let mut decisions = vec![];
             let mut html = None;
-            if state == "published"
+            if *read
+                && state == "published"
                 && let Some(text) = content
             {
                 let recorded =
@@ -253,10 +219,19 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             });
         }
     }
+    Ok(publications)
+}
+
+pub fn owed<T: Borrow<Task>>(
+    db: &Connection,
+    threads: &[Thread],
+    tasks: &HashMap<&String, T>,
+    proposals: &[ProposalView],
+) -> Result<Vec<Owed>> {
     let mains = crate::threads::lifecycle::Mains::read(db)?;
     let mut owed: Vec<Owed> = Vec::new();
     for thread in threads {
-        let task = task_for(thread);
+        let task = task_for(tasks, thread);
         let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
             || super::resolved(db, &thread.id)?;
         let published = thread.context.basis.previous.is_some();
@@ -278,6 +253,62 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             });
         }
     }
+    Ok(owed)
+}
+
+pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
+    // Proposals and publications share one read. The supplied threads define visibility and order.
+    // Index only this reader's threads. The vector keeps decision order, including
+    // conversations with no proposal. Published files use their own historical cutoff.
+    let mut decisions_made = Vec::new();
+    let mut visible = HashMap::new();
+    let mut made = HashMap::new();
+    // Keep first-visible order for the cards. The SQL target key also covers secondary discussions.
+    let mut order = vec![];
+    let mut tasks = HashMap::new();
+    for thread in threads {
+        if let Some(id) = task_id(thread)
+            && let std::collections::hash_map::Entry::Vacant(entry) = tasks.entry(id)
+        {
+            entry.insert(super::task(db, id)?);
+            order.push(id);
+        }
+        let start = decisions_made.len();
+        decisions_made.extend(super::decisions_for(db, &thread.id)?);
+        made.insert(thread.id.as_str(), start..decisions_made.len());
+        visible.insert(thread.id.as_str(), (thread, true));
+    }
+    let mut proposals = vec![];
+    for proposal in journal::store::query::<Proposal>(
+        db,
+        "SELECT document FROM workspace_proposals ORDER BY sequence",
+        [],
+    )? {
+        if let Some((thread, _)) = visible.get(proposal.thread.as_str()) {
+            let standing = super::standing(proposal.progress);
+            let basis = proposal.basis.as_ref();
+            let task = task_for(&tasks, thread);
+            let current = current_and_covered(task, thread, basis, standing)
+                && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
+            let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
+            proposals.push(ProposalView {
+                current,
+                html: render(&proposal.content, false)?,
+                review_ready,
+                status: generated::proposal_label(standing, current, review_ready),
+                critique_status: generated::critique_label(
+                    proposal.critique.as_ref().map(|c| u64::from(c.required)),
+                    review_ready,
+                ),
+                reviews_digest: super::reviews::digest(&reviews)?,
+                reviews,
+                decisions: decisions_made[made[thread.id.as_str()].clone()].to_vec(),
+                proposal,
+            });
+        }
+    }
+    let publications = publications(db, root, &visible, &tasks, &proposals)?;
+    let owed = owed(db, threads, &tasks, &proposals)?;
     let mut report_reviews = vec![];
     for id in order {
         let task = &tasks[id];

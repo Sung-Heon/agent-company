@@ -1,4 +1,4 @@
-use super::{Result, promise_generated};
+use super::{Result, messages, promise_generated};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use std::path::Path;
@@ -180,17 +180,9 @@ pub fn close_matching_outcomes(db: &Connection, at: &str, skip: Option<&str>) ->
         let comment_id = format!("auto-close-{id}");
         let body = format!("Promise {id} fulfilled: {reference}");
         let record = json!({"provider":"ac.workspace","actor":actor,"parent":thread,"body":body});
-        let event = crate::conversations::Event {
-            id: comment_id.clone(),
-            timestamp: at.into(),
-            kind: "message".into(),
-            role: "assistant".into(),
-            origin: "ac.workspace".into(),
-            content: vec![json!({"type":"text","text":body})],
-            record,
-        };
-        let encoded = serde_json::to_string(&event)?;
-        let digest = crate::storage::digest(encoded.as_bytes());
+        let content = vec![json!({"type":"text","text":body})];
+        let (encoded, digest) =
+            messages::event(&comment_id, "assistant", "message", at, content, record)?;
         db.execute(
             "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![comment_id, thread, actor, body, at, encoded, digest],

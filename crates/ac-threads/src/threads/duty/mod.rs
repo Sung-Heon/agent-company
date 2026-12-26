@@ -153,7 +153,7 @@ fn prune(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn operational_conversation(db: &Connection) -> Result<Option<String>> {
+pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
             "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL
@@ -169,12 +169,8 @@ fn operational_conversation(db: &Connection) -> Result<Option<String>> {
         .optional()?)
 }
 
-pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
-    operational_conversation(db)
-}
-
 pub fn ensure_main_conversation(db: &Connection) -> Result<Option<String>> {
-    if let Some(thread) = operational_conversation(db)? {
+    if let Some(thread) = main_conversation(db)? {
         return Ok(Some(thread));
     }
     let Some(main) = super::lifecycle::main_session(db)? else {
