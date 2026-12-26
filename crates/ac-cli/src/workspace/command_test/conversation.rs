@@ -247,7 +247,7 @@ fn inbox(w: &Workspace, session: &str) -> Value {
             .unwrap(),
     )
 }
-fn found<'a>(view: &'a Value, list: &str, key: &str, id: &str) -> &'a Value {
+pub(super) fn found<'a>(view: &'a Value, list: &str, key: &str, id: &str) -> &'a Value {
     view[list]
         .as_array()
         .unwrap()

@@ -1,10 +1,10 @@
-use super::*;
-use crate::success;
+use super::{delivery_relief::{install_main, key}, *};
+use crate::{conversation::found, fixture::amend};
 
 const HAND: &str = "thread-by-hand";
 
-fn call(w: &Workspace, tail: &str, body: Option<Value>) -> (u16, Value) {
-    let (url, key) = (format!("{}/api/connect{tail}", w.endpoint), w.authorization("commander"));
+fn call(w: &Workspace, actor: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+    let (url, key) = (format!("{}/api/{path}", w.endpoint), w.authorization(actor));
     let mut response = match body {
         Some(body) => w.http.post(url).header("Authorization", key).send_json(body),
         None => w.http.get(url).header("Authorization", key).call(),
@@ -13,11 +13,11 @@ fn call(w: &Workspace, tail: &str, body: Option<Value>) -> (u16, Value) {
 }
 
 fn connect(w: &Workspace, key: &str, thread: &str, provider: &str) -> (u16, Value) {
-    call(w, "", Some(json!({"key":key,"thread":thread,"pane":"%1","provider_session":provider})))
+    call(w, "commander", "connect", Some(json!({"key":key,"thread":thread,"pane":"%1","provider_session":provider})))
 }
 
 fn route(w: &Workspace, id: &str) -> Value {
-    w.show()["threads"].as_array().unwrap().iter().find(|one| one["id"] == id).unwrap().clone()
+    found(&w.show(), "threads", "id", id).clone()
 }
 
 fn leave(w: &Workspace, key: &str, id: &str) {
@@ -49,7 +49,7 @@ fn import(w: &Workspace, rows: &[Value]) {
     let path = w.directory.path().join("hand.jsonl");
     std::fs::write(&path, rows.iter().map(|row| format!("{row}\n")).collect::<String>()).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    success(command.args(["conversations", "import", "claude"]).arg(&w.store).arg(&path).output().unwrap());
+    assert!(command.args(["conversations", "import", "claude"]).arg(&w.store).arg(&path).output().unwrap().status.success());
 }
 
 fn bodies(w: &Workspace, thread: &str) -> Vec<String> {
@@ -84,12 +84,24 @@ fn hand_opened() -> (Workspace, Overlord) {
     w.start();
     w.apply("main", "commander", json!({"operation":"register","session":"main","engine":"claude","provider_session":"thread-main","label":"main"}));
     talk(&w, "Seed");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["main"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Fixture main"}));
-    let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
-    assert!(key.args(["workspace", "key"]).arg(&w.store).arg("main").output().unwrap().status.success());
-    w.apply("bind", "main", json!({"operation":"bind","commission":"commission","generation":0,"session":"main","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
+    key(&w, "main");
+    install_main(&w, "main", "commission", "bind");
     (w, stand)
+}
+
+fn assign(w: &Workspace, thread: &str, session: &str) -> Value {
+    json!({"operation":"assign","thread":thread,"generation":route(w, thread)["generation"],"expected":null,"session":session,"reason":"Not the connect action"})
+}
+
+fn sent(stand: &Overlord, text: &str) -> String {
+    let post = until(text, || stand.posts(200).into_iter().find(|post| post["text"].as_str().unwrap().contains(text)));
+    assert_eq!((&post["pane"], &post["expect_session_id"]), (&json!("%1"), &json!(HAND)));
+    stand.set(vec![pane("%1", "claude", HAND, "idle", json!({"delivery":"typed","latest_request":post["text"]}))]);
+    post["text"].as_str().unwrap().to_owned()
+}
+
+fn left_for_main(w: &Workspace, thread: &str) -> String {
+    found(&w.show()["delivery"], "pending", "thread", thread)["messages"].to_string()
 }
 
 #[test]
@@ -97,54 +109,76 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     let (mut w, stand) = hand_opened();
     let (first, second) = (talk(&w, "First talk"), talk(&w, "Second talk"));
     let view = w.show();
-    let opening = view["comments"].as_array().unwrap().iter().find(|one| one["id"] == "First-talk").unwrap();
-    w.apply("heard", "main", json!({"operation":"acknowledge","thread":first,"comment":"First-talk","digest":opening["source"]["snapshot"]}));
+    for (id, thread) in [("First-talk", &first), ("Second-talk", &second)] {
+        let read = found(&view, "comments", "id", id);
+        w.apply(&format!("heard-{id}"), "main", json!({"operation":"acknowledge","thread":thread,"comment":id,"digest":read["source"]["snapshot"]}));
+    }
     w.apply("old", "main", json!({"operation":"comment","thread":first,"body":"Old answer"}));
     let mut log = vec![typed("Before"), answered("Before answer"), typed("Asked before")];
     assert_eq!(connect(&w, "one", &first, HAND).0, 200);
-    assert_eq!(route(&w, &first)["connected"], true);
     let owed = |w: &Workspace| w.show()["owed_replies"].to_string().contains(&first);
     assert!(!owed(&w), "main already answered what came before");
     log.push(answered("Answer to words from before"));
     page(&w, &first, "From the page");
-    let holds = |post: &Value, text: &str| post["text"].as_str().unwrap().contains(text);
-    let sent = until("the typed message", || stand.posts(200).into_iter().find(|post| holds(post, "From the page")));
-    assert_eq!((&sent["pane"], &sent["expect_session_id"]), (&json!("%1"), &json!(HAND)));
-    assert!(holds(&sent, "Answer here") && !holds(&sent, "ac workspace reply"), "{sent}");
-    assert!(!stand.posts(200).iter().any(|post| holds(post, "First talk") || holds(post, "Old answer")), "main handled these");
+    let text = sent(&stand, "From the page");
+    assert!(text.contains("Answer here") && !text.contains("ac workspace reply"), "{text}");
+    assert!(!text.contains("First talk") && !text.contains("Old answer") && stand.posts(200).len() == 1, "main handled these");
     w.stop();
-    log.extend([typed(sent["text"].as_str().unwrap()), answered("Page answer"), typed("Inside"), answered("Inside answer"), typed("Asked at the end")]);
+    log.extend([typed(&text), answered("Page answer"), typed("Inside"), answered("Inside answer"), typed("Asked at the end")]);
     import(&w, &log);
     w.start();
     copied(&w, &first, "Asked at the end");
     assert!(!owed(&w), "answered in the terminal");
+    let session = route(&w, &first)["session"].as_str().unwrap().to_owned();
     leave(&w, "leave-one", &first);
-    let view = w.show();
-    let waiting = view["delivery"]["pending"].as_array().unwrap().iter().find(|one| one["thread"] == first).unwrap()["messages"].to_string();
+    let waiting = left_for_main(&w, &first);
     assert!(waiting.contains("Asked at the end") && !waiting.contains("From the page"), "{waiting}");
-    assert!(!view["main_brief"]["instructions"].to_string().contains("Inside") && !owed(&w));
+    assert!(!w.show()["main_brief"]["instructions"].to_string().contains("Inside") && !owed(&w));
 
     log.extend([answered("Answered after leaving"), typed("In the gap"), answered("Gap answer")]);
-    let session = view["sessions"].as_array().unwrap().iter().find(|one| one["provider_session"] == HAND).unwrap()["id"].clone();
-    w.apply("ordinary", "commander", json!({"operation":"assign","thread":second,"generation":route(&w, &second)["generation"],"expected":null,"session":session,"reason":"Not the connect action"}));
+    w.apply("ordinary", "commander", assign(&w, &first, &session));
+    sent(&stand, "Old answer");
     log.push(typed("While only assigned"));
-    leave(&w, "leave-ordinary", &second);
+    leave(&w, "leave-ordinary", &first);
+    page(&w, &second, "Unread");
+    w.apply("before", "commander", amend(&second, "Second-talk", "Changed after main read it"));
     assert_eq!(connect(&w, "two", &second, HAND).0, 200);
-    log.extend([typed("Second time"), answered("Second answer")]);
+    let both = sent(&stand, "Changed after main read it");
+    assert!(both.contains("Unread"), "{both}");
+    log.extend([typed(&both), answered("Second answer")]);
     import(&w, &log);
     copied(&w, &second, "Second answer");
-    assert_eq!(bodies(&w, &second), ["Second talk", "Second time", "Second answer"]);
+    w.apply("inside", "commander", amend(&second, "Unread", "Changed after its answer"));
+    log.extend([typed(&sent(&stand, "Changed after its answer")), answered("Third answer")]);
+    import(&w, &log);
+    copied(&w, &second, "Third answer");
+    w.apply("last", "commander", amend(&second, "Unread", "Changed and not answered"));
+    sent(&stand, "Changed and not answered");
+    leave(&w, "leave-two", &second);
+    let waiting = left_for_main(&w, &second);
+    assert!(waiting.contains("Unread") && !waiting.contains("Second-talk"), "{waiting}");
+    assert_eq!(bodies(&w, &second), ["Changed after main read it", "Changed and not answered", "Second answer", "Third answer"]);
     assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside answer", "Asked at the end"]);
 }
 
 #[test]
 fn disconnecting_waits_for_text_being_typed_and_nothing_is_typed_after_it() {
     let (w, stand) = hand_opened();
-    let thread = talk(&w, "Talk");
-    stand.holds(true);
+    let (thread, other) = (talk(&w, "Talk"), talk(&w, "Other"));
+    let hand = |state: &str| stand.set(vec![pane("%1", "claude", HAND, state, json!({"delivery":"typed"}))]);
+    hand("working");
     assert_eq!(connect(&w, "one", &thread, HAND).0, 200);
+    let session = route(&w, &thread)["session"].as_str().unwrap().to_owned();
+    key(&w, &session);
+    let claim = call(&w, &session, "hook-claims", Some(json!({"session":HAND})));
+    assert_eq!(claim, (200, json!({"text":null})), "a hook that asks anyway gets nothing");
+    let elsewhere = assign(&w, &other, "main");
+    stand.holds(true);
+    hand("idle");
     stand.asked();
-    page(&w, &thread, "While typing");
+    let start = Instant::now();
+    w.apply("elsewhere", "commander", elsewhere);
+    assert!(start.elapsed() < Duration::from_secs(5), "typing here held up another conversation");
     assert!(!w.directory.path().join("run/agent-company/pending").join(HAND).exists(), "a hook hands it nothing");
     std::thread::scope(|scope| {
         let leaving = scope.spawn(|| leave(&w, "leave", &thread));
@@ -160,10 +194,10 @@ fn disconnecting_waits_for_text_being_typed_and_nothing_is_typed_after_it() {
 }
 
 #[test]
-fn a_window_that_cannot_connect_says_why_and_is_refused() {
+fn a_terminal_with_another_role_cannot_connect_and_a_connected_one_takes_no_other_role() {
     let (w, stand) = hand_opened();
     let (thread, other) = (talk(&w, "Talk"), talk(&w, "Other"));
-    let (_, listed) = call(&w, &format!("?thread={thread}"), None);
+    let (_, listed) = call(&w, "commander", &format!("connect?thread={thread}"), None);
     let why: Vec<&str> = listed["panes"].as_array().unwrap().iter().map(|one| one["obstacle"].as_str().unwrap_or_default()).collect();
     assert!(matches!(why[..], ["", shared, agy, main] if shared.contains("does not say for certain") && agy.contains("cannot type into agy") && main.contains("main's own session")), "{listed}");
     let refused = |key: &str, thread: &str, provider: &str, why: &str| {
@@ -172,13 +206,30 @@ fn a_window_that_cannot_connect_says_why_and_is_refused() {
     };
     refused("changed", &thread, "thread-shown-earlier", "no longer runs");
     w.apply("task", "commander", json!({"operation":"open","title":"Task","body":"Do.","requirements":"Done.","consumer":"commander","session":null}));
-    refused("task", "ws-task-task", HAND, "cannot take a terminal");
+    refused("task", "ws-task-task", HAND, "Only a conversation that main holds");
     assert_eq!(connect(&w, "one", &thread, HAND).0, 200);
     refused("twice", &other, HAND, "already receives");
-    let session = route(&w, &thread)["session"].clone();
+    let session = route(&w, &thread)["session"].as_str().unwrap().to_owned();
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("end-main", "commander", json!({"operation":"revoke_commission","commission":"commission","reason":"Next main"}));
+    w.apply("twin", "commander", json!({"operation":"register","session":"twin","engine":"claude","provider_session":HAND,"label":"twin"}));
+    let roles = [
+        ("grant", json!({"operation":"grant","session":session,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Work"})),
+        ("enrol", json!({"operation":"commission","role":"main","sessions":["twin"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Next main"})),
+        ("assign", assign(&w, &other, &session)),
+        ("discuss", json!({"operation":"discuss","target":{"kind":"main"},"body":"New talk","session":session})),
+    ];
+    for (key, command) in &roles {
+        let (status, body) = call(&w, "commander", "commands", Some(json!({"key":key,"command":command})));
+        assert!(status == 409 && body["error"].as_str().unwrap().contains("disconnect it first"), "{key}: {status} {body}");
+    }
     leave(&w, "leave", &thread);
-    w.apply("grant", "commander", json!({"operation":"grant","session":session,"scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Fixture grant"}));
+    let [grant, others @ ..] = roles;
+    w.apply(grant.0, "commander", grant.1);
     refused("granted", &thread, HAND, "under a grant");
+    for (key, command) in others {
+        w.apply(key, "commander", command);
+    }
     stand.set(vec![pane("%1", "claude", HAND, "idle", json!({"delivery":"typed","state_approx":true}))]);
     refused("vague", &thread, HAND, "does not say for certain");
 }

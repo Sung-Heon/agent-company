@@ -1,18 +1,15 @@
 use super::{Actor, ApiResult, App, Arc, Extension, Json, State, blocking, json};
 use crate::{
-    journal, storage,
+    storage,
     workspace::{
         Result, connection,
         delivery::overlord::{self, Pane},
-        store, terminal, threads,
-        types::{Command, Request, Session, Target},
+        store,
     },
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Deserialize;
-use std::{path::Path, sync::Mutex};
-
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+use std::path::Path;
 
 #[derive(Deserialize)]
 pub(super) struct Conversation {
@@ -27,30 +24,14 @@ pub(super) struct Choice {
     provider_session: String,
 }
 
-fn generation_main_holds(db: &Connection, thread: &str) -> Result<u64> {
-    let (generation, role): (i64, Option<String>) = db.query_row(
-        "SELECT generation,route_role FROM workspace_threads WHERE id=?1",
+fn generation_main_holds(db: &Connection, thread: &str) -> Result<i64> {
+    db.query_row(
+        "SELECT generation FROM workspace_threads WHERE id=?1 AND route_role='main'
+         AND json_extract(target,'$.kind')<>'task' AND id NOT GLOB 'terminal-thread-*'",
         [thread],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    if thread.starts_with(terminal::THREADS)
-        || matches!(threads::target(db, thread)?, Target::Task { .. })
-    {
-        return Err("A task or main's own terminal conversation cannot take a terminal.".into());
-    }
-    if role.as_deref() != Some("main") {
-        return Err("Another session already receives this conversation.".into());
-    }
-    Ok(u64::try_from(generation)?)
-}
-
-fn registered(db: &Connection, provider: &str) -> Result<Vec<Session>> {
-    journal::store::query(
-        db,
-        "SELECT document FROM workspace_sessions
-         WHERE json_extract(document,'$.provider_session')=?1 ORDER BY id",
-        [provider],
+        |row| row.get(0),
     )
+    .map_err(|_| "Only a conversation that main holds can take a terminal.".into())
 }
 
 fn obstacle(db: &Connection, pane: &Pane, panes: &[Pane]) -> Result<Option<String>> {
@@ -72,33 +53,13 @@ fn obstacle(db: &Connection, pane: &Pane, panes: &[Pane]) -> Result<Option<Strin
     if ac_agents::agent(agent).is_none() {
         return Ok(Some(format!("ac cannot read what {agent} answers.")));
     }
-    let known = registered(db, provider)?;
-    let [session] = known.as_slice() else {
-        return Ok((!known.is_empty()).then(|| "This session is registered twice.".into()));
-    };
-    Ok(db
-        .query_row(
-            "SELECT CASE
-                 WHEN EXISTS(SELECT 1 FROM workspace_commissions c, json_each(c.document,'$.sessions') s
-                     WHERE c.revoked_at IS NULL AND s.value=?1) THEN 'This is main''s own session.'
-                 WHEN EXISTS(SELECT 1 FROM workspace_grants WHERE session=?1 AND revoked_at IS NULL)
-                     THEN 'This session is working under a grant from main.'
-                 WHEN EXISTS(SELECT 1 FROM workspace_threads WHERE session=?1)
-                     THEN 'This session already receives a conversation.' END",
-            [&session.id],
-            |row| row.get(0),
-        )
-        .optional()?
-        .flatten())
+    connection::other_duty(db, provider, None)
 }
 
-fn only_the_commander(actor: &str) -> Result<()> {
-    (actor == "commander")
-        .then_some(())
-        .ok_or_else(|| "Only the commander connects a terminal.".into())
-}
-
-fn local_panes(app: &App) -> Result<Vec<Pane>> {
+fn local_panes(app: &App, actor: &str) -> Result<Vec<Pane>> {
+    if actor != "commander" {
+        return Err("Only the commander connects a terminal.".into());
+    }
     let (base, _) = app
         .overlord
         .as_ref()
@@ -122,8 +83,7 @@ pub(super) async fn choices(
     super::Query(Conversation { thread }): super::Query<Conversation>,
 ) -> ApiResult {
     blocking(move || {
-        only_the_commander(&actor)?;
-        let panes = local_panes(&app)?;
+        let panes = local_panes(&app, &actor)?;
         let db = storage::read_database(&app.root.join("journal.sqlite3"))?;
         generation_main_holds(&db, &thread)?;
         let rows = panes
@@ -148,9 +108,7 @@ pub(super) async fn connect(
     Json(choice): Json<Choice>,
 ) -> ApiResult {
     blocking(move || {
-        only_the_commander(&actor)?;
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        let panes = local_panes(&app)?;
+        let panes = local_panes(&app, &actor)?;
         let provider = choice.provider_session;
         let pane = panes
             .iter()
@@ -161,40 +119,28 @@ pub(super) async fn connect(
         if let Some(obstacle) = obstacle(&db, pane, &panes)? {
             return Err(obstacle.into());
         }
-        let apply = |step: &str, command: Command, origin| {
-            let request = Request {
-                key: format!("{step}-{}", choice.key),
-                actor: actor.clone(),
-                acting: None,
-                command,
-            };
+        let apply = |step: &str, command, origin| {
+            let key = format!("{step}-{}", choice.key);
+            let request = json!({"key":key,"actor":actor,"command":command});
+            let request = serde_json::from_value(request)?;
             store::apply_from(&app.root, &request, "authenticated_workspace", origin)
         };
-        let session = match registered(&db, &provider)?.pop() {
-            Some(session) => session.id,
-            None => {
-                let digest = storage::digest(provider.as_bytes());
-                let id = format!("{}-{}", pane.agent, &digest[..16]);
-                let command = Command::Register {
-                    session: id.clone(),
-                    engine: pane.agent.clone(),
-                    provider_session: provider,
-                    label: format!("{} in {}", pane.agent, folder(pane)),
-                };
-                apply("register", command, None)?;
-                id
-            }
-        };
-        let command = Command::Assign {
-            thread: choice.thread,
-            generation,
-            expected: None,
-            session: Some(session),
-            reason: "The commander connected this terminal session.".into(),
-            resume_report: None,
-            resume_trigger: None,
-            seat_ready: None,
-        };
+        let known: Option<String> = db.query_row(
+            "SELECT max(id) FROM workspace_sessions
+             WHERE json_extract(document,'$.provider_session')=?1",
+            [&provider],
+            |row| row.get(0),
+        )?;
+        let digest = storage::digest(provider.as_bytes());
+        let session = known.clone().unwrap_or(format!("{}-{}", pane.agent, &digest[..16]));
+        if known.is_none() {
+            let label = format!("{} in {}", pane.agent, folder(pane));
+            let command = json!({"operation":"register","session":session,"engine":pane.agent,
+                "provider_session":provider,"label":label});
+            apply("register", command, None)?;
+        }
+        let command = json!({"operation":"assign","thread":choice.thread,"generation":generation,
+            "expected":null,"session":session,"reason":"The commander connected this terminal session."});
         let receipt = apply("connect", command, Some(connection::ORIGIN))?;
         let local = format!("http://{}/agent-company", app.address);
         super::refresh_markers(&app.root, &local, super::Mark::Refresh)?;

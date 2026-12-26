@@ -247,15 +247,16 @@ Recent reads the newest 50 terminal words apart from the newest 50 written on th
 The commander can connect one session they opened by hand to a conversation that main holds, and nothing else connects one.
 Connecting registers the session when needed and assigns it the conversation; the server marks that receipt `origin: connect`.
 The connection lasts from that receipt to the next assignment or return of the same conversation in the request log.
-The same pass copies what the commander typed in that terminal and the closing answers, only when both were said inside the connection, whoever holds the conversation when the pass runs.
-So words from before, from a gap between two connections and an answer finished after disconnecting are never copied, and a restart loses nothing.
+While it lasts, no session of the same provider session takes a second conversation, a grant or a main commission until the commander disconnects it; one rule refuses that inside the transaction of every command and tells the board why a terminal cannot connect.
+The same pass copies what the commander typed in that terminal and the closing answers, only when both were said inside the connection, whoever holds the conversation when the pass runs; so words from a gap or an answer finished after disconnecting are never copied, and a restart loses nothing.
 
-The connected session is typed only what the commander wrote and nobody had read, and everything written after connecting.
-Its typed text asks for an answer in the terminal; the pass finds that answer by the delivery id the text names and stores it as the reply to that message.
-The mid-turn hook stays off for it, because text handed over by a hook leaves no turn whose answer could be found.
-A route change waits while text is being typed, so nothing is typed after a disconnect has answered; a landing returns only task conversations and does not wait.
+The connected session is typed commander text whose latest version nobody had read, and everything written or amended after connecting.
+Its typed text asks for an answer in the terminal; the pass finds that answer by the delivery id the text names and stores it with the version of each message it answers, so a later amendment is typed and answered again.
+The mid-turn hook is handed nothing for it, neither a marker nor a claim, because text handed over by a hook leaves no turn whose answer could be found.
+Typing into it and moving its conversation exclude each other, so nothing is typed after a disconnect has answered; every other delivery and route change goes on meanwhile.
+The claim reads the connection in its own transaction and leaves the text for a later round when a move is waiting; a move carries the generation its caller read, so it cannot miss a connection made before that reading.
 
-After a disconnect main receives the words nobody answered; copied words owe no web reply and stay out of the brief and the home.
+After a disconnect main receives the versions nobody answered; copied words owe no web reply and stay out of the brief and the home.
 When the session ends, the connection stays and nothing is typed until that session runs again or the commander disconnects.
 Request keys that start with `terminal-` are refused, because that prefix marks a copy.
 

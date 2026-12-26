@@ -173,12 +173,10 @@ fn owed(
         let comment: String = row.get(2)?;
         let digest: String = row.get(3)?;
         let reply_order: i64 = if !peer {
-            {
-                let connected = connections.iter().any(|one| one.thread == thread);
-                replies.query_row(params![thread, session, follows_main, connected], |r| {
-                    r.get(0)
-                })?
-            }
+            let connected = connections.contains_key(&thread);
+            replies.query_row(params![thread, session, follows_main, connected], |r| {
+                r.get(0)
+            })?
         } else {
             db.prepare_cached(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o CROSS JOIN workspace_requests r ON r.key=o.id

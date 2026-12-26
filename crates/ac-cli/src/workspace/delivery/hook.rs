@@ -59,15 +59,15 @@ pub(in crate::workspace) fn mark(
         *held = generated::pending_commander(*held, !row.commander.is_empty());
     }
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
-    let connected: Vec<_> = connection::live(db)?
-        .into_iter()
-        .map(|c| c.session)
-        .collect();
+    let connected = connection::live(db)?;
     for (id, needs_hook) in &mut waiting {
         let session = session_list::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
-        *needs_hook = generated::hooked(*needs_hook, limited && !connected.contains(id));
+        *needs_hook = generated::hooked(
+            *needs_hook,
+            limited && !connected.values().any(|one| one == id),
+        );
         if *needs_hook {
             let named = validate_key(&session.provider_session).is_ok();
             if let (true, Ok(credential)) = (named, credentials::file(root, &session.id)) {
@@ -120,7 +120,7 @@ pub fn hand(root: &Path, actor: &str, provider: &str, checks: Checks) -> Result<
         channel,
         checks,
     )?;
-    Ok(json!({"text": text.map(|(_, text)| text)}))
+    Ok(json!({"text": text.map(|(_, text, _)| text)}))
 }
 
 pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> Result<Value> {

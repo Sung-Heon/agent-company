@@ -349,7 +349,7 @@ pub fn threads(
                 latest_sequence: latest.get(&thread.id).copied().unwrap_or(0),
                 done,
                 interpretation,
-                connected: connections.iter().any(|one| one.thread == thread.id),
+                connected: connections.contains_key(&thread.id),
                 derived: made.of(&thread.id, &by_task),
                 thread,
             })
