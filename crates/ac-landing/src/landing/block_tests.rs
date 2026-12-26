@@ -33,7 +33,8 @@ fn blocking_a_report_releases_the_lane_and_keeps_its_reason() {
     release_fence(&db, &work).unwrap();
     let fences = "DELETE FROM landing_install_fence";
     assert_eq!(db.execute(fences, []).unwrap(), 0);
-    assert!(saved["blocked_until"].as_u64().unwrap() > 0);
+    let until = saved["blocked_until"].as_u64().unwrap();
+    assert!(until.abs_diff(now_ms() / 1000 + 300) < 60, "{until}");
     let pass = checks::Pass::default();
     let now = serde_json::json!({"blocked":"reason","blocked_until": u64::MAX});
     let priority = pass

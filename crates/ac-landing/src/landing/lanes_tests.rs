@@ -16,6 +16,12 @@ fn two_lanes_are_filled_resumed_and_outlive_each_others_end() {
     for (_, work) in &reports[..2] {
         bind(&db, work, &"a".repeat(40), &"b".repeat(40)).unwrap();
     }
+    let (mut others, mut withdrawn) = (reports.clone(), Vec::new());
+    assert!(orphaned(&db, &reports[1].1, &mut others, &mut withdrawn).unwrap());
+    assert_eq!(
+        (others.len(), withdrawn[0].1.clone()),
+        (2, identity.clone())
+    );
     drop(db);
     let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
     assert_eq!(pick(&db), ["first-report", "second-report"]);

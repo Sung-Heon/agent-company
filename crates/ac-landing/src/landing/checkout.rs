@@ -77,11 +77,7 @@ pub fn ensure_commit(repo: &Path, commit: &str) -> Result<()> {
 }
 
 pub(super) fn main_ref(repo: &Path) -> Result<String> {
-    let main = line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])?;
-    if !oid(&main) {
-        return Err("Fetched main is not a commit".into());
-    }
-    Ok(main)
+    line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
 }
 
 pub(super) fn fetch_ref(repo: &Path, reference: &str) -> Result<()> {

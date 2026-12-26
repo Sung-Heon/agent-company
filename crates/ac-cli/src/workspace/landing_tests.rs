@@ -95,23 +95,24 @@ impl Fixture {
 
     fn holding(
         &self,
+        main: &str,
         checkout: PathBuf,
         holders: &dyn Fn() -> Result<Vec<holdings::HeldSince>>,
     ) -> Vec<String> {
         let mut db = storage::database(&self.root.join("journal.sqlite3")).unwrap();
         let slug = "ac".into();
         let scope = Scope { slug, checkout };
-        settle(store::landing(&self.root), &mut db, "main", &scope, holders).unwrap()
+        settle(store::landing(&self.root), &mut db, main, &scope, holders).unwrap()
     }
 
     fn sweep(&self, holders: Option<&[holdings::HeldSince]>) -> Vec<String> {
-        self.holding(self.root.clone(), &|| {
+        self.holding("main", self.root.clone(), &|| {
             Ok(holders.ok_or("no reading")?.to_vec())
         })
     }
 
     fn sweep_in(&self, checkout: &std::path::Path) -> Vec<String> {
-        self.holding(checkout.to_owned(), &|| Ok(Vec::new()))
+        self.holding("main", checkout.to_owned(), &|| Ok(Vec::new()))
     }
 
     fn phase(&self) -> String {
@@ -279,6 +280,10 @@ fn a_refused_handoff_changes_nothing_and_says_why() {
         [format!("task:{TASK}")],
     )
     .unwrap();
+    assert!(
+        f.holding("worker-a", f.root.clone(), &|| Ok(Vec::new()))
+            .is_empty()
+    );
     let reasons = f.sweep(NEVER);
     assert_eq!(reasons.len(), 1, "{reasons:?}");
     assert!(
@@ -390,7 +395,7 @@ fn the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart() {
         Some(now),
     )];
     let reads = Cell::new(0);
-    let reasons = f.holding(f.root.clone(), &|| {
+    let reasons = f.holding("main", f.root.clone(), &|| {
         reads.set(reads.get() + 1);
         if reads.get() == 1 {
             return Ok(Vec::new());

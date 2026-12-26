@@ -169,7 +169,6 @@ pub(super) fn step(
         }
         Some("done") => {
             release_fence(&tx, work)?;
-            super::rerun::forget(&tx, work)?;
             tx.execute(
                 "UPDATE landing_progress SET status='done' WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
@@ -177,7 +176,6 @@ pub(super) fn step(
         }
         Some("retry") => {
             release_fence(&tx, work)?;
-            super::rerun::forget(&tx, work)?;
             retry(&tx, app, actor, work, &observed)?;
         }
         Some("wait")

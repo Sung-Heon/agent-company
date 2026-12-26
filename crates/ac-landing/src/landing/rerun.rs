@@ -84,14 +84,6 @@ pub(super) fn withdrawn(db: &Connection, work: &Work, ended: &Value) -> Result<b
     Ok(row.is_some_and(|(run, age)| unseen(Some((run.as_deref(), age.unsigned_abs())), ended)))
 }
 
-pub(super) fn forget(db: &Connection, work: &Work) -> Result<()> {
-    db.execute(
-        "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
-        params![work.task, work.report],
-    )?;
-    Ok(())
-}
-
 pub(super) fn request(run_id: &str) -> Result<()> {
     ours().rerun(run_id)
 }

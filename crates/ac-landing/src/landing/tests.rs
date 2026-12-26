@@ -27,6 +27,16 @@ fn a_forked_descriptor_does_not_extend_the_previous_pass() {
 }
 
 #[test]
+fn only_the_commissioned_main_manages_a_task() {
+    let board = Board::new(&["task"]);
+    board.register("former");
+    board.register("main");
+    board.main("main");
+    assert!(queue::manages(&board.db, "main", "task").unwrap());
+    assert!(!queue::manages(&board.db, "former", "task").unwrap());
+}
+
+#[test]
 fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipts() {
     use crate::storage;
 

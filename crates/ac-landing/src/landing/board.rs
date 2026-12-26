@@ -106,3 +106,48 @@ fn only_a_finished_landing_with_a_whole_receipt_counts_as_reviewed() -> Result<(
     assert_eq!(read, [row("a", "c1", true), row("b", "c2", false)]);
     Ok(())
 }
+
+#[test]
+fn standing_judges_the_latest_report_by_the_gate_and_request_its_journal_already_holds() {
+    let board = super::tests::Board::new(&["passed", "unchecked", "unasked"]);
+    let db = &board.db;
+    db.execute_batch(
+        "CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL);
+         CREATE TABLE landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL);",
+    )
+    .unwrap();
+    for task in ["passed", "unchecked", "unasked"] {
+        let asked = if task == "unasked" {
+            "other"
+        } else {
+            "ac:queue"
+        };
+        let report = |id: String| {
+            serde_json::json!({"id":id,"sortie":"take","actor":"worker","outcome":"delivered","summary":"Done","recorded_at":"2026-12-19T00:00:00Z",
+                "basis":{"mission_revision":1,"revision":1,"generation":0},"evidence":[{"reference":asked,"observation":"routine"}]})
+        };
+        let reports = serde_json::json!([report(format!("{task}-old")), report(task.into())]);
+        db.execute(
+            "UPDATE tasks SET document=json_set(document,'$.state.phase','reported','$.latest_report',id,'$.reports',json(?2)) WHERE id=?1",
+            [task, &reports.to_string()],
+        )
+        .unwrap();
+        if task != "unchecked" {
+            db.execute("INSERT INTO workspace_report_gates(report,status,observation,recorded_at) VALUES(?1,'pass','','')", [task])
+                .unwrap();
+        }
+    }
+    let journal = crate::board::history::journal(db, board.root()).unwrap();
+    let landing = standing(db, &journal).unwrap();
+    assert!(!landing.enabled);
+    let mut read: Vec<_> = landing
+        .reports
+        .iter()
+        .map(|(id, q)| (&**id, q.eligible))
+        .collect();
+    read.sort_unstable();
+    assert_eq!(
+        read,
+        [("passed", true), ("unasked", false), ("unchecked", false)]
+    );
+}

@@ -62,7 +62,7 @@ impl Board {
     }
 
     pub fn main(&self, session: &str) {
-        let commission = json!({"role":"main","sessions":[session],"scope":{"kind":"company"},"capabilities":["manage"],
+        let commission = json!({"id":"main","issuer":"commander","recorded_at":AT,"role":"main","sessions":[session],"scope":{"kind":"company"},"capabilities":["manage"],
             "source":{"session":"ac.workspace","event":"open","snapshot":"0"},"reason":"Fixture"});
         self.db
             .execute(

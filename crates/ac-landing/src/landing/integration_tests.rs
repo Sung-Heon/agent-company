@@ -19,7 +19,11 @@ fn an_advanced_main_rebuilds_the_report_while_a_conflict_or_a_replaced_main_hold
     let base = change("shared", "base");
     git(&["switch", "-qc", "report"]);
     let report = change("shared", "worker");
+    assert!(clean(repo).is_err(), "not on main");
     git(&["switch", "-q", "main"]);
+    clean(repo).unwrap();
+    fs::write(repo.join("untracked"), "").unwrap();
+    assert!(clean(repo).is_err(), "not committed");
     let original = integrate(repo, &base, &report).unwrap().unwrap();
     let next = change("other", "upstream");
     let rebuilt = integrate(repo, &next, &report).unwrap().unwrap();

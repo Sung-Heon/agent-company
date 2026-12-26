@@ -146,11 +146,22 @@ fn receipt_for_another_base_stops_before_reservation() {
     assert!(run(&refused, "report", &fresh).is_err());
     assert!(!dir.join("sent").exists() && !hold.exists());
     let source = Source::Manual(Some(("report", &fresh)));
-    let mut invalid = view.clone();
-    invalid["journal"]["tasks"][0]["reports"][0]["evidence"][0]["observation"] = json!(format!(
-        "Reviewed head: {HEAD}, Base: {TRIAL}, review SHA256 x"
-    ));
-    assert!(run(&invalid, "report", &fresh).is_err());
+    let same_base = altered["observation"]
+        .as_str()
+        .unwrap()
+        .replace(TRIAL, BASE);
+    for (key, value) in [
+        (
+            "observation",
+            format!("Reviewed head: {HEAD}, Base: {TRIAL}, review SHA256 x"),
+        ),
+        ("observation", same_base),
+        ("reference", "another review".into()),
+    ] {
+        let mut invalid = view.clone();
+        invalid["journal"]["tasks"][0]["reports"][0]["evidence"][0][key] = json!(value);
+        assert!(run(&invalid, "report", &fresh).is_err(), "{value}");
+    }
     store(
         dir,
         "next-comments",
