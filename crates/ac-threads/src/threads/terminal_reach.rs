@@ -58,11 +58,13 @@ fn load_one(
             .ok()
             .filter(|f| f.deliveries_read)
     };
+    let archived = || source_at(&hook, root, provider_session).ok();
+    let mut seen = archived();
     let mut found = read();
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
     let hooks =
         |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
-    let refreshed = refresh_log(
+    let mut refreshed = refresh_log(
         (root, recorded),
         provider_session,
         &hook,
@@ -71,7 +73,12 @@ fn load_one(
     );
     let mut pending = refreshed.pending;
     let mut log = refreshed.log;
-    if refreshed.imported {
+    let mut stale = refreshed.imported;
+    for _ in 0..3 {
+        if !stale && archived() == seen {
+            break;
+        }
+        (stale, seen) = (false, archived());
         found = read();
         let fallback = hooks(&found);
         (pending, log) = refreshed.settled((root, recorded), provider_session, fallback, budget);
@@ -103,7 +110,11 @@ pub(crate) fn catch_up(store: Store) {
 }
 
 pub(crate) fn source(root: &Path, session: &str) -> crate::threads::Result<String> {
-    let log = log_of(&input_db_path(), session);
+    source_at(&input_db_path(), root, session)
+}
+
+fn source_at(hook: &Path, root: &Path, session: &str) -> crate::threads::Result<String> {
+    let log = log_of(hook, session);
     let archive = crate::storage::read_database(&root.join("conversations.sqlite3"))?;
     let last: Option<i64> = archive.query_row(
         "SELECT MAX(sequence) FROM events WHERE session_id=?1",
@@ -122,25 +133,25 @@ struct Refreshed {
 
 impl Refreshed {
     fn settled(
-        mut self,
+        &mut self,
         store: Store,
         session: &str,
         fallback: HookInputs,
         budget: &mut Budget,
     ) -> (Option<u64>, Log) {
-        let Some((agent, path, mut watch)) = self.located.take() else {
+        let Some((agent, path, watch)) = &mut self.located else {
             return (self.pending, self.log);
         };
         watch.imported();
-        let head = archived_head(store.0, session, &path);
+        let head = archived_head(store.0, session, path);
         let log = watch.log(head.as_ref(), budget);
         let tail = TailRead {
-            agent: &agent,
+            agent,
             store,
             session,
-            log: &path,
+            log: path,
         };
-        let (pending, _) = pending_for(&tail, head.as_ref(), &watch, log, fallback, budget);
+        let (pending, _) = pending_for(&tail, head.as_ref(), watch, log, fallback, budget);
         (pending, log)
     }
 }

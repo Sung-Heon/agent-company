@@ -269,7 +269,7 @@ fn length_without_git_falls_back_to_500() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("size facts unavailable"));
     fs::write(&source, "x\n".repeat(500)).unwrap();
     for path in [
-        "crates/ac-cli/src/workspace/worker/rotation_generated.rs",
+        "crates/ac-worker/src/worker/rotation_generated.rs",
         "web/src/board.generated.ts",
     ] {
         let file = dir.path().join(path);

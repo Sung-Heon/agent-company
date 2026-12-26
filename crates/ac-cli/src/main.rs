@@ -21,7 +21,7 @@ fn run() -> Result<bool, String> {
     let done = |ran: ac_agents::Result<()>| ran.map(|()| true).map_err(|error| error.to_string());
     match args.first().map(String::as_str) {
         Some("mutation") => mutation::run(rest).map_err(|error| error.to_string()),
-        Some("vault") => workspace::vault::run(rest).map_err(|error| error.to_string()),
+        Some("vault") => ac_worker::vault::run(rest).map_err(|error| error.to_string()),
         Some("tailscale") => done(workspace::tailscale::run(rest)),
         Some("workspace") => done(workspace::run(rest)),
         Some("worker") => match workspace::check_worker(rest) {

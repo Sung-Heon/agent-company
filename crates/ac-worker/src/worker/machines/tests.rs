@@ -1,0 +1,404 @@
+use super::survey::{LOCAL, PEERS, Reading};
+use super::*;
+use crate::worker::accounts;
+use crate::worker::ledger;
+use crate::worker::machines::survey::Survey;
+use crate::worker::rotation_generated::Mobility;
+use serde_json::json;
+use std::fs;
+
+pub(super) fn reports(records: &[(&str, &str, &str)]) -> (Journal, [Session; 1]) {
+    let basis = json!({"mission_revision":1,"revision":1,"generation":1});
+    let task = |id: &str, outcome: &str, owner: &str| {
+        serde_json::from_value(json!({
+            "id":id, "mission":"mission","state":{"revision":1,"generation":1,"phase":"reported"},
+            "revisions":[],"assessments":[],
+            "sorties":[{"id":"start","owner":owner,"basis":basis,"recorded_at":"0"}],
+            "reports":[{"id":id,"actor":"s","sortie":"start","basis":basis,"outcome":outcome,
+                "summary":"Fixture","evidence":[],"recorded_at":id}]
+        }))
+        .unwrap()
+    };
+    let journal = Journal {
+        schema: "fixture",
+        store: String::new(),
+        observed_at: String::new(),
+        missions: vec![],
+        outcomes: vec![],
+        entries: vec![],
+        tasks: records
+            .iter()
+            .map(|&(id, outcome, owner)| task(id, outcome, owner))
+            .collect(),
+    };
+    let sessions = [Session {
+        id: "s".into(),
+        engine: "codex".into(),
+        provider_session: "p".into(),
+        label: "test".into(),
+        registered_at: "0".into(),
+    }];
+    (journal, sessions)
+}
+
+#[test]
+fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (journal, sessions) = reports(&[
+        ("2", "delivered", "s"),
+        ("1", "delivered", "s"),
+        ("3", "delivered", "s"),
+        ("4", "waiting", "s"),
+        ("5", "delivered", "other"),
+    ]);
+    let mut notes: Vec<_> = journal
+        .tasks
+        .iter()
+        .map(
+            |t| json!({"host":"remote","agent":"codex","session":"s","task":t.id,"test":t.id=="3"}),
+        )
+        .collect();
+    let path = root.join("worker-runs.json");
+    let peers = BTreeMap::from([("remote".to_owned(), None)]);
+    let read = || history::collect(root, &journal, &sessions, "local", &peers);
+    fs::write(&path, serde_json::to_vec(&notes).unwrap()).unwrap();
+    let rows = read();
+    let row = &rows[&("remote".into(), "codex".into())];
+    assert_eq!(json!(row.last)["task"], "2");
+    assert_eq!(json!(row.test)["task"], "3");
+    let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
+    let origin = || json!(local()[&("remote".into(), "codex".into())].last)["seat_start"].clone();
+    let db = rusqlite::Connection::open(root.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT; CREATE TABLE start_waits(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,cause TEXT NOT NULL) STRICT; INSERT INTO seat_starts VALUES('s','2',1,'confirmed'); INSERT INTO start_waits VALUES('t','r','seat',4102444800,'old');").unwrap();
+    assert_eq!(origin(), true);
+    fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
+    assert_eq!(origin(), serde_json::Value::Null);
+    notes[0]["host"] = json!("local");
+    fs::write(&path, serde_json::to_vec(&notes).unwrap()).unwrap();
+    assert!(read().is_empty());
+    for note in &mut notes {
+        note["host"] = json!("remote");
+        note["agent"] = json!("opencode");
+    }
+    fs::write(&path, serde_json::to_vec(&notes).unwrap()).unwrap();
+    assert!(read().is_empty());
+}
+
+#[test]
+fn a_remote_start_counts_only_after_its_peer_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (journal, sessions) = reports(&[("1", "delivered", "s")]);
+    let peers = BTreeMap::from([("remote".to_owned(), None)]);
+    let note = || {
+        fs::write(
+            root.join("worker-runs.json"),
+            json!([{"host":"remote","agent":"codex","session":"s","task":"1","test":false}])
+                .to_string(),
+        )
+        .unwrap();
+    };
+    note();
+    let seat_start = || {
+        let rows = history::collect(root, &journal, &sessions, "local", &peers);
+        let row = &rows[&("remote".into(), "codex".into())];
+        json!(row.last)["seat_start"].clone()
+    };
+    assert_eq!(
+        seat_start(),
+        json!(false),
+        "every peer start writes the ledger, so without one there was none"
+    );
+    let db = ledger::write(root).unwrap();
+    db.execute(
+        "INSERT INTO peer_starts(name,task,host,expected,generation,reserved_at,agent,state) VALUES('s','1','remote','{}',1,1,'codex','reserved')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        json!(null),
+        "an unfinished registration is neither automatic nor manual"
+    );
+    db.execute(
+        "UPDATE peer_starts SET state='registered' WHERE name='s'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        json!(true),
+        "the controller registered this peer start"
+    );
+    db.execute("UPDATE peer_starts SET task='2' WHERE name='s'", [])
+        .unwrap();
+    assert_eq!(
+        seat_start(),
+        json!(false),
+        "another task's registration cannot claim this report"
+    );
+    db.execute(
+        "UPDATE peer_starts SET task='1', state='finished' WHERE name='s'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        json!(true),
+        "a finished start keeps its recorded delivery"
+    );
+    fs::remove_file(root.join("worker-runs.json")).unwrap();
+    assert_eq!(
+        seat_start(),
+        json!(true),
+        "the ledger alone attributes the report when the attribution write was lost"
+    );
+    drop(db);
+    note();
+    fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
+    assert_eq!(
+        seat_start(),
+        json!(null),
+        "an unreadable ledger is unknown, never manual"
+    );
+}
+
+#[test]
+fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let survey = json!({"host":"local","checked_at":now_ms(),"agents":{}});
+    fs::write(root.join(LOCAL), json!([survey, ["peer"]]).to_string()).unwrap();
+    let mut peer = json!({"host":"other","checked_at":1,"agents":{}});
+    let save =
+        |s: &serde_json::Value| fs::write(root.join(PEERS), json!({"peer":s}).to_string()).unwrap();
+    save(&peer);
+    assert!(readings(root).1["peer"].is_none());
+    peer["host"] = json!("peer");
+    save(&peer);
+    let tag1 = tag(root);
+    save(&peer);
+    assert_eq!(tag1, tag(root));
+    assert_eq!(readings(root).1["peer"].as_ref().unwrap().checked_at, 1);
+    let account = json!({"updated_at": 1000, "windows": [
+        {"remaining": 20, "resets_at": 9}, {"remaining": 10, "resets_at": 5}, {"remaining": 5, "resets_at": 8}
+    ]});
+    let q = accounts::observed(&account, 4999).unwrap();
+    assert_eq!(q.reset_at, Some(5000));
+}
+
+#[test]
+fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
+    let at = now_ms();
+    let pair = ["opencode/a-free".to_owned(), "opencode-go/a".to_owned()];
+    let model = ["deepseek/listed".to_owned()];
+    let reading = |free: bool| -> Reading {
+        let mut value = json!({"profile":"recognized","observer":true,"configured":true,
+            "quota":{"positive":false,"updated_at":at,"reset_at":null}});
+        if free {
+            value["free"] = json!(true);
+        }
+        serde_json::from_value(value).unwrap()
+    };
+    assert!(!reading(false).fit("opencode", &pair, false, true, at));
+    assert!(reading(true).fit("opencode", &pair, false, true, at));
+    assert!(
+        !serde_json::to_value(reading(false))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("free")
+    );
+    let old: Reading = serde_json::from_value(json!({"profile":"recognized","observer":true,
+        "configured":true,"quota":{"positive":true,"updated_at":at,"reset_at":null}}))
+    .unwrap();
+    assert!(!old.fit("opencode", &pair, false, true, at));
+    assert!(old.fit("codex", &[], false, true, at));
+    let expired: Reading = serde_json::from_value(json!({"profile":"recognized","observer":true,
+        "configured":true,"quota":{"positive":true,"updated_at":at-2_000_000,"reset_at":null}}))
+    .unwrap();
+    assert!(!expired.fit("codex", &[], false, true, at));
+    assert!(!reading(true).fit("codex", &[], false, true, at));
+    let pi = |balance: Option<i64>| -> Reading {
+        let credits = balance.map(|amount| {
+            json!({
+                "observed_at": at, "error": null,
+                "snapshot": {
+                    "currency":"USD","balance_micros":amount,"credit_limit_micros":0,
+                    "available_balance_micros":amount,"model_credits":[],
+                    "key_status":"active","suspension_reason":null,"spending_limit":null
+                }
+            })
+        });
+        serde_json::from_value(json!({
+            "profile":"recognized","observer":true,"configured":true,"quota":null,
+            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true},
+            "credits":credits
+        }))
+        .unwrap()
+    };
+    let funded = pi(Some(1000));
+    assert!(funded.fit("pi", &model, false, true, at));
+    assert!(!pi(Some(0)).fit("pi", &model, false, true, at));
+    assert!(!pi(None).fit("pi", &model, false, true, at));
+    let mut credit = pi(Some(0));
+    let snapshot = credit.credits.as_mut().unwrap().snapshot.as_mut().unwrap();
+    snapshot.model_credits.push(credit::ModelCredit {
+        models: vec!["other/*".into()],
+        remaining_micros: 1000,
+        expires_at: at + 60_000,
+    });
+    assert!(!credit.fit("pi", &model, false, true, at));
+    assert!(credit.fit("pi", &["other/model".to_owned()], false, true, at));
+    let survey = |agents: serde_json::Value| -> Survey {
+        serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
+    };
+    let old_survey = survey(json!({"opencode": serde_json::to_value(&old).unwrap()}));
+    assert_eq!(old_survey.unrouted(), ["opencode"]);
+    assert_eq!(survey(json!({})).unrouted(), ["opencode"]);
+    assert!(
+        survey(json!({"opencode": serde_json::to_value(reading(true)).unwrap()}))
+            .unrouted()
+            .is_empty()
+    );
+    assert_eq!(
+        availability("opencode", Some(&old), &pair, false, true, at),
+        "No free-first model pair"
+    );
+}
+
+fn host_facts(mobility: Mobility, at: u64) -> facts::Facts {
+    facts::Facts {
+        observed_at: at,
+        mobility,
+        power: None,
+        charging: None,
+        intent: facts::Intent::Absent,
+        server: None,
+        load_per_mille: None,
+        cpus: None,
+        os: None,
+    }
+}
+
+#[test]
+fn a_surveyed_load_holds_starts_back_only_while_it_is_fresh() {
+    assert_eq!(
+        facts::load_per_mille("125.50 100.00 80.00 1/100 1", Some(36)),
+        Some(3486)
+    );
+    assert_eq!(
+        facts::load_per_mille("20.00 10.00 1.00 1/100 1", Some(36)),
+        Some(555)
+    );
+    assert_eq!(facts::load_per_mille("1.00 1.00 1.00", Some(0)), None);
+    let survey: Survey = serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
+        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","load_per_mille":3486,"cpus":36}}))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(survey.overloaded(1_010_000));
+    assert!(!survey.overloaded(1_061_000), "stale load stays unknown");
+    assert!(
+        !survey.overloaded(800_000),
+        "future skew over two minutes stays unknown"
+    );
+}
+
+#[test]
+fn between_surveys_only_the_host_facts_are_read_again() {
+    let mut last = None;
+    // Before any survey succeeded there is nothing to store and nothing is read.
+    assert_eq!(step(&mut last, None, |_| unreachable!()), None);
+    assert!(last.is_none());
+
+    let surveyed: Survey = serde_json::from_value(json!({"host":"desk","checked_at":5,
+        "agents":{"codex":{"profile":"recognized","observer":true,"configured":true,"quota":null}},
+        "machine":{"observed_at":5,"mobility":"fixed","intent":"absent"}}))
+    .unwrap();
+    let before = serde_json::to_value(&surveyed).unwrap();
+    assert_eq!(
+        step(
+            &mut last,
+            Some((surveyed, vec!["peer".into()])),
+            |_| unreachable!()
+        ),
+        Some(300)
+    );
+
+    // A failed or skipped survey keeps its time and CLI readings and replaces only the facts,
+    // read for the surveyed host.
+    let mut asked = String::new();
+    let next = step(&mut last, None, |host| {
+        asked = host.into();
+        host_facts(Mobility::Portable, 9)
+    });
+    assert_eq!((next, asked.as_str()), (Some(60), "desk"));
+    let ((kept, peers), _) = last.as_ref().unwrap();
+    let mut after = serde_json::to_value(kept).unwrap();
+    assert_eq!(after["machine"]["observed_at"], 9);
+    after["machine"] = before["machine"].clone();
+    assert_eq!((after, peers.clone()), (before, vec!["peer".to_owned()]));
+
+    // A fixed or unknown host goes back to the survey's cadence.
+    for mobility in [Mobility::Fixed, Mobility::Unknown] {
+        assert_eq!(
+            step(&mut last, None, |_| host_facts(mobility, 10)),
+            Some(300)
+        );
+    }
+}
+
+#[test]
+fn only_current_assignments_count_as_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut journal, sessions) = reports(&[("one", "delivered", "s")]);
+    let root = dir.path();
+    fs::write(
+        root.join("worker-runs.json"),
+        r#"[{"host":"local","agent":"codex","session":"s","task":"one","test":false}]"#,
+    )
+    .unwrap();
+    let count = |j: &Journal| {
+        history::collect(root, j, &sessions, "local", &BTreeMap::new())
+            [&("local".into(), "codex".into())]
+            .running
+            .len()
+    };
+    assert_eq!(count(&journal), 0);
+    journal.tasks[0].current_sortie = Some("start".into());
+    journal.tasks[0].state.phase = crate::journal::generated::Phase::Running;
+    assert_eq!(count(&journal), 1);
+}
+
+#[test]
+fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let read = |time| settings::peer_state(root, "peer", time);
+    ledger::note(root, "peer", "request", Some("PATH missing"), None);
+    assert_eq!(read(now_ms()), Some("peer service PATH failure"));
+    ledger::note(
+        root,
+        "peer",
+        "refusal",
+        Some("HTTP 403 private detail"),
+        None,
+    );
+    ledger::note(root, "peer", "request", None, None);
+    assert_eq!(read(now_ms()), Some("peer refused · HTTP 403"));
+    assert_eq!(read(now_ms() + 121_000), None);
+    let reason = rules::peer_idle(true, false, true, false, true);
+    ledger::note(
+        root,
+        "peer",
+        "request",
+        None,
+        Some(&json!({"reason":reason})),
+    );
+    assert_eq!(read(now_ms() + 121_000), Some("restart limit reached"));
+    let overloaded = json!({"reason":"overloaded"});
+    ledger::note(root, "busy", "request", None, Some(&overloaded));
+    let busy = |time| settings::peer_state(root, "busy", time);
+    assert_eq!(busy(now_ms()), Some("overloaded"));
+    assert_eq!(busy(now_ms() + 122_000), None);
+}

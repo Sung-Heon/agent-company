@@ -18,7 +18,7 @@ This tree uses pnpm here, as part of the workspace at the repository root: upstr
 When an upstream update changes `package-lock.json`, copy its `package.json` change, run `pnpm install --lockfile-only` at the root and compare the versions it resolves with upstream's lock.
 From the repository root, `cargo xtask install-overlord "$PWD/target/staged"` builds and installs the daemon without fetching another repository or changing the user service.
 See the [deployment and qualification record](<../../docs/design/reviews/Native Worker Observations.md>).
-The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) describes the runtime dependency.
+The [worker contract](<../../crates/ac-worker/src/worker/Worker Contract.md#automatic-rotation>) describes the runtime dependency.
 
 For local text fields, the optional `onpreview` callback projects a pending
 character through a copy of the Hangul state and `clearActiveChars` cancels

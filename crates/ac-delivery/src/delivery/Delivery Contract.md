@@ -61,7 +61,7 @@ A message leaves with its latest text.
 A receiver holds the latest text given, so an amendment before delivery leaves once.
 An amendment after giving an earlier text leaves once more as a correction naming when and what it replaces.
 Several amendments before delivery are one correction, and an author never receives a correction of its own message.
-Before reporting, a [worker](<../../../ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>) explicitly acknowledges selected main and commander texts posted or amended after its take on every still-assigned conversation for that task.
+Before reporting, a [worker](<../../../ac-worker/src/worker/Worker Contract.md#coordinating-active-work>) explicitly acknowledges selected main and commander texts posted or amended after its take on every still-assigned conversation for that task.
 
 The successful request sequence orders take and latest text even at identical timestamps.
 Main authorship belongs to the original post across handoffs.

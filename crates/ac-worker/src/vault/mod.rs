@@ -1,0 +1,351 @@
+//! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
+mod hidden;
+mod sealed;
+mod set;
+use super::Result;
+use serde_json::json;
+use std::{
+    collections::BTreeMap,
+    io::{self, IsTerminal, Read, Write},
+    path::Path,
+    process::{Command, Stdio},
+};
+
+const LIMIT: usize = 1024 * 1024;
+const WORKER_KEY_SLUG: &str = "ac";
+const WORKER_KEY_DESTINATION_PREFIX: &str = "worker-";
+
+pub fn worker_provider_key(home: &Path, agent: &str, variable: &str) -> Option<String> {
+    let destination = format!("{WORKER_KEY_DESTINATION_PREFIX}{agent}");
+    let document = sealed::Vault::open_for_reading(home, WORKER_KEY_SLUG, &destination)
+        .and_then(|vault| vault.read())
+        .ok()?;
+    let value = settings(&document).ok()?.get(variable)?.one_line?;
+    Some(value.to_owned())
+}
+
+pub fn optional_setting(
+    home: &Path,
+    slug: &str,
+    destination: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let keys = home.join(".config/agent-company/vault");
+    let data = home.join(".local/share/ac-vault");
+    if !keys.is_dir() || !data.is_dir() {
+        return Ok(None);
+    }
+    let document = match sealed::Vault::open_for_reading(home, slug, destination)
+        .and_then(|vault| vault.read())
+    {
+        Ok(document) => document,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    let values = settings(&document)?;
+    let Some(setting) = values.get(name) else {
+        return Ok(None);
+    };
+    if !setting.ready {
+        return Err(format!("Vault setting {name} is empty").into());
+    }
+    setting
+        .one_line
+        .map(|value| Some(value.to_owned()))
+        .ok_or_else(|| format!("Vault setting {name} must be a single-line value").into())
+}
+const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
+       ac vault set SLUG DESTINATION NAME [NAME ...]
+       ac vault deliver SLUG DESTINATION -- PROGRAM [ARG ...]
+
+import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
+NAME=value assignments, optional export and quoted values). No expansion.
+Each of up to 256 scopes gets a fresh key on replacement. Use a completed
+source file or a transport that detects truncation before forwarding input.
+set asks for each NAME with echo off. Wait for each prompt and enter one
+line without control characters. Editing keys are unsupported. Ctrl-C
+cancels without Enter. Other names keep their values. Without a terminal,
+give one line per NAME on stdin. Empty input, EOF or cancellation leaves
+the vault unchanged. Use import for worker profiles.
+verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
+list, import and rotate report names and nonempty flags. For ac worker-*
+the flags mean readable as a worker value here. Check profile admission
+with worker list on each machine.
+rotate changes the encryption key. Replace upstream values via import.
+delete removes this destination and its local keys. Backups are unaffected.
+deliver sends exact bytes to a trusted deployment receiver on stdin. Its
+output is discarded. The caller authorizes that program to read all values
+in this scope. Run only under a dedicated trusted account. Never supply
+values as arguments. Errors exit 2.
+
+Destinations of ac that begin with worker- hold the provider key of a
+worker CLI profile, named worker- and that CLI. A worker start on this
+machine reads the one variable its profile names, from a single line holding
+a plain bare value or plain quotes without a backslash. A space followed
+by # starts a comment after a bare value.
+
+Key files live under ~/.config/agent-company/vault and ciphertext under
+~/.local/share/ac-vault. Keep both private and back them up
+separately. Processes running as this user have access to both.";
+
+pub fn run(args: &[String]) -> Result<bool> {
+    if args == ["--help"] || args == ["-h"] {
+        println!("{HELP}");
+        return Ok(true);
+    }
+    let [op, slug, destination, rest @ ..] = args else {
+        return Err(HELP.into());
+    };
+    validate_target(slug, destination)?;
+    let worker = slug == WORKER_KEY_SLUG && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX);
+    let bytes = match (op.as_str(), rest) {
+        ("set", names @ [_, ..]) => return set::run(slug, destination, names),
+        ("import", []) => {
+            let input = input()?;
+            settings(&input)?;
+            sealed::Vault::open(slug, destination, true)?.replace(Some(&input))?
+        }
+        ("verify", []) => {
+            let candidate = input()?;
+            let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
+            return Ok(crate::storage::digest(&candidate) == crate::storage::digest(&bytes));
+        }
+        ("list", []) => sealed::Vault::open(slug, destination, false)?.read()?,
+        ("rotate", []) => sealed::Vault::open(slug, destination, false)?.replace(None)?,
+        ("delete", []) => {
+            sealed::Vault::open(slug, destination, false)?.delete()?;
+            return Ok(true);
+        }
+        ("deliver", [sep, program, args @ ..]) if sep == "--" => {
+            let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
+            let mut child = Command::new(program)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?;
+            let sent = child.stdin.take().unwrap().write_all(&bytes);
+            if !child.wait()?.success() || sent.is_err() {
+                return Err("Deployment receiver failed".into());
+            }
+            return Ok(true);
+        }
+        _ => return Err(HELP.into()),
+    };
+    writeln!(
+        io::stdout().lock(),
+        "{}",
+        json!({"slug":slug,"destination":destination,"settings":names(&bytes, worker)?})
+    )?;
+    Ok(true)
+}
+
+pub(crate) fn validate_target(slug: &str, destination: &str) -> Result<()> {
+    if !super::repositories::generated::slug(super::provider::generated::provider_kind(slug), slug)
+        || slug.len() > 32
+        || !destination.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || destination.len() > 63
+        || !destination
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err("Invalid repository slug or deployment destination".into());
+    }
+    Ok(())
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn bare_value(raw: &str) -> &str {
+    if raw.starts_with('#') {
+        return "";
+    }
+    raw.split_once(" #")
+        .map_or(raw, |(value, _)| value)
+        .trim_end()
+}
+
+fn decode(bytes: &[u8], target: &str) -> Result<Option<String>> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "Expected UTF-8 .env")?;
+    if text.contains('\0') {
+        return Err("Unexpected NUL in .env".into());
+    }
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    while let Some(line) = lines.next() {
+        let line = line.trim_start();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line
+            .strip_prefix("export")
+            .and_then(|s| s.strip_prefix(char::is_whitespace))
+            .unwrap_or(line);
+        let (name, raw) = line.split_once('=').ok_or("Expected NAME=value")?;
+        let name = name.trim();
+        let raw = raw.trim_start();
+        let value = if let Some(quote @ ('\'' | '"' | '`')) = raw.chars().next() {
+            let mut out = String::new();
+            let mut part = &raw[1..];
+            'quoted: loop {
+                let mut escaped = false;
+                let mut closed = None;
+                for (index, c) in part.char_indices() {
+                    if escaped {
+                        out.push(match c {
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            other => other,
+                        });
+                        escaped = false;
+                    } else if c == '\\' && quote != '\'' {
+                        escaped = true;
+                    } else if c == quote {
+                        closed = Some(index);
+                        break;
+                    } else {
+                        out.push(c);
+                    }
+                }
+                if let Some(index) = closed {
+                    let tail = part[index + 1..].trim_start();
+                    if !tail.is_empty() && !tail.starts_with('#') {
+                        return Err("Unexpected text after quoted value".into());
+                    }
+                    break 'quoted out;
+                }
+                if escaped {
+                    return Err("Unterminated escape in vault value".into());
+                }
+                let Some(next) = lines.next() else {
+                    return Err("Unterminated quoted value".into());
+                };
+                out.push('\n');
+                part = next;
+            }
+        } else {
+            bare_value(raw).to_owned()
+        };
+        if name == target {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
+}
+
+fn input() -> Result<Vec<u8>> {
+    if io::stdin().is_terminal() {
+        return Err("Redirect a complete .env on stdin".into());
+    }
+    let mut bytes = Vec::new();
+    io::stdin().take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT {
+        return Err("Input exceeds 1 MiB".into());
+    }
+    Ok(bytes)
+}
+
+fn names(input: &[u8], worker: bool) -> Result<BTreeMap<&str, bool>> {
+    Ok(settings(input)?
+        .into_iter()
+        .map(|(name, setting)| {
+            (
+                name,
+                if worker {
+                    setting.one_line.is_some()
+                } else {
+                    setting.ready
+                },
+            )
+        })
+        .collect())
+}
+
+struct Setting<'a> {
+    ready: bool,
+    one_line: Option<&'a str>,
+}
+
+// Preserve the document verbatim. Skip quoted continuations so a line inside
+// a multiline secret can never appear in the public setting names.
+fn settings(input: &[u8]) -> Result<BTreeMap<&str, Setting<'_>>> {
+    let text = std::str::from_utf8(input).map_err(|_| "Expected UTF-8 .env")?;
+    if text.contains('\0') {
+        return Err("Unexpected NUL in .env".into());
+    }
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    let mut settings = BTreeMap::new();
+    while let Some(line) = lines.next() {
+        let line = line.trim_start();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line
+            .strip_prefix("export")
+            .and_then(|s| s.strip_prefix(char::is_whitespace))
+            .unwrap_or(line);
+        let (name, raw) = line.split_once('=').ok_or("Expected NAME=value")?;
+        let name = name.trim();
+        if name.is_empty()
+            || name.len() > 128
+            || name.starts_with(|c: char| c.is_ascii_digit())
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err("Invalid .env name".into());
+        }
+        let value = raw.trim_start();
+        let mut one_line = None;
+        let ready = if let Some(quote @ ('\'' | '"' | '`')) = value.chars().next() {
+            let mut first = true;
+            let mut part = &value[1..];
+            loop {
+                let mut escaped = false;
+                if let Some(end) = part.find(|c| {
+                    let closes = c == quote && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    closes
+                }) {
+                    let tail = part[end + 1..].trim_start();
+                    if !tail.is_empty() && !tail.starts_with('#') {
+                        return Err("Unexpected text after quoted value".into());
+                    }
+                    if first && end > 0 && quote != '`' && !part[..end].contains('\\') {
+                        one_line = Some(&part[..end]);
+                    }
+                    break !first || end > 0;
+                }
+                first = false;
+                part = lines.next().ok_or("Unterminated quoted value")?;
+            }
+        } else {
+            let bare = bare_value(value);
+            let ready = !bare.is_empty();
+            let plain = |c: char| !c.is_whitespace() && !"'\"`\\$".contains(c);
+            if ready && bare.chars().all(plain) {
+                one_line = Some(bare);
+            }
+            ready
+        };
+        if settings.insert(name, Setting { ready, one_line }).is_some() || settings.len() > 128 {
+            return Err("Expected at most 128 unique .env names".into());
+        }
+    }
+    if settings.is_empty() {
+        return Err("No settings found".into());
+    }
+    Ok(settings)
+}
+
+#[cfg(test)]
+mod tests;

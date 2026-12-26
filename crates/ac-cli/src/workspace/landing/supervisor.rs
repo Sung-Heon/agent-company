@@ -130,7 +130,7 @@ fn tick(
         credentials::authenticate(root, token)?.ok_or("Invalid landing supervisor credential")?;
     let handoff = if checked.is_none() {
         super::handoff::pass(app, &actor, &|| {
-            crate::workspace::worker::resume::held_saved(root)
+            crate::workspace::worker::holdings::held_saved(root)
         })
     } else {
         Vec::new()

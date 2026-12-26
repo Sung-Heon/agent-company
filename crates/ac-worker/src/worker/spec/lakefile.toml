@@ -1,0 +1,24 @@
+name = "ac_worker_contract"
+version = "0.1.0"
+defaultTargets = ["workerspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcWorker"
+roots = ["Worker", "Rotation"]
+
+[[lean_exe]]
+name = "workerspec"
+root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../../ac-cli/spec"
+
+[[require]]
+name = "ac_journal_contract"
+path = "../../../../ac-journal/src/journal/spec"
+
+[[require]]
+name = "ac_threads_contract"
+path = "../../../../ac-threads/src/threads/spec"

@@ -61,7 +61,7 @@ A measurement is historical evidence only; the consumer still verifies and asses
 Local verification time comes from a successful run on the same tree.
 CI timing uses a verified pull request whose parents match the installed tree and reserved base/head.
 
-The server binds loopback and serves built assets only under `/agent-company`, binding and checking [workspace clients](client.rs) before journal initialization or duties.
+The server binds loopback and serves built assets only under `/agent-company`, binding and checking [workspace clients](../../../ac-worker/src/client.rs) before journal initialization or duties.
 Use `127.0.0.1:PORT` or `[::1]:PORT`.
 Clients refuse credentials to other aliases, and port zero uses the kernel port for markers, workers and startup.
 Browser origin stays independent.
@@ -441,7 +441,7 @@ When the exact message cannot be shown, leave work unlinked, and missing events,
 
 Before automatic attachment of terminal input, limit who may read it and record who may see each part.
 When a worker may not read all, keep it with its owner and show incomplete access, never dropping words and calling delivery complete.
-`reach` gives the commander and main [every machine in one reading](<worker/Worker Contract.md#every-machine-in-one-reading>).
+`reach` gives the commander and main [every machine in one reading](<../../../ac-worker/src/worker/Worker Contract.md#every-machine-in-one-reading>).
 
 `task-sources` derives `origin` from the task snapshot by ID and count without bodies.
 `words` follows [SourceOrigin.lean](../../../ac-sessions/src/conversations/spec/SourceOrigin.lean): `verified`, `none_in_scope` or `unknown`.
@@ -470,7 +470,7 @@ Otherwise `uncovered` gives `create`, an empty open goal `open_without_work`, a 
 
 `uncovered` is the first uncovered condition in mission order the viewer may open.
 Its goal has work all accepted or cancelled, no outcome, no undecided work, no unsettled question and no later amendment of the cited message.
-[Coverage](worker/next_create.rs#coverage) compares whole numbered conditions after whitespace folding and ignoring numbering.
+[Coverage](../../../ac-worker/src/worker/next_create.rs#coverage) compares whole numbered conditions after whitespace folding and ignoring numbering.
 Titles, substrings and adoption prove nothing.
 Wake keys recheck coverage, exhaustion and outcome at commit.
 
@@ -523,7 +523,7 @@ Reading claims no work, wakes no model and proves no provider liveness.
 
 ## Vault settings
 
-The [vault CLI](vault/mod.rs) keeps encrypted settings for each repository destination.
+The [vault CLI](../../../ac-worker/src/vault/mod.rs) keeps encrypted settings for each repository destination.
 At `ac vault set`, wait for the prompt before typing the next value.
 If the receipt of an `ac vault set` is lost, run `ac vault list` for that scope before trying again.
 An error from `import`, `rotate` or `set` does not prove that nothing changed; run `ac vault list` first.
@@ -687,7 +687,7 @@ In `./install.sh` the context hook build runs alone, because it selects a local 
 It stops the active `agent-company-*` user units before touching the store.
 It copies every store entry except `backups`, `runtime`, `evidence` and `sources` to a new backup with the previous release and settings file.
 It rewrites `ASSETS` and `AC_ASSETS`, replaces `runtime/current` by rename and starts the same units.
-Where [`ac worker install-pi`](<worker/Worker Contract.md#pi-and-opengateway>) has left its ownership manifest, the restarted upgrade also refreshes those Pi files, in the Pi directory that command would use in the upgrade's own environment; elsewhere it does nothing.
+Where [`ac worker install-pi`](<../../../ac-worker/src/worker/Worker Contract.md#pi-and-opengateway>) has left its ownership manifest, the restarted upgrade also refreshes those Pi files, in the Pi directory that command would use in the upgrade's own environment; elsewhere it does nothing.
 It runs no `pi`, whose version is checked when a Pi worker starts, and it refuses a held Pi install lock instead of waiting for it.
 A locally edited file is kept, and one found before writing starts leaves the others unchanged too.
 Any refusal is printed to the install log without failing the upgrade.

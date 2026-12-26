@@ -31,7 +31,7 @@ path = "src/workspace/command_test.rs"
 
 [[test]]
 name = "wake-command"
-path = "src/workspace/worker/cron_concurrent_test.rs"
+path = "src/worker/command_test.rs"
 
 [[test]]
 name = "slots-command"
@@ -39,7 +39,7 @@ path = "src/slots/command_test.rs"
 
 [[test]]
 name = "vault-command"
-path = "src/workspace/vault/command_test.rs"
+path = "src/vault/command_test.rs"
 
 [dependencies]
 ac-agents = { path = "../ac-agents" }
@@ -49,6 +49,7 @@ ac-docs = { path = "../ac-docs" }
 ac-journal = { path = "../ac-journal" }
 ac-sessions = { path = "../ac-sessions" }
 ac-threads = { path = "../ac-threads" }
+ac-worker = { path = "../ac-worker" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["arbitrary_precision", "raw_value"] }
 rusqlite = { version = "0.43", features = ["backup", "bundled", "functions"] }
@@ -77,6 +78,3 @@ rustix = { version = "=1.1.6", features = ["pty"] }
 
 [lints]
 workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-macstate-sys = "=0.0.11"

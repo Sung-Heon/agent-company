@@ -130,3 +130,7 @@ pub(in crate::workspace) fn worker_rows(
         "own_report_sequence": readings::report_sequence(&tx, viewer)?,
     }))
 }
+
+#[cfg(test)]
+#[path = "loop_rows_tests.rs"]
+mod loop_rows_tests;

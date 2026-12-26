@@ -157,3 +157,33 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
         "a shorter file is another one"
     );
 }
+
+fn importing_once(
+    root: &Path,
+    _: &[String],
+) -> ac_agents::Result<Option<HashMap<String, Option<String>>>> {
+    let log = root.with_file_name("log.jsonl");
+    let ahead = root.with_file_name("ahead.jsonl");
+    if ahead.exists() {
+        std::fs::rename(&ahead, &log)?;
+        crate::conversations::import("claude", root, std::slice::from_ref(&log))?;
+    }
+    Ok(Some(HashMap::new()))
+}
+
+#[test]
+fn words_another_reader_imports_during_a_read_are_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("store");
+    std::fs::create_dir_all(&root).unwrap();
+    let log = dir.path().join("log.jsonl");
+    std::fs::write(&log, row(15, 1)).unwrap();
+    crate::conversations::import("claude", &root, std::slice::from_ref(&log)).unwrap();
+    std::fs::write(dir.path().join("ahead.jsonl"), row(15, 1) + &row(20, 1)).unwrap();
+    let hook = watched(dir.path(), &log, SESSION);
+    let mut budget = Budget::default();
+    let read = load_from((&root, importing_once), &hook, &[SESSION], &mut budget);
+    let (found, reach) = &read[0];
+    assert_eq!(reach.captured_later, Some(0), "{reach:?}");
+    assert_eq!(found.as_ref().unwrap().statements.len(), 2);
+}

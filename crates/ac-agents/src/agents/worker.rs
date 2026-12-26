@@ -160,7 +160,6 @@ pub struct Turn {
     pub name: &'static str,
     pub argv: &'static [&'static str],
     pub prompt_flag: Option<&'static str>,
-    pub env: &'static [(&'static str, &'static str)],
     pub credits: bool,
 }
 
@@ -174,7 +173,6 @@ pub const TURNS: &[Turn] = &[
             "--dangerously-bypass-approvals-and-sandbox",
         ],
         prompt_flag: None,
-        env: &[],
         credits: false,
     },
     Turn {
@@ -188,7 +186,6 @@ pub const TURNS: &[Turn] = &[
             "--dangerously-skip-permissions",
         ],
         prompt_flag: None,
-        env: &[],
         credits: false,
     },
     Turn {
@@ -200,7 +197,6 @@ pub const TURNS: &[Turn] = &[
             "--dangerously-skip-permissions",
         ],
         prompt_flag: Some("-p"),
-        env: &[("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")],
         credits: false,
     },
     Turn {
@@ -221,7 +217,6 @@ pub const TURNS: &[Turn] = &[
             "opengateway",
         ],
         prompt_flag: None,
-        env: &[("AC_WORKER_PI", "1")],
         credits: true,
     },
 ];

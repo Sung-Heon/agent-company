@@ -186,7 +186,7 @@ pub(super) fn last_work(
         worker::machines::seat(root, tx, journal, sessions, landing::serial::enabled())
     };
     if session.is_none() {
-        return Ok(json!(seat(journal)));
+        return Ok(json!(seat(journal)?));
     }
     let mut own = Journal {
         schema: journal.schema,
@@ -200,7 +200,7 @@ pub(super) fn last_work(
     keep_session(&mut own, visible);
     let accepted = goals.iter().filter_map(|goal| goal.pulse.last.as_ref());
     let accepted: Vec<_> = accepted.map(|last| &last.thread).collect();
-    Ok(json!([seat(&own), accepted]))
+    Ok(json!([seat(&own)?, accepted]))
 }
 
 pub(super) fn keep_session(journal: &mut Journal, visible: &[Thread]) {

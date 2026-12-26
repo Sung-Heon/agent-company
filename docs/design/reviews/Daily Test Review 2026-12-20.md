@@ -16,17 +16,17 @@ With one cargo test filter over the landing screen, look-rule, supervisor and se
 | --- | --- |
 | `crates/ac-docs/src/docs/model_tests.rs` | Detect an omitted decision record even if the product and its test share the same path selector. |
 | `crates/ac-docs/src/docs/tests.rs` | Detect a missing directive independently of the surrounding prose. |
-| `crates/ac-cli/src/workspace/client.rs` and `crates/ac-cli/src/workspace/command_test/response_limits.rs` | Use a small injected limit and read plain and compressed bodies at the limit and one byte over. |
+| `crates/ac-worker/src/client.rs` and `crates/ac-cli/src/workspace/command_test/response_limits.rs` | Use a small injected limit and read plain and compressed bodies at the limit and one byte over. |
 | `crates/ac-cli/src/workspace/command_test/migration.rs` | Share the schema-version expectation while retaining each migration's content checks. |
 | `crates/ac-cli/src/workspace/command_test/worker.rs` | Detect missing instructions in a worker launch while allowing wording changes. |
 | `crates/ac-cli/src/workspace/command_test/worker_exit_test.rs` | Observe preservation of a pending edit when input state is unknown. |
 | `crates/ac-cli/src/workspace/command_test/premortem.rs` | A fallback name can hide a missing recipient. Check the actual operations conversation. |
 | `crates/ac-cli/src/workspace/landing/repair_tests.rs` | Retain the cap after a commit change when removing overlap with the supervisor path. |
-| `crates/ac-cli/src/workspace/worker/machines/tests.rs` and `crates/ac-cli/src/workspace/worker/rotation.rs` | Detect a parsed reset time dropped before selection. |
+| `crates/ac-worker/src/worker/machines/tests.rs` and `crates/ac-worker/src/worker/rotation.rs` | Detect a parsed reset time dropped before selection. |
 | `crates/ac-delivery/src/delivery/receipt_facts.rs` | The [274 samples](<Delivery Receipt Facts.md>) cover a bounded set. Check an off-main row without an answer and one acknowledged by the current main session. |
 | `crates/ac-cli/src/workspace/command_test/peer_start.rs` | Compare the single-worker rule with two eligible independent tasks and two free slots. |
 | `crates/ac-cli/src/workspace/command_test/first_read.rs` and `web/tests/conversation-fold.spec.ts` | Check an ended discussion without a task and its return after a new post. |
-| `crates/ac-cli/src/workspace/worker/seat_policy_tests.rs` | Distinguish work that only mentions a screen from a visible change described without those terms. |
+| `crates/ac-worker/src/worker/seat_policy_tests.rs` | Distinguish work that only mentions a screen from a visible change described without those terms. |
 | `web/tests/decisions.spec.ts` | Keep empty and long decision lists observable through the real screen. |
 | `web/tests/first-screen.spec.ts` | Check that submitting a new request and handing it to a new lead still reach the intended conversation. |
 | `web/tests/phone-keyboard.spec.ts` | Detect a dropped or doubled key during fast sequential input. |

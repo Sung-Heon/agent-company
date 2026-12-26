@@ -5,7 +5,7 @@ use crate::{
     workspace::{
         lifecycle, repositories,
         types::{Command, Request},
-        worker::resume,
+        worker::{holdings, resume},
     },
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -32,13 +32,13 @@ fn progressing(db: &Connection, work: &Work) -> Result<bool> {
     )?)
 }
 
-pub(super) type Holders = [resume::HeldSince];
+pub(super) type Holders = [holdings::HeldSince];
 
 fn starting(id: &str, holders: Option<&Holders>) -> bool {
     holders.is_none_or(|holders| {
         holders
             .iter()
-            .any(|(holder, _, _)| holder.starts_with(&resume::prefix(id)))
+            .any(|(holder, _, _)| holder.starts_with(&holdings::prefix(id)))
     })
 }
 
@@ -48,7 +48,7 @@ fn restarting(id: &str, holders: Option<&Holders>) -> bool {
         .map_or(0, |d| d.as_millis());
     holders.is_some_and(|holders| {
         holders.iter().any(|(holder, _, began)| {
-            holder.starts_with(&resume::prefix(id))
+            holder.starts_with(&holdings::prefix(id))
                 && began.is_some_and(|began| {
                     let began = u128::from(began.max(0).unsigned_abs()) * 1000;
                     let window = u128::from(generated::restarting_ms());
@@ -393,7 +393,7 @@ pub(super) fn observe(
 pub(super) fn pass(
     app: Application,
     main: &str,
-    holders: &dyn Fn() -> Result<Vec<resume::HeldSince>>,
+    holders: &dyn Fn() -> Result<Vec<holdings::HeldSince>>,
 ) -> Vec<String> {
     let mut reasons = Vec::new();
     let read = |reasons: &mut Vec<String>| match holders() {
@@ -434,9 +434,9 @@ fn settle_under_launch_lock(
     main: &str,
     scope: Option<&str>,
     reaches: &Reaches,
-    read: &dyn Fn(&mut Vec<String>) -> Option<Vec<resume::HeldSince>>,
+    read: &dyn Fn(&mut Vec<String>) -> Option<Vec<holdings::HeldSince>>,
 ) -> Result<Vec<String>> {
-    let _launch = super::LandingLock(resume::serialize_launches(app.root)?);
+    let _launch = super::LandingLock(holdings::serialize_launches(app.root)?);
     let mut held = Vec::new();
     let holders = read(&mut held);
     let tx = journal::store::begin(db)?;

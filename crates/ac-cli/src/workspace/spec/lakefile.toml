@@ -5,7 +5,7 @@ moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "AcWorkspace"
-roots = ["Provider", "Worker", "Landing", "Rotation", "Concepts"]
+roots = ["Provider", "Landing", "Concepts"]
 
 [[lean_exe]]
 name = "workspacespec"
@@ -30,3 +30,7 @@ path = "../../../../ac-delivery/src/delivery/spec"
 [[require]]
 name = "ac_threads_contract"
 path = "../../../../ac-threads/src/threads/spec"
+
+[[require]]
+name = "ac_worker_contract"
+path = "../../../../ac-worker/src/worker/spec"
