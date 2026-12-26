@@ -1,0 +1,20 @@
+name = "ac_threads_contract"
+version = "0.1.0"
+defaultTargets = ["threadspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcThreads"
+roots = ["Workspace", "Publication", "Compose", "Repository", "Promise", "Threads"]
+
+[[lean_exe]]
+name = "threadspec"
+root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../../ac-cli/spec"
+
+[[require]]
+name = "ac_journal_contract"
+path = "../../../../ac-journal/src/journal/spec"

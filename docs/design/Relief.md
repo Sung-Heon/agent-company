@@ -24,7 +24,7 @@ An approximate receiver match leaves delivery pending even when authority has tr
 |---|---|---|
 | One shared skill composing existing requests | Supports first use and preserves the commander's exact assignment, scope and capabilities. A vacancy lasts from revocation until binding. | The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md#identity-and-writer-ownership>) supports credential bootstrap while serving and replay after a lost reply. A dry run measured a 224 ms vacancy. |
 | One atomic `relieve` operation | Removes the vacancy. Registration, the provider pane and the service configuration remain separate. | An earlier implementation had its own command and models. |
-| Enroll all candidates in one commission and use `bind` alone | Avoids a vacancy for an enrolled candidate. A new provider session can fall outside the fixed set and the bind carries no assignment source. | [Lifecycle implementation](../../crates/ac-cli/src/workspace/lifecycle.rs) |
+| Enroll all candidates in one commission and use `bind` alone | Avoids a vacancy for an enrolled candidate. A new provider session can fall outside the fixed set and the bind carries no assignment source. | [Lifecycle implementation](../../crates/ac-threads/src/threads/lifecycle.rs) |
 
 ## Smaller alternative
 
@@ -42,7 +42,7 @@ The existing registration and authenticated reads cover both gaps.
 
 ## Authority and concurrency
 
-The [workspace rules](../../crates/ac-cli/src/workspace/spec/Workspace.lean) own operation authority.
+The [workspace rules](../../crates/ac-threads/src/threads/spec/Workspace.lean) own operation authority.
 The [unique index](../../crates/ac-journal/src/journal/schema/conversation.sql) limits unrevoked main commissions to one.
 Revocation names the commission and bind checks generation, so a previously revoked commission cannot be revoked again and a stale bind fails.
 A holder change within the same commission can race the preflight because revocation checks no generation.

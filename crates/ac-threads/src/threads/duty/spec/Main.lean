@@ -1,0 +1,84 @@
+import Duty
+import Translate
+open AcDuty Lean
+
+rust_module rules where
+  emit_fn sampleLimit
+  emit_fn sampleStart
+  emit_fn budgetStep
+  emit_fn staleSeconds
+  emit_fn healthyAge
+  emit_type PerfLevel
+  emit_fn PerfLevel.stored
+  emit_fn aggregateLevel
+  emit_fn staleAge
+  emit_fn stale
+  emit_fn defaultUnknownSeconds
+  emit_fn maximumUnknownSeconds
+  emit_fn defaultSettleSeconds
+  emit_fn maximumSettleSeconds
+  emit_fn countDays
+  emit_fn keptDays
+  emit_fn keptRows
+  emit_fn kept
+  emit_fn validUnknownSeconds
+  emit_fn validSettleSeconds
+  emit_fn settling
+  emit_fn lasting
+  emit_type Seen
+  emit_type Cause
+  emit_fn Cause.stored
+  emit_type Change
+  emit_fn change
+  emit_fn outage
+  emit_fn owner
+  emit_type Telling
+  emit_fn tell
+  emit_fn tellOutage
+  emit_type Placement
+  emit_fn placed
+  emit_fn label
+
+/-- Compare the compiled wrappers with Lean results, including names that contain
+delimiters and numbers at both ends of the Rust type. -/
+private def bridge : String :=
+  let quote (s : String) := (Lean.Json.str s).compress
+  let cases := [0, 33, 34, 35, 36, 37, 18446744073709551615].flatMap fun age =>
+    ["worker-a", "worker-b", "controller", "a", "a-occurrence-1", "한-2"].map fun actor =>
+      let own := dutyKey age actor
+      let keys := [own, dutyKey age "worker-b", dutyKey age "a-occurrence-1",
+        s!"duty-occurrence--{actor}", s!"duty-{actor}", s!"request-{age}",
+        s!"duty-occurrence-{age}{actor}", s!"duty-occurrence-１-{actor}"]
+      let row := keys.map fun key =>
+        s!"({quote key}, {keyAllowed actor.toList key.toList})"
+      s!"        ({age}u64, {quote actor}, {quote own}, [{String.intercalate ", " row}]),"
+  "#[test]\n#[rustfmt::skip]\nfn duty_bridge() {\n" ++
+  "    let points = [" ++ String.intercalate ", " (hiddenPoints.map toString) ++ "];\n" ++
+  "    assert!((char::MIN..=char::MAX).filter(|&c| hidden(c)).map(u32::from).eq(points));\n" ++
+  "    for (age, actor, own, cases) in [\n" ++ String.intercalate "\n" cases ++
+  r#"
+    ] {
+        assert_eq!(duty_key(age, actor), own);
+        for (key, allowed) in cases {
+            assert_eq!(key_allowed(actor, key), allowed, "{actor} {key}");
+        }
+    }
+}
+
+"#
+
+def artifacts : List (String × String) := [
+  ("crates/ac-threads/src/threads/duty/generated.rs", "// Generated from threads/duty/spec/Duty.lean.\n" ++
+    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ bridge ++ rules.rust),
+  ("crates/ac-threads/src/threads/duty/spec/generated/DutyRules.tla", tlaSource)]
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | ["generate"] => Translate.generate artifacts
+  | ["check-generated"] => Translate.checkGenerated artifacts
+  | ["cases"] =>
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules)])).compress
+    return 0
+  | _ =>
+    (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | cases"
+    return 2

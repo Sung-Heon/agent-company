@@ -12,6 +12,7 @@ ac-docs/mutation/switch.rs	build:a291f3a9	local mutation check; compiler errors 
 ac-sessions/slots/builds.rs	listed_by_lsof:94fedbce	stdout becomes process paths that are only compared with build folders; stderr is only checked for emptiness
 ac-sessions/slots/git.rs	git_logged:a5ada130	git stdout returns to callers that parse ids and paths; a failure is a HostFailure
 ac-sessions/slots/trust.rs	machine:d3c77682	hostname stays in the local slot trust state
+ac-threads/threads/promise_outcomes.rs	commit_on_main:ec0aea8a	exit status only
 workspace/delivery/hook/capability.rs	probe_escape:ce95095c	stdout compared with a fixed token into a bool in a host file
 workspace/landing/absence.rs	boot_id:3f5c8fab collect:d5e3f6e6	macOS boot id is only digested into evidence
 workspace/landing/arrival.rs	review:48242d9d run_adapter:66df945d	clone error stays in local hold output; provider JSON parsed into an attempt row; adapter output is parsed as review JSON and a failure stays the attempt result
@@ -27,7 +28,6 @@ workspace/landing/share.rs	fetch_worker_refs:de5a3147	fetch result is a runner e
 workspace/look.rs	serve_and_capture_evidence:210fa668	browser output is kept through HostFailure; server stderr enters only capture errors, which landing keeps through HostFailure and ac look prints in its terminal
 workspace/look/server.rs	wait_listening:fdc2beae	disposable server stdout is matched for the readiness line into a bool
 workspace/perf.rs	timings:9014b6d2	tree and parent ids compared; result is numbers
-workspace/promise_outcomes.rs	commit_on_main:ec0aea8a	exit status only
 workspace/reply_command.rs	ask:f5754d8a conflict:506e6c98	test-only module declared by command_test.rs
 workspace/rule_changes.rs	output:61bef075	local rule-evidence command; git paths and samples are parsed, errors print in its own terminal and the server never runs it
 workspace/settings.rs	tailscale_fact:c12a12db	tailscale JSON parsed; mismatch printed by the local check command

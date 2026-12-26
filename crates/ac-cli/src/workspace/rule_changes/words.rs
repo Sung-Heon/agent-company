@@ -4,7 +4,7 @@ use serde_json::Value;
 
 const UNCOMPARED_WIDTH: usize = 210;
 pub(super) const CASE_WIDTH: usize = 460;
-pub(super) const JUDGE_RULE: &str = "workspace::judges";
+pub(super) const JUDGE_RULE: &str = "threads::judges";
 pub(super) const ACTION_RULE: &str = "journal::action_rule";
 
 pub(super) fn case_label(rule: &str, args: &[Value]) -> String {

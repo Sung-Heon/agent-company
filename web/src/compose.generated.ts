@@ -1,4 +1,4 @@
-// Generated from workspace/spec/Compose.lean.
+// Generated from threads/spec/Compose.lean.
 export function recent(own: boolean, alreadyShown: boolean): boolean {
   return [false, false, true, false][Number(own) * 2 + Number(alreadyShown)]!;
 }

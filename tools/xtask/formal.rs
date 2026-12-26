@@ -17,6 +17,7 @@ const GROUPS: &[&str] = &[
     "duty",
     "conversations",
     "journal",
+    "threads",
     "workspace",
     "schedule",
 ];
@@ -274,17 +275,16 @@ fn domain_models(domain: &str) -> Result<Vec<Model>> {
     let names = files(&dir, ".tla")?;
     let expected: &[&str] = match domain {
         "journal" => &["Journal"],
+        "threads" => &["Publication", "Receipt"],
         "workspace" => &[
-            "Publication",
             "Delivery",
-            "Receipt",
             "Rotation",
             "Continuation",
             "SerialPublication",
             "PeerHost",
         ],
         "slots" => &["Slots"],
-        "workspace/duty" => &["Duty", "Outage"],
+        "threads/duty" => &["Duty", "Outage"],
         "workspace/push" => &["PushRoute"],
         "workspace/schedule" => &["Schedule"],
         "conversations" => &["Containers", "Restore"],
@@ -313,7 +313,7 @@ pub fn focused(domain: &str) -> Result {
         .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
         || tracked(&format!("crates/*/src/{domain}/*"))?.is_empty()
     {
-        return Err("Expected a domain such as slots or workspace/duty".into());
+        return Err("Expected a domain such as slots or threads/duty".into());
     }
     let spec = spec(domain)?;
     let local = specs()?.contains(&spec) && domain != "workspace";
@@ -371,8 +371,9 @@ fn group_models(name: &str) -> Result<Vec<Model>> {
             jobs.extend(domain_models("slots")?);
             Ok(jobs)
         }
-        "conversations" | "workspace" => domain_models(name),
-        "push" | "schedule" | "duty" => domain_models(&format!("workspace/{name}")),
+        "conversations" | "threads" | "workspace" => domain_models(name),
+        "duty" => domain_models("threads/duty"),
+        "push" | "schedule" => domain_models(&format!("workspace/{name}")),
         _ => Err(format!("Unknown model group {name}").into()),
     }
 }
