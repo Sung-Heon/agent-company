@@ -264,7 +264,7 @@ impl Recovery {
         let actor = board["actor"].as_str().unwrap_or_default();
         for row in free["selection"].as_array_mut().into_iter().flatten() {
             let task = row["task"].as_str().unwrap_or_default();
-            let branch = super::super::report_commit::handoff_branch(actor, task);
+            let branch = super::handoff_branch(actor, task);
             let waits = row["phase"] == "waiting" && row["route"] == "mine";
             let held = self.covers.iter().any(|c| match c.tracked {
                 true => c.named.contains(task) || c.branch == branch,

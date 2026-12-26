@@ -1,7 +1,6 @@
 use super::{mentions, named};
-use crate::conversations::test_support::delivery_store;
+use crate::conversations::test_support::{delivery_store, recorded};
 use crate::source_inventory::generated::Standing;
-use rusqlite::Connection;
 
 #[test]
 fn a_typed_text_names_its_delivery_through_wrapping_collapsed_whitespace_and_a_cut() {
@@ -36,9 +35,13 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
         "Agent Company delivery pending. Agent Company delivery absent.".to_owned(),
         "Agent Company delivery ownerless.".to_owned(),
     ];
-    assert!(!mentions(directory.path(), "provider-1", &texts).unwrap().0);
+    assert!(
+        !mentions((directory.path(), recorded), "provider-1", &texts)
+            .unwrap()
+            .0
+    );
     let read = || -> Vec<Vec<(String, Standing)>> {
-        mentions(directory.path(), "provider-1", &texts)
+        mentions((directory.path(), recorded), "provider-1", &texts)
             .unwrap()
             .1
             .into_iter()
@@ -47,8 +50,6 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
     };
     assert_eq!(read()[0][0], ("mine".to_owned(), Standing::Uncertain));
 
-    let db = Connection::open(directory.path().join("journal.sqlite3")).unwrap();
-    assert_eq!(read()[2][1], ("absent".to_owned(), Standing::Uncertain));
     delivery_store(
         directory.path(),
         &[
@@ -57,11 +58,6 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
             ("ownerless", ""),
         ],
     );
-    db.execute(
-        "UPDATE workspace_deliveries SET document='{}' WHERE id='ownerless'",
-        [],
-    )
-    .unwrap();
     assert_eq!(
         read(),
         [
@@ -77,7 +73,11 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
             vec![("ownerless".to_owned(), Standing::Foreign)],
         ]
     );
-    assert!(mentions(directory.path(), "provider-1", &texts).unwrap().0);
+    assert!(
+        mentions((directory.path(), recorded), "provider-1", &texts)
+            .unwrap()
+            .0
+    );
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn a_reminder_alone_is_sent_by_ac_and_one_with_added_words_is_not() {
         format!("{header}\n{line}\nWhy does this keep showing?"),
         format!("I saw: {header}"),
     ];
-    let (_, found) = mentions(directory.path(), "provider-1", &texts).unwrap();
+    let (_, found) = mentions((directory.path(), recorded), "provider-1", &texts).unwrap();
     let sent: Vec<bool> = found.iter().map(|row| !row.is_empty()).collect();
     assert_eq!(sent, [true, true, true, true, false, false]);
     assert_eq!(found[0][0].standing, Standing::Claimed);

@@ -2,6 +2,7 @@ use crate::{
     conversations::{Found, Reply, input_db_path, replies},
     threads::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
+use ac_sessions::mention::Recorded;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::{
@@ -42,7 +43,7 @@ pub struct Terminal {
 type Heard = (String, Option<Found>, Reach, HashMap<String, Reply>);
 pub(crate) type Speech = std::thread::JoinHandle<Vec<Heard>>;
 
-pub fn hear(root: &Path, mains: &Mains, sessions: &[Session]) -> Speech {
+pub fn hear((root, recorded): (&Path, Recorded), mains: &Mains, sessions: &[Session]) -> Speech {
     let mut held: Vec<&Session> = sessions.iter().filter(|s| mains.held(&s.id)).collect();
     held.sort_by(|a, b| a.registered_at.cmp(&b.registered_at));
     let held: Vec<_> = held
@@ -52,7 +53,7 @@ pub fn hear(root: &Path, mains: &Mains, sessions: &[Session]) -> Speech {
     let root = root.to_owned();
     std::thread::spawn(move || {
         let sessions: Vec<&str> = held.iter().map(|(_, provider)| provider.as_str()).collect();
-        let loaded = reach::load(&root, &sessions);
+        let loaded = reach::load((&root, recorded), &sessions);
         let heard = |((session, provider), (found, reach)): (&(String, String), _)| {
             let found: Option<Found> = found;
             let newest = found

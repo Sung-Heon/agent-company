@@ -25,7 +25,7 @@ use types::{Proposal, Publication};
 pub use view::{download, markdown, markdown_grounds, project};
 pub use view::{published, render};
 
-pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
+pub(crate) fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
     Ok(db
         .prepare_cached("SELECT publication FROM workspace_wiki_heads WHERE thread=?1")?
         .query_row([thread], |row| row.get(0))
@@ -36,7 +36,7 @@ pub fn decisions_for(db: &Connection, thread: &str) -> Result<Vec<types::Decisio
     decisions_before(db, thread, None)
 }
 
-pub fn decisions_before(
+pub(crate) fn decisions_before(
     db: &Connection,
     thread: &str,
     proposal: Option<&str>,
@@ -134,7 +134,7 @@ pub fn decisions_complete(content: &str, decisions: &[types::DecisionMade]) -> b
     generated::decisions_ready(section_present, all_listed)
 }
 
-pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
+pub(crate) fn resolved(db: &Connection, thread: &str) -> Result<bool> {
     Ok(db.prepare_cached(
         "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.source
          WHERE o.thread=?1 AND o.kind='resolved' AND c.actor='commander')",
@@ -168,7 +168,7 @@ fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {
     })
 }
 /// Previous adoption and message coverage have independent guards.
-pub fn current(
+pub(crate) fn current(
     db: &Connection,
     thread: &str,
     basis: Option<&Basis>,
@@ -205,7 +205,7 @@ fn current_at(task: Option<&Task>, basis: &Basis, standing: Standing, observed: 
         && observed.task == basis.task
         && observed.mission_revision == basis.mission_revision
 }
-pub fn covered(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<bool> {
+pub(crate) fn covered(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<bool> {
     Ok(match basis {
         Some(b) => threads::coverage(db, thread)? == b.coverage,
         None => false,

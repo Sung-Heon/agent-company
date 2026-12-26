@@ -131,14 +131,12 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
         let pending = delivery::pending_for(
             tx,
             None,
-            (&every, notice::refresh),
+            (&every, &notice::notices()),
             Some(within),
-            false,
-            false,
-            |_, _| Ok(None),
+            delivery::View::Count,
         )?;
         let known = (every.as_slice(), questions.as_slice());
-        stopped(tx, root, &mut goals, known, &journal, &interpretations)?;
+        stopped(tx, &mut goals, known, &journal, &interpretations)?;
 
         let threads = board::threads(
             tx,
@@ -171,7 +169,6 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
 
 fn stopped<C>(
     tx: &rusqlite::Connection,
-    _root: &Path,
     goals: &mut [board::Goal],
     (every, asked): (&[Thread<C>], &[QuestionView]),
     journal: &journal::types::Journal,

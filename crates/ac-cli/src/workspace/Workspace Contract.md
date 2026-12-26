@@ -308,7 +308,7 @@ Routing provenance is separate from session identity; historical routes are neve
 Messages and source digests are immutable and ordered.
 Only the author may `amend`, the original stays while `show` exposes latest under `body` and original under `amended`.
 Coverage reads latest text, so an amendment stops earlier interpretation or proposal bases, while question currency skips coverage.
-`acknowledged_by` names only sessions holding the latest, and the [delivery contract](<delivery/Delivery Contract.md>) governs corrections.
+`acknowledged_by` names only sessions holding the latest, and the [delivery contract](<../../../ac-delivery/src/delivery/Delivery Contract.md>) governs corrections.
 
 Known limits: `show` cannot read an intermediate text; an amended adopted message keeps `covered`.
 Amending back sends a correction equal to what a receiver missed.
@@ -508,13 +508,13 @@ Mismatch between brief and journal fails the read without changing notices, ackn
 
 Questions carry `state` (`answered`, `superseded`, `stale`, `waiting`, `yours`).
 Messages carry `mark` (`uncovered`, `recent`, `covered`), and attempts carry `label` and `note`.
-Proposals and conclusions carry status as [Delivery.lean](spec/Delivery.lean) and [Publication.lean](../../../ac-threads/src/threads/spec/Publication.lean) hold.
+Proposals and conclusions carry status as [Delivery.lean](../../../ac-delivery/src/delivery/spec/Delivery.lean) and [Publication.lean](../../../ac-threads/src/threads/spec/Publication.lean) hold.
 `conditions` order attention, unknown, fine, then byte-order subject with source ties.
 `inbox` filters assignments and waits up to 60 seconds for ready work or unacknowledged input.
 Source origin follows [SourceOrigin.lean](../../../ac-sessions/src/conversations/spec/SourceOrigin.lean): no verified observation is unknown, internal observation excludes human eligibility, and conflicts stay visible.
 Reading claims no work, wakes no model and proves no provider liveness.
 
-[Delivery](<delivery/Delivery Contract.md>) types unread input through overlord and records it before sending; the browser retains unconfirmed submissions and shows disconnection separately.
+[Delivery](<../../../ac-delivery/src/delivery/Delivery Contract.md>) types unread input through overlord and records it before sending; the browser retains unconfirmed submissions and shows disconnection separately.
 
 ### Known limits of the page
 
@@ -655,7 +655,7 @@ The reporter sends one ordinary comment to that owner, or the occurrence waits o
 
 An open untold MCP occurrence with a missing listener may get one extra diagnostic per distinct fixed MCP fault, deduplicated by stable key and persisted comment.
 Main's conversation is the main-targeted, main-role conversation the commander wrote to most recently, ties by later creation, never moved by others.
-The snapshot names it `main_conversation`, and a [hold](<delivery/Delivery Contract.md>) there batches automated outage posts.
+The snapshot names it `main_conversation`, and a [hold](<../../../ac-delivery/src/delivery/Delivery Contract.md>) there batches automated outage posts.
 
 The comment states what the condition reads, that it is observation not instruction, and quotes the summary as data.
 Its request key is `duty-occurrence-`, the occurrence's number, a hyphen and the author's name, and `duty-` keys are reserved unless the actor's own post key.

@@ -91,20 +91,17 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
         task: "ws-other-task".into(),
         ..work.clone()
     };
-    let counts = || {
+    let selected_for = |name: &str| {
         let threads = crate::workspace::threads::all(&db).unwrap();
+        let notices = notice::notices();
         let projection =
-            crate::workspace::delivery::project(&db, None, &threads, None, true, notice::refresh)
-                .unwrap();
-        let count = |name: &str| {
-            projection
-                .pending
-                .iter()
-                .find(|p| p.thread == other.task && p.session == name)
-                .map_or(0, |p| p.count)
-        };
-        (count("former"), count("peer"))
+            crate::workspace::delivery::project(&db, None, &threads, None, true, &notices).unwrap();
+        let mut rows = projection.pending.into_iter();
+        let row = rows.find(|p| p.thread == other.task && p.session == name);
+        let messages = row.map_or_else(Vec::new, |p| p.messages);
+        messages.into_iter().map(|m| m.id).collect::<Vec<_>>()
     };
+    let counts = || (selected_for("former").len(), selected_for("peer").len());
     let before = counts();
     let request = |discussion: &str, records: Value| {
         let receipt = external::Receipt {
@@ -148,8 +145,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
             rusqlite::params![key,body.to_string(),main.to_string(),report],
         ).unwrap();
     };
-    let selected =
-        || crate::workspace::delivery::selected_ids(&db, &other.task, "former", notice::refresh);
+    let selected = || selected_for("former");
     let fresh = |discussion: &str, at: i64| {
         let latest = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":at}]);
         let text = request(discussion, latest);
@@ -284,3 +280,24 @@ fn timed_out_provider_kills_descendant_before_delayed_effect() {
 }
 
 mod provider_tests;
+
+#[test]
+fn a_change_in_any_notice_source_moves_what_delivery_compares() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let sources = || (notice::notices::<()>().sources)(&db).unwrap();
+    let mut seen = sources();
+    assert!(seen.is_empty(), "a store without landing still delivers");
+    for change in [
+        "CREATE TABLE workspace_schedule_runs(finished_at); INSERT INTO workspace_schedule_runs VALUES(1)",
+        "UPDATE workspace_schedule_runs SET finished_at=2",
+        "CREATE TABLE landing_progress(task,report,status); INSERT INTO landing_progress VALUES('t','r','active')",
+        "UPDATE landing_progress SET status='done'",
+        "CREATE TABLE landing_checks(report,snapshot); INSERT INTO landing_checks VALUES('r','a')",
+        "UPDATE landing_checks SET snapshot='b'",
+    ] {
+        db.execute_batch(change).unwrap();
+        let now = sources();
+        assert_ne!(now, seen, "{change}");
+        seen = now;
+    }
+}

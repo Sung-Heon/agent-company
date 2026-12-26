@@ -276,7 +276,7 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
             (routed && resumes && task["works"] != false).then(|| Stopped {
                 task: id.to_owned(),
                 sortie: sortie.to_owned(),
-                handoff: super::super::report_commit::handoff_branch(actor, id),
+                handoff: super::handoff_branch(actor, id),
                 fresh: fresh(&taken["recorded_at"], time::OffsetDateTime::now_utc()),
                 unread,
                 report: task["latest_report"].as_str().map(str::to_owned),

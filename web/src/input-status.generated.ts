@@ -1,4 +1,4 @@
-// Generated from workspace/spec/Delivery.lean.
+// Generated from delivery/spec/Delivery.lean.
 export const inputStates = ['written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'written', 'unassigned', 'unassigned', 'unassigned', 'unassigned', 'unassigned', 'unassigned', 'unassigned', 'unassigned', 'waiting', 'seen', 'sent', 'seen', 'seen', 'seen', 'sent', 'seen'] as const;
 export type InputState = typeof inputStates[number];
 export const handed = 'Handed to the agent\'s hook at';

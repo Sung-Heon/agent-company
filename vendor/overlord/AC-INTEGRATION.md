@@ -86,7 +86,7 @@ The review covers 28 commits.
 | 357a356 | Take gzip for text, JSON and live terminals. The daemon compresses scripts and styles when asked instead of at build time. The split icon font is left out because the board reads these font files by address. |
 | 5183810, 54e82fd | Take the keyboard, focus and file search corrections. Leave out the keyboard for every field, the merged menu and the file browser's memory. |
 | 1259152 | Take the installer's `--name`. ac does not use the deploy script. |
-| cf874e0 | Left out. It reports a Claude Code session as working while only its subagents work, and [delivery](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) types only to an idle session, so messages would wait for the subagents. |
+| cf874e0 | Left out. It reports a Claude Code session as working while only its subagents work, and [delivery](<../../crates/ac-delivery/src/delivery/Delivery Contract.md>) types only to an idle session, so messages would wait for the subagents. |
 | b9ee0ea, 8cb09df, 745a0d8, 4811e2d | Left out. We do not load Markdown images, and hidden comments and a wider rule in file previews are cosmetic. |
 | f4cdc05, bab6677, 6a6b33e, a1424da, 5aac001 and the remaining design, test and CI commits | New features or upstream's own structure. Nobody asked for them here. |
 

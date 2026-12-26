@@ -1,10 +1,6 @@
-use crate::{
-    source_inventory::generated::{Mention, standing},
-    storage,
-};
+use crate::source_inventory::generated::{Mention, standing};
 use ac_agents::Result;
-use rusqlite::OptionalExtension;
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 /// The words every delivery notification starts with, followed by the delivery identity.
 pub const NOTICE: &str = "Agent Company delivery";
@@ -54,62 +50,39 @@ pub fn named(text: &str) -> Vec<String> {
     found
 }
 
+pub type Recorded = fn(&Path, &[String]) -> Result<Option<HashMap<String, Option<String>>>>;
+
 /// Whether the store at `root` has a delivery table, and what it records about each delivery the
 /// texts name, relative to the provider `session`; the conversation archive's one read of the
 /// workspace store.
-pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<(bool, Vec<Vec<Mention>>)> {
-    let path = root.join("journal.sqlite3");
-    let db = if path.is_file() {
-        let db = storage::read_database(&path)?;
-        let table: Option<i64> = db
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workspace_deliveries'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
-        table.map(|_| db)
-    } else {
-        None
-    };
-    let found: Result<Vec<Vec<Mention>>> = texts
+pub fn mentions(
+    (root, recorded): (&Path, Recorded),
+    session: &str,
+    texts: &[String],
+) -> Result<(bool, Vec<Vec<Mention>>)> {
+    let names: Vec<Vec<String>> = texts.iter().map(|text| named(text)).collect();
+    let known = recorded(root, &names.concat())?;
+    let found = texts
         .iter()
+        .zip(names)
         .enumerate()
-        .map(|(at, text)| {
-            let reminded = is_reminder_alone(text).then(|| {
-                Ok(Mention {
-                    standing: standing(true, true, true),
-                    delivery: format!("reminder-{at}"),
-                })
+        .map(|(at, (text, names))| {
+            let reminded = is_reminder_alone(text).then(|| Mention {
+                standing: standing(true, true, true),
+                delivery: format!("reminder-{at}"),
             });
-            named(text)
-                .into_iter()
-                .map(|delivery| {
-                    let recorded: Option<Option<String>> = match &db {
-                        Some(db) => db
-                            .query_row(
-                                "SELECT json_extract(document,'$.provider_session') \
-                                 FROM workspace_deliveries WHERE id = ?1",
-                                [&delivery],
-                                |row| row.get(0),
-                            )
-                            .optional()?,
-                        None => None,
-                    };
-                    Ok(Mention {
-                        standing: standing(
-                            db.is_some(),
-                            recorded.is_some(),
-                            recorded.flatten().as_deref() == Some(session),
-                        ),
-                        delivery,
-                    })
-                })
-                .chain(reminded)
-                .collect()
-        })
-        .collect();
-    Ok((db.is_some(), found?))
+            let mention = |delivery: String| {
+                let owner = known.as_ref().and_then(|known| known.get(&delivery));
+                let own = owner.is_some_and(|owner| owner.as_deref() == Some(session));
+                Mention {
+                    standing: standing(known.is_some(), owner.is_some(), own),
+                    delivery,
+                }
+            };
+            names.into_iter().map(mention).chain(reminded).collect()
+        });
+    let found = found.collect();
+    Ok((known.is_some(), found))
 }
 
 #[cfg(test)]

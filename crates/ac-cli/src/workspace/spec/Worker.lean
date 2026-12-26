@@ -253,7 +253,7 @@ rust_module rules where
   emit_type ExitRefusal
   emit_fn exitRefusal
   emit_fn peerStand
-  emit_foreign Idle as Idle
+  emit_foreign AcWorkspace.Idle as Idle
   emit_fn advance
   emit_fn firstStage
   emit_fn idleTime

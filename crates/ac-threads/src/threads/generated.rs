@@ -5,6 +5,15 @@ pub const COMMAND_DESCRIPTIONS: &str = "[{\"fields\":{\"engine\":\"String\",\"la
 
 use crate::journal::generated::Phase;
 
+/// Each exact completion can age into one alert. Resumption or a limit closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    Observed,
+    Alert,
+    Closed,
+}
+
 /// A partial removal does not advance the report. Only removal of this subject
 /// invalidates a single-subject edit. Other subjects come from the writer's transaction.
 #[rustfmt::skip]
@@ -694,6 +703,26 @@ pub fn responder(follows_main: bool, bound: bool, assigned: bool) -> bool {
         bound
     } else {
         assigned
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Idle {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Observed" => Self::Observed,
+            "Alert" => Self::Alert,
+            "Closed" => Self::Closed,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Observed => serde_json::json!(["Observed"]),
+            Self::Alert => serde_json::json!(["Alert"]),
+            Self::Closed => serde_json::json!(["Closed"]),
+        }
     }
 }
 

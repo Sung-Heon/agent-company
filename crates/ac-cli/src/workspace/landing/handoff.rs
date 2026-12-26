@@ -1,12 +1,9 @@
-use super::{
-    Result, Work, generated, repair,
-    supervisor::{queue_scope, task_repository},
-};
+use super::{Result, Work, generated, repair, supervisor::queue_scope};
 use crate::{
     journal::{self, Evidence, Expected, Verdict},
     storage,
     workspace::{
-        lifecycle,
+        lifecycle, repositories,
         types::{Command, Request},
         worker::resume,
     },
@@ -82,7 +79,9 @@ fn due(
     scope: Option<&str>,
     holders: Option<&Holders>,
 ) -> Result<Option<Due>> {
-    if scope.is_some_and(|slug| task_repository(db, task).ok().as_deref() != Some(slug)) {
+    if scope
+        .is_some_and(|slug| repositories::task_repository(db, task).ok().as_deref() != Some(slug))
+    {
         return Ok(None);
     }
     let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str()) else {
@@ -101,7 +100,7 @@ fn due(
         report: report.into(),
         commit: commit.into(),
     };
-    let repository = task_repository(db, task).ok();
+    let repository = repositories::task_repository(db, task).ok();
     let requested: Option<(String, String, i64)> = db
         .query_row(
             "SELECT id, body, CAST(round((julianday('now') - julianday(recorded_at)) * 86400000.0) AS INTEGER)
@@ -295,7 +294,7 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due, reach: &Reach) 
             ),
         )?;
     }
-    let branch = crate::workspace::report_commit::handoff_branch(&due.reporter, &work.task);
+    let branch = crate::workspace::worker::handoff_branch(&due.reporter, &work.task);
     let summary = format!(
         "착륙이 수리를 요청한 뒤 {wait} 동안 이어받은 대원이 없어 과업을 다시 엽니다. {start} 수리 요청: {body}",
         start = start_text(reach, &work.commit, &branch, &due.reporter),
@@ -382,8 +381,7 @@ pub(super) fn observe(
                 })
                 .clone()
         });
-        let branch =
-            crate::workspace::report_commit::handoff_branch(&item.reporter, &item.work.task);
+        let branch = crate::workspace::worker::handoff_branch(&item.reporter, &item.work.task);
         reaches.insert(
             item.work.report.clone(),
             reach(checkout.as_deref(), &fetch, &branch, &item.work.commit),

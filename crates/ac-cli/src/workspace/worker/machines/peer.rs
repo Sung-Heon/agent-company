@@ -15,7 +15,7 @@ use std::{fs, path::Path};
 mod facts;
 mod key;
 mod transport;
-pub(in crate::workspace) use facts::serve_facts;
+pub(in crate::workspace) use facts::served;
 use key::{keep, key_path};
 use transport::ask;
 

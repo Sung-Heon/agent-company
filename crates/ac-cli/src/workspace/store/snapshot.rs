@@ -113,7 +113,7 @@ fn project(
         && !rows
         && screen.is_none()
         && (viewer, session, task) == (Some("commander"), None, None))
-        .then(|| terminal::hear(root, &mains, &sessions));
+        .then(|| terminal::hear((root, delivery::recorded), &mains, &sessions));
     let mut grants = match &narrowed {
         Some(_) => authority::standing(tx)?,
         None => authority::grants(tx)?,
@@ -371,7 +371,7 @@ fn project(
         tx,
         (&journal, &goals, &sessions),
         (&every, &visible, all_asked),
-        (&perf, &reviewers, uncovered.as_ref()),
+        (perf.degraded(), &reviewers, uncovered.as_ref()),
     )?;
     let repositories = observed.repositories.shown();
     let goal_of = reach::goals_of(&journal, &every);

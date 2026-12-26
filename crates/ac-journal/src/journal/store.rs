@@ -380,6 +380,14 @@ fn mission_revision(
     })
 }
 
+pub fn gate_passed(db: &Connection, report: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_report_gates WHERE report=?1 AND status='pass')",
+        [report],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn validate_key(key: &str) -> Result<()> {
     if key.is_empty()
         || key.len() > 128

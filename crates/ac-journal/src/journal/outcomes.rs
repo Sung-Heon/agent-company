@@ -194,7 +194,7 @@ pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcom
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn insert(
+pub(crate) fn insert(
     db: &Connection,
     key: &str,
     mission: &str,
@@ -212,7 +212,7 @@ pub fn insert(
     Ok(())
 }
 
-pub fn migrate_legacy(db: &Connection) -> Result<()> {
+pub(crate) fn migrate_legacy(db: &Connection) -> Result<()> {
     let missions: Vec<super::types::Mission> =
         super::store::query(db, "SELECT document FROM missions ORDER BY id", [])?;
     let tasks: Vec<Task> = super::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;

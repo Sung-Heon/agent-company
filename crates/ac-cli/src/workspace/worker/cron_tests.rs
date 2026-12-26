@@ -42,10 +42,7 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
         covers,
     };
     let free = continuable(&recovery(Vec::new()), &board);
-    assert_eq!(
-        free[0].handoff,
-        super::super::super::report_commit::handoff_branch("cron", "r")
-    );
+    assert_eq!(free[0].handoff, super::super::handoff_branch("cron", "r"));
     for unknown in [false, true] {
         let cover = Cover {
             unknown,

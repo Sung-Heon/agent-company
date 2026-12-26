@@ -429,3 +429,23 @@ pub(super) async fn snapshot(
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),
     })
 }
+
+#[derive(Deserialize)]
+pub(super) struct Observed {
+    task: String,
+    retirement: Option<bool>,
+    release: Option<bool>,
+}
+
+pub(super) async fn worker_facts(
+    State(app): State<Arc<App>>,
+    Extension(Actor(actor)): Extension<Actor>,
+    Query(asked): Query<Observed>,
+) -> super::ApiResult {
+    let said = |flag| flag == Some(true);
+    let flags = (said(asked.retirement), said(asked.release));
+    blocking(move || {
+        crate::workspace::worker::machines::worker_facts(&app.root, &actor, &asked.task, flags)
+    })
+    .await
+}

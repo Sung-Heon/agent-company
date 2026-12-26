@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 const SESSION: &str = "budget-session";
 const MIB: u64 = 1024 * 1024;
@@ -21,13 +21,14 @@ fn row(n: usize, pad: usize) -> String {
     )
 }
 
-fn watched(dir: &Path, root: &Path, log: &Path, session: &str) -> PathBuf {
-    rusqlite::Connection::open(root.join("journal.sqlite3"))
-        .unwrap()
-        .execute_batch(
-            "CREATE TABLE IF NOT EXISTS workspace_deliveries(id TEXT PRIMARY KEY, document TEXT);",
-        )
-        .unwrap();
+fn none_recorded(
+    _: &Path,
+    _: &[String],
+) -> ac_agents::Result<Option<HashMap<String, Option<String>>>> {
+    Ok(Some(HashMap::new()))
+}
+
+fn watched(dir: &Path, log: &Path, session: &str) -> PathBuf {
     let hook = dir.join("inputs.sqlite3");
     let db = rusqlite::Connection::open(&hook).unwrap();
     db.execute_batch("CREATE TABLE IF NOT EXISTS input_event(id INTEGER PRIMARY KEY,session TEXT,turn TEXT,text TEXT,provider TEXT,checkout TEXT,source TEXT,at INTEGER);").unwrap();
@@ -58,9 +59,10 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
         "{archived} {length}"
     );
 
-    let hook = watched(dir.path(), &root, &log, SESSION);
+    let hook = watched(dir.path(), &log, SESSION);
     let mut budget = Budget::with(MIB, Duration::from_secs(30));
-    let (found, reach) = load_from(&root, &hook, &[SESSION], &mut budget).remove(0);
+    let (found, reach) =
+        load_from((&root, none_recorded), &hook, &[SESSION], &mut budget).remove(0);
     assert!(found.is_some());
     assert_eq!(reach.log, Log::Matches, "{reach:?}");
     assert_eq!(reach.captured_later, Some(0), "{reach:?}");
@@ -84,11 +86,11 @@ fn sessions_read_together_share_one_budget() {
             std::fs::write(&log, rows(1).replace(SESSION, session)).unwrap();
             crate::conversations::import("claude", &root, std::slice::from_ref(&log)).unwrap();
             std::fs::write(&log, rows(30).replace(SESSION, session)).unwrap();
-            watched(dir.path(), &root, &log, session);
+            watched(dir.path(), &log, session);
         }
         let hook = dir.path().join("inputs.sqlite3");
         let mut budget = Budget::with(MIB, Duration::from_secs(30));
-        let read = load_from(&root, &hook, &sessions, &mut budget);
+        let read = load_from((&root, none_recorded), &hook, &sessions, &mut budget);
         let spoken = read.iter().map(|(found, _)| found.as_ref().unwrap());
         let spoken: Vec<_> = spoken.map(|found| found.statements.len()).collect();
         assert_eq!(spoken, [30, 1], "each log fits alone, both do not");
@@ -103,7 +105,7 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
     let log = dir.path().join("log.jsonl");
     let mut text: String = (0..60).map(|n| row(n, 20_000)).collect();
     std::fs::write(&log, &text).unwrap();
-    let hook = watched(dir.path(), &root, &log, SESSION);
+    let hook = watched(dir.path(), &log, SESSION);
     let needed = |text: &str| {
         if std::fs::read_to_string(&log).unwrap() != text {
             std::fs::write(&log, text).unwrap();
@@ -114,7 +116,7 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
         let state = watch.log(head.as_ref(), &mut budget);
         let tail = TailRead {
             agent: "claude",
-            root: &root,
+            store: (&root, none_recorded),
             session: SESSION,
             log: &log,
         };
@@ -125,7 +127,12 @@ fn a_large_log_is_imported_again_only_once_a_person_spoke_or_an_answer_ended() {
         pending_for(&tail, head.as_ref(), &watch, state, none, &mut budget).1
     };
     assert!(needed(&text), "this process has not read the log yet");
-    load_from(&root, &hook, &[SESSION], &mut Budget::default());
+    load_from(
+        (&root, none_recorded),
+        &hook,
+        &[SESSION],
+        &mut Budget::default(),
+    );
     let until = std::time::Instant::now() + Duration::from_secs(20);
     while needed(&text) {
         assert!(

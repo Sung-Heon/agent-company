@@ -2,7 +2,7 @@ use super::step::step;
 use super::{Result, Work, checks, repair, serial};
 use crate::{
     journal, storage,
-    workspace::{credentials, lifecycle},
+    workspace::{credentials, lifecycle, repositories},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -19,7 +19,7 @@ pub(super) fn queue_scope(db: &Connection) -> Result<String> {
     let checkout = std::fs::canonicalize(
         std::env::var_os("AC_LANDING_GITHUB_CHECKOUT").ok_or("Set AC_LANDING_GITHUB_CHECKOUT")?,
     )?;
-    if super::super::repositories::checkout(&slug).as_deref() != Some(checkout.as_path()) {
+    if repositories::checkout(&slug).as_deref() != Some(checkout.as_path()) {
         return Err("GitHub checkout must match the configured repository mapping".into());
     }
     let record: Option<String> = db
@@ -42,21 +42,6 @@ pub(super) fn queue_scope(db: &Connection) -> Result<String> {
         }
     }
     Ok(slug)
-}
-
-pub(in crate::workspace) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
-    let mission = task["mission"].as_str().ok_or("Task mission missing")?;
-    let document: String = db.query_row(
-        "SELECT document FROM missions WHERE id=?1",
-        [mission],
-        |r| r.get(0),
-    )?;
-    let mission: Value = serde_json::from_str(&document)?;
-    let named = |v: &Value| v.as_str().map(str::to_owned);
-    Ok(super::super::repositories::generated::repository_of(
-        &named(&task["repository"]),
-        &named(&mission["repository"]),
-    ))
 }
 
 fn failed_gate(db: &Connection, report: &str) -> Result<Option<String>> {
@@ -188,7 +173,7 @@ fn tick(
         )?;
         for row in rows.query_map([], |r| r.get::<_, String>(0))? {
             let task: Value = serde_json::from_str(&row?)?;
-            if task_repository(&tx, &task).ok().as_ref() != Some(&scope) {
+            if repositories::task_repository(&tx, &task).ok().as_ref() != Some(&scope) {
                 continue;
             }
             let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str())

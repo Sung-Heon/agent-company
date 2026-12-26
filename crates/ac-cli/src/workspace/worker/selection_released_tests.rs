@@ -93,14 +93,13 @@ fn a_released_wait_is_takeable_by_a_company_member_and_named_by_the_board() {
 
     let next = |b: &Board| {
         let db = rusqlite::Connection::open_in_memory().unwrap();
-        let perf = crate::workspace::perf::projection(Path::new("/nonexistent")).0;
         let rows = b.rows(Taker::Member);
         next::project(
             &db,
             &b.journal,
             (&b.goals, &rows),
             (&b.threads, &[]),
-            &perf,
+            None,
             &HashMap::new(),
             None,
         )

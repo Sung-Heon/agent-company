@@ -18,6 +18,7 @@ const GROUPS: &[&str] = &[
     "conversations",
     "journal",
     "threads",
+    "delivery",
     "workspace",
     "schedule",
 ];
@@ -276,13 +277,8 @@ fn domain_models(domain: &str) -> Result<Vec<Model>> {
     let expected: &[&str] = match domain {
         "journal" => &["Journal"],
         "threads" => &["Publication", "Receipt"],
-        "workspace" => &[
-            "Delivery",
-            "Rotation",
-            "Continuation",
-            "SerialPublication",
-            "PeerHost",
-        ],
+        "delivery" => &["Delivery"],
+        "workspace" => &["Rotation", "Continuation", "SerialPublication", "PeerHost"],
         "slots" => &["Slots"],
         "threads/duty" => &["Duty", "Outage"],
         "workspace/push" => &["PushRoute"],
@@ -371,7 +367,7 @@ fn group_models(name: &str) -> Result<Vec<Model>> {
             jobs.extend(domain_models("slots")?);
             Ok(jobs)
         }
-        "conversations" | "threads" | "workspace" => domain_models(name),
+        "conversations" | "threads" | "delivery" | "workspace" => domain_models(name),
         "duty" => domain_models("threads/duty"),
         "push" | "schedule" => domain_models(&format!("workspace/{name}")),
         _ => Err(format!("Unknown model group {name}").into()),

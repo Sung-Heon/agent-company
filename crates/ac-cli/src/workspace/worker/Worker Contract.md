@@ -41,7 +41,7 @@ Counter writes and warning updates remain best effort across failures.
 
 ## Coordinating active work
 
-Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
+Use the receiver's [workspace delivery](<../../../../ac-delivery/src/delivery/Delivery Contract.md>) first.
 OpenCode cannot report a clear composer, so guarded tmux typing is refused for it: exit text, nudges and shortcuts (`queue`/`steer`) remain unavailable. A `pass` that finds its report or wait recorded types no exit for such a pane; it closes the pane through Overlord's close keys and writes the exit mark, so the window and slot are released on the next pass. Text left unsent in that composer is lost, and an exact restart still waits for a person. An idle registered OpenCode session on Linux started in standalone mode receives ac message deliveries through Overlord's pane `delivery: "prompt"` channel: Overlord checks the exact session, idle state and reported questions, then posts an idempotent queued prompt to the private `serve --stdio` server without touching the composer. A pane without that runtime channel keeps the guarded-input refusal. `ac worker list` shows `delivery` before start; false means no path on this host, null means the daemon did not report it.
 During active work the worker follows its prompt (in ac, the member skill) and reads corrections at explicit checkpoints using `ac workspace task`, then acknowledges each text with its session credential.
 A cron wake reads `GET /api/state?wake=true`, before it picks work, after it opens a task and after the turn: task phases and sorties, task conversation routes, the uncovered goal condition this session may open, and which of its waiting conversations hold a message it has not acknowledged in its latest text. Such a message starts at most three turns, counted before the launch so that a killed wake counts; a turn that also posted a new report ends the offers, and a failed exit is taken back. `offers_spent` in the answer names the messages no longer offered. A candidate that [a live or unknown slot](<../../../../../docs/design/Cron Wake.md#what-a-live-slot-covers>) may still be on is `start_held` in `not_now`.
@@ -441,7 +441,7 @@ If its first receipt arrives after the working pass, that receipt alone cannot s
 Overlord can reuse a recent scan, so the two API reads need not come from independent scans.
 A matching OpenCode quota observation takes priority, even on a repeat of a previously notified limit.
 Two completions with the same provider timestamp share an episode.
-The [delivery selection](<../delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.
+The [delivery selection](<../../../../ac-delivery/src/delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.
 
 ### OpenCode worker limits
 
@@ -462,7 +462,7 @@ Its successor sequence (zero without a resolution), the limit category and the s
 Repeats and a subsequent routing failure in the episode share one request key.
 A new resolution allows a later failure to generate another notice.
 
-The controller sends a dated observation through the existing [wait notice](<../delivery/Delivery Contract.md>) path to the current main.
+The controller sends a dated observation through the existing [wait notice](<../../../../ac-delivery/src/delivery/Delivery Contract.md>) path to the current main.
 The task continues running and the pass takes its ordinary action.
 The message includes the provider retry delay at failure when available.
 It cannot establish which usage window ran out.
@@ -577,7 +577,7 @@ Use it before reporting that a machine cannot be reached, and quote its line for
   An unread roster, or a HOST the roster does not name, fails with exit status 2 and lists the roster names.
   `unlisted` names machines that have CLI settings but are no longer in the roster.
 - Each pane carries its Overlord pane, agent and state, the registered sessions it runs and `input`.
-  `input` says this is the pane ac's messages for that session go to: the one certain pane of a registered session on the one machine holding it, by the [delivery rule](<../delivery/Delivery Contract.md>) itself.
+  `input` says this is the pane ac's messages for that session go to: the one certain pane of a registered session on the one machine holding it, by the [delivery rule](<../../../../ac-delivery/src/delivery/Delivery Contract.md>) itself.
   `receiver` is that rule's word for the pane now, such as `ready`, `busy`, `ambiguous` or `approximate`; delivery types only into `ready`, and the reading does not count a delivery in flight.
   A registered session that has no pane ac may type into carries `problem`: for `approximate`, that ac refuses to type into it, otherwise the rule's word.
   Working directories, requests and screen text are left out; the provider session of an unregistered agent pane is given, since registering it needs that.
@@ -596,7 +596,7 @@ Use it before reporting that a machine cannot be reached, and quote its line for
   Neither says which build the peer runs; an update named in a problem is the only signal.
 - `settings` is that machine's CLI settings with their check time: `configured` is what the machine's own survey read from its worker configuration, absent once the survey is stale or missing instead of a remembered value, and `skipped` is the central switch for that machine.
 
-ac types only into a pane it opened in that same call ([window.rs](window.rs)), a pane whose provider session equals a registered session's ([delivery](<../delivery/Delivery Contract.md>)), the exit keys of a worker it started ([pass.rs](pass.rs), [peer.rs](machines/peer.rs)) and the confirmed [shortcut](shortcut.rs) of a working local agent.
+ac types only into a pane it opened in that same call ([window.rs](window.rs)), a pane whose provider session equals a registered session's ([delivery](<../../../../ac-delivery/src/delivery/Delivery Contract.md>)), the exit keys of a worker it started ([pass.rs](pass.rs), [peer.rs](machines/peer.rs)) and the confirmed [shortcut](shortcut.rs) of a working local agent.
 The reading types nothing, and main does not call Overlord's `keys` or `terminal-create` by hand.
 Nothing in Overlord enforces that last sentence: it rests on this instruction and on the switch below removing the reason to enter a peer.
 

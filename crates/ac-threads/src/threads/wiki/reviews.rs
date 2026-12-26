@@ -138,7 +138,7 @@ fn credited<'a>(
         })
         .collect()
 }
-pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
+pub(crate) fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
     if proposal.critique.is_none() {
         return Ok(false);
     }
@@ -219,7 +219,7 @@ pub fn cards(
         }
     })
 }
-pub fn record(
+pub(crate) fn record(
     db: &Connection,
     request: &Request,
     proposal: &Proposal,
@@ -299,7 +299,7 @@ pub fn record(
         serde_json::json!({"review":request.key,"eligible":eligible(proposal,&entry,want),"ready":ready(db,proposal)?}),
     )
 }
-pub fn dispose(
+pub(crate) fn dispose(
     db: &Connection,
     request: &Request,
     review: &str,

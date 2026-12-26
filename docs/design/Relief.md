@@ -56,7 +56,7 @@ The incoming session binds and sets any missing hold under its own name.
 The [landing supervisor](../../crates/ac-cli/src/workspace/landing/supervisor.rs) can temporarily fence main even during a queue observation.
 
 During a vacancy main-following conversations have no receiver until bind reroutes them.
-Delivery has its [own evidence](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>), including pending input, uncertain pane identity and provider observation of sent text.
+Delivery has its [own evidence](<../../crates/ac-delivery/src/delivery/Delivery Contract.md>), including pending input, uncertain pane identity and provider observation of sent text.
 Reopen atomic replacement if input is lost during a vacancy, a concurrent bind defeats the preflight or an existing request can no longer complete the handoff.
 
 ## Acceptance
@@ -72,7 +72,7 @@ With an approximate receiver, report the pending messages and explain how to res
 ## Coordinate an existing session
 
 A session already working on a related repository can supply an observation or deliver its own commit without taking over main.
-Use the existing assigned conversation and [delivery](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) for a registered worker.
+Use the existing assigned conversation and [delivery](<../../crates/ac-delivery/src/delivery/Delivery Contract.md>) for a registered worker.
 Confirm its route, latest input and outstanding attempts. A delayed receipt can still arrive.
 Keep the same request ID across recovery.
 
@@ -99,7 +99,7 @@ The agent independently discovered its local guide before the request arrived.
 The operator pressed Enter and the agent then acknowledged the ID in the same turn.
 Attribute that promotion to the operator. A queued item and a related reply without the ID are insufficient evidence of steering.
 Key meanings depend on the CLI and its current mode. For a supervised terminal handoff use the [worker adapter](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>). Never automate Enter against a busy screen.
-See [busy receivers](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>).
+See [busy receivers](<../../crates/ac-delivery/src/delivery/Delivery Contract.md#the-hook-channel>).
 
 Record timing, sender, acknowledgement and result in the [owning conversation](../../web/Workspace.md#use-a-delegated-cli).
 Keep private terminal details out of public changes. Verify the actual revision and running service independently.

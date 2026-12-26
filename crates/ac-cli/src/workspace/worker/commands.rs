@@ -1,17 +1,7 @@
 use super::*;
-use crate::workspace::landing;
 
-pub fn check(args: &[String]) -> Option<Result<bool>> {
-    let [command, store, flag] = args else {
-        return None;
-    };
-    (command == "integrations" && flag == "--check")
-        .then(|| landing::retire::check(Path::new(store)))
-}
-
-pub fn run(args: &[String]) -> Result<()> {
-    let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let standing = match args.as_slice() {
+pub fn run(args: &[&str]) -> Result<()> {
+    let standing = match args {
         ["list"] => rotation::inventory(),
         ["install-pi"] => pi_setup::install()?,
         ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
@@ -54,11 +44,6 @@ pub fn run(args: &[String]) -> Result<()> {
             return cron_recovery::supervise(Path::new(group), args);
         }
         ["enter", name] => return enter(name),
-        ["review", pr, head] => landing::manual::review(pr.parse()?, head)?,
-        ["screens", merge] => landing::screens::capture(merge)?,
-        ["land", endpoint, key, task, pr, mode, options @ ..] => {
-            landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode, options)?
-        }
         ["pull", store, endpoint, "--host", host]
         | ["pull", store, endpoint, _, "--host", host] => {
             machines::host::serve(Path::new(store), endpoint, host)?
@@ -67,8 +52,6 @@ pub fn run(args: &[String]) -> Result<()> {
             machines::peer::tick(Path::new(store), endpoint, target, command)?
         }
         ["survey"] => serde_json::to_value(machines::reported(&base()?)?)?,
-        ["merged"] => landing::manual::merged()?,
-        ["integrations", store] => landing::retire::integrations(Path::new(store))?,
         ["--help" | "-h"] => {
             println!("{HELP}");
             return Ok(());

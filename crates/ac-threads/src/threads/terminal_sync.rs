@@ -4,7 +4,10 @@ use crate::{
     storage,
     threads::{Result, connection, lifecycle::Mains, task_time::timestamp},
 };
-use ac_sessions::{mention, source_inventory::generated::Sender};
+use ac_sessions::{
+    mention::{self, Recorded},
+    source_inventory::generated::Sender,
+};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::json;
 use std::{
@@ -156,7 +159,9 @@ struct Asked {
     comments: Vec<(String, i64)>,
 }
 
-fn asked(db: &Connection, tenure: &Tenure, found: Found) -> Result<Vec<Asked>> {
+pub type Given = fn(&Connection, &str, (&str, &str)) -> Result<Vec<(String, i64)>>;
+
+fn asked(db: &Connection, tenure: &Tenure, found: Found, given: Given) -> Result<Vec<Asked>> {
     let mut asked: Vec<Asked> = found
         .statements
         .into_iter()
@@ -167,20 +172,11 @@ fn asked(db: &Connection, tenure: &Tenure, found: Found) -> Result<Vec<Asked>> {
             words: Some(one.text),
         })
         .collect();
-    let mut typed = db.prepare(
-        "SELECT m.value->>'$.id',coalesce((SELECT sequence FROM workspace_amendments
-             WHERE comment=m.value->>'$.id' AND digest=m.value->>'$.digest'),0)
-         FROM workspace_deliveries d, json_each(d.document,'$.messages') m
-         WHERE d.id=?1 AND d.session=?2 AND d.thread=?3",
-    )?;
     let by_ac = found.archived_users.into_iter();
     for one in by_ac.filter(|one| !tenure.seat && one.sender == Sender::SentByAc) {
         let mut comments = Vec::new();
         for delivery in mention::named(&one.text) {
-            let found = typed.query_map([&delivery, &tenure.session, &tenure.thread], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
-            comments.extend(found.collect::<rusqlite::Result<Vec<_>>>()?);
+            comments.extend(given(db, &delivery, (&tenure.session, &tenure.thread))?);
         }
         asked.push(Asked {
             time: one.time,
@@ -303,7 +299,7 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
 
 const UNTIL_THE_STORE_CHANGES: Duration = Duration::from_secs(3600);
 
-pub fn run(root: &Path) -> Result<Option<Duration>> {
+pub fn run(root: &Path, recorded: Recorded, given: Given) -> Result<Option<Duration>> {
     let read = storage::read_database(&root.join("journal.sqlite3"))?;
     let held = tenures(&read)?;
     if held.is_empty() {
@@ -312,19 +308,19 @@ pub fn run(root: &Path) -> Result<Option<Duration>> {
     let archive = root.join("conversations.sqlite3");
     if !archive.is_file() {
         for tenure in &held {
-            super::reach::load(root, &[&tenure.provider]);
+            super::reach::load((root, recorded), &[&tenure.provider]);
         }
         if !archive.is_file() {
             return Ok(None);
         }
     }
-    super::reach::catch_up(root);
+    super::reach::catch_up((root, recorded));
     let current: Vec<_> = held.iter().map(|tenure| place(root, tenure)).collect();
     let mut synced = SYNCED.lock().unwrap_or_else(|e| e.into_inner());
     synced.retain(|one, _| one.0 != root || current.contains(one));
     drop(synced);
     for tenure in &held {
-        copy(root, &read, &held, tenure)?;
+        copy((root, recorded, given), &read, &held, tenure)?;
     }
     Ok(None)
 }
@@ -336,7 +332,12 @@ fn place(root: &Path, tenure: &Tenure) -> (PathBuf, String) {
     )
 }
 
-fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Result<()> {
+fn copy(
+    (root, recorded, given): (&Path, Recorded, Given),
+    read: &Connection,
+    held: &[Tenure],
+    tenure: &Tenure,
+) -> Result<()> {
     let Tenure {
         provider, until, ..
     } = tenure;
@@ -347,10 +348,10 @@ fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Res
     if synced().get(&place) == Some(&state) {
         return Ok(());
     }
-    let Some((Some(found), _)) = super::reach::load(root, &[provider]).pop() else {
+    let Some((Some(found), _)) = super::reach::load((root, recorded), &[provider]).pop() else {
         return Ok(());
     };
-    let events = unheld(root, read, tenure, asked(read, tenure, found)?)?;
+    let events = unheld(root, read, tenure, asked(read, tenure, found, given)?)?;
     if !events.is_empty() {
         let mut db = Connection::open(root.join("journal.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(1))?;

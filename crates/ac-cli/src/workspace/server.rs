@@ -1,8 +1,7 @@
 use super::{
     Result,
     delivery::{Checks, Mark},
-    landing::notice,
-    session_list, store,
+    landing, session_list, store,
     types::{ClientRequest, Request},
     uncertain,
     worker::machines::retire,
@@ -70,7 +69,7 @@ pub(super) struct App {
 }
 
 pub(super) const CHECKS: Checks = Checks {
-    refresh: notice::refresh,
+    notices: landing::notice::notices(),
     retired: retire::silent,
 };
 
@@ -112,7 +111,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let address = listener.local_addr()?;
     let local = format!("http://{address}/agent-company");
     // Some loopback aliases can bind but cannot receive credentials from local clients.
-    super::client::validate_endpoint(&local)
+    super::delivery::validate_endpoint(&local)
         .map_err(|_| "Bind to 127.0.0.1 or [::1] so workspace clients can connect")?;
     store::initialize(root)?;
     let installed = root.join("reply-hook-installed");
@@ -192,7 +191,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         2,
         state.clone(),
         "keep what main heard in its terminal",
-        super::terminal::sync::run,
+        |store| {
+            super::terminal::sync::run(store, super::recorded_deliveries, super::delivery::given)
+        },
     );
     push::start(state.clone());
     let resume_endpoint = local.clone();
@@ -219,7 +220,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/connect", get(connect::choices).post(connect::connect))
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))
-        .route("/worker-facts", get(super::worker::machines::serve_facts))
+        .route("/worker-facts", get(state::worker_facts))
         .route("/answer-read", put(reading::seen))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
@@ -372,7 +373,7 @@ async fn command(
 
 fn refresh_markers(root: &Path, endpoint: &str, scope: Mark) -> Result<()> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope, CHECKS.refresh)?;
+    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope, &CHECKS.notices)?;
     if super::lifecycle::main_session(&db)?.is_some() && !marked {
         return Err("The main session's hook marker could not be written".into());
     }
@@ -385,7 +386,7 @@ async fn hook_claim(
     Json(claim): Json<Value>,
 ) -> ApiResult {
     let session = claim["session"].as_str().unwrap_or_default().to_owned();
-    blocking(move || super::delivery::hand(&app.root, &actor.0, &session, CHECKS)).await
+    blocking(move || super::delivery::hand(&app.root, &actor.0, &session, &CHECKS)).await
 }
 
 async fn hook_replies(

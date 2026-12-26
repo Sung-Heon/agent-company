@@ -38,7 +38,7 @@ use settings::readings;
 pub(crate) use settings::{SeatStatus, seat, settings};
 pub(super) mod peer;
 pub(super) use history::registered;
-pub(in crate::workspace) use peer::serve_facts;
+pub(in crate::workspace) use peer::served as worker_facts;
 
 const LOCAL: &str = "worker-local.json";
 const PEERS: &str = "worker-peers.json";

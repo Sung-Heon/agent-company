@@ -1,4 +1,4 @@
-use super::{Result, landing, types::Command};
+use super::{Result, landing, repositories, types::Command};
 use crate::journal::GateStatus;
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ fn repository(db: &Connection, task: &str) -> Option<String> {
             r.get(0)
         })
         .ok()?;
-    landing::supervisor::task_repository(db, &serde_json::from_str(&raw).ok()?).ok()
+    repositories::task_repository(db, &serde_json::from_str(&raw).ok()?).ok()
 }
 
 pub(super) fn attach(db: &Connection, command: &Command, result: &mut Value) -> Result<()> {

@@ -32,6 +32,13 @@ fn first_sample_is_unknown_and_regression_is_attention() {
     let reg = status(store);
     assert_eq!(reg.level, Level::Attention, "{reg:?}");
     assert!(reg.summary.contains("12"), "{}", reg.summary);
+    assert_eq!(reg.degraded(), Some((&*reg.summary, Some("c"))));
+    let mut rows = read_rows(&series_file(store)).unwrap();
+    for row in &mut rows {
+        row.at -= STALE_SECS + 1;
+    }
+    write_rows_atomic(&series_file(store), &rows).unwrap();
+    assert_eq!(status(store).degraded(), None);
 }
 
 #[test]

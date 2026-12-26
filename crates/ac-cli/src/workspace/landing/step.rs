@@ -2,13 +2,10 @@
 use super::repair::{
     bump, comment, install_notices, limit_body, limit_comment, retry_body, review_comment, rounds,
 };
-use super::{
-    Result, Work, checks, serial,
-    supervisor::{queue_scope, task_repository},
-};
+use super::{Result, Work, checks, serial, supervisor::queue_scope};
 use crate::{
     journal, storage,
-    workspace::{credentials, lifecycle},
+    workspace::{credentials, lifecycle, repositories},
 };
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
@@ -74,7 +71,7 @@ pub(super) fn step(
     if current
         .as_deref()
         .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
-        .and_then(|task| task_repository(&tx, &task).ok())
+        .and_then(|task| repositories::task_repository(&tx, &task).ok())
         .as_ref()
         != Some(&scope)
     {

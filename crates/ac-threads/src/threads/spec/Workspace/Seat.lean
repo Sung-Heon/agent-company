@@ -76,4 +76,9 @@ theorem whoever_judged_was_seated (named held reporter : Bool)
 theorem a_judge_outside_the_role_is_seated_only_when_named (held : Bool) :
     seated false held false = false := by simp [seated]
 
+/-- Each exact completion can age into one alert. Resumption or a limit closes it. -/
+inductive Idle where
+  | observed | alert | closed
+  deriving Repr, DecidableEq
+
 end AcWorkspace

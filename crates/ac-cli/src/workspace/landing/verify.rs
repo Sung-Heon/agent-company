@@ -1,10 +1,19 @@
 use super::{GitHub, Path, Result, Value, field, generated, get, reserve, rows};
 
-use crate::workspace::{perf::Ci, task_time::timestamp};
+use crate::workspace::task_time::timestamp;
+use serde::{Deserialize, Serialize};
 
 #[path = "verify_job.rs"]
 mod verify_job;
 use verify_job::{recorded_pair, successful_job, verified_tree};
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub(crate) struct Ci {
+    pub pr: u64,
+    pub run: u64,
+    pub queue_seconds: u64,
+    pub run_seconds: u64,
+}
 
 fn timing(run: &Value, jobs: &[Value], pr: u64) -> Option<Ci> {
     if run["run_attempt"] != 1 {

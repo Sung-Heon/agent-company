@@ -59,18 +59,18 @@ fn since<'a>(task: &'a Task, wait: &'a Report, tasks: &'a [Task]) -> &'a str {
         })
 }
 
-pub(super) fn refresh<C>(
+pub(super) fn live<C>(
     db: &Connection,
     threads: &[Thread<C>],
     questions: &mut Option<Vec<QuestionView>>,
-    (view, event, key): (&Value, &str, &str),
-) -> Result<bool> {
+    (view, event): (&Value, &str),
+) -> Result<Option<bool>> {
     let check = &view["checks"][event];
     let Some(wait) = check["resumable"].as_str() else {
-        return Ok(false);
+        return Ok(None);
     };
-    if !live(db, check, wait, event)? {
-        return Ok(true);
+    if !released_now(db, check, wait, event)? {
+        return Ok(Some(false));
     }
     let task = check["task"].as_str().unwrap_or_default();
     if questions.is_none() {
@@ -82,13 +82,12 @@ pub(super) fn refresh<C>(
         .any(|(target, affects, state)| {
             crate::workspace::generated::undecided(task, target, affects, *state)
         });
-    if !undecided && super::pause(db, threads, asked, task, "", true)?.is_none() {
-        db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
-    }
-    Ok(true)
+    Ok(Some(
+        !undecided && super::pause(db, threads, asked, task, "", true)?.is_none(),
+    ))
 }
 
-fn live(db: &Connection, check: &Value, wait: &str, key: &str) -> Result<bool> {
+fn released_now(db: &Connection, check: &Value, wait: &str, key: &str) -> Result<bool> {
     let Some(task) = check["task"].as_str() else {
         return Ok(false);
     };

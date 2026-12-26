@@ -1,6 +1,7 @@
 use super::{Found, Statement, statements};
 use crate::{
     conversations::{Result, input_db_path},
+    mention::Recorded,
     source_inventory::generated::Sender,
 };
 use hook::{HookData, read_hook};
@@ -152,9 +153,9 @@ fn verify_sources(
     }
 }
 
-fn read_verified(
+pub fn read_fresh(
     root: &Path,
-    deliveries: &Path,
+    deliveries: (&Path, Recorded),
     session: &str,
     sender: Sender,
 ) -> Result<FreshRead> {
@@ -230,15 +231,6 @@ fn read_verified(
         unread,
     };
     Ok(FreshRead { found, freshness })
-}
-
-pub fn read_fresh(
-    root: &Path,
-    deliveries: &Path,
-    session: &str,
-    sender: Sender,
-) -> Result<FreshRead> {
-    read_verified(root, deliveries, session, sender)
 }
 
 pub fn status(

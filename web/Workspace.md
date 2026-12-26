@@ -221,7 +221,7 @@ To link an already recorded result, use `message_outcome` with `thread`, `source
 ## Deliver input through overlord
 
 The controller types unread input into the receiver CLI through the [vendored Overlord](../docs/Install.md#overlord) daemon on its host.
-The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns rules and reasons.
+The [delivery contract](<../crates/ac-delivery/src/delivery/Delivery Contract.md>) owns rules and reasons.
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller.
 Without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id Overlord reports for its pane on the default tmux server.
@@ -254,7 +254,7 @@ The page says "Written; not sent" until sent.
 Then it shows posted with no receiver, waiting delivery with reason, delivered not yet seen, or seen.
 "Delivered; not yet seen" may not have arrived, so its sender or a person posts again.
 
-Commander input also reaches a Claude Code session inside a running turn through the [hook channel](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>).
+Commander input also reaches a Claude Code session inside a running turn through the [hook channel](<../crates/ac-delivery/src/delivery/Delivery Contract.md#the-hook-channel>).
 The session starts in a checkout whose `.claude/settings.json` carries the two hooks and whose `cargo xtask context-hook-build` has run.
 The controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has.
 The page says when off.
@@ -566,7 +566,7 @@ A conversation that main holds offers the commander **Connect a terminal you ope
 It lists the agent sessions on the workspace's own machine, each with its folder and latest request, and says before connecting that everything typed there is copied into the conversation.
 A session that cannot connect shows why: its CLI does not name the session for certain (a client of the shared Codex server is one), two windows run it, ac cannot type into it or read its answers, it is main's, it works under a grant, or it already receives a conversation.
 **Disconnect** returns the conversation to main.
-The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#a-connected-terminal>) owns what is typed and copied.
+The [delivery contract](<../crates/ac-delivery/src/delivery/Delivery Contract.md#a-connected-terminal>) owns what is typed and copied.
 
 ### The terminal inside the page
 

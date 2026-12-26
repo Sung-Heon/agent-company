@@ -1,7 +1,6 @@
 use super::super::{
     Result,
     board::{Goal, GoalWork, generated as board_generated},
-    perf::Perf,
     types::{QuestionView, Target, Thread},
 };
 use crate::journal::{GoalOutcome, Journal, generated::Phase, prerequisites::By, types::Task};
@@ -140,12 +139,14 @@ fn route(
     }
 }
 
+pub type Slow<'a> = Option<(&'a str, Option<&'a str>)>;
+
 pub fn project<C>(
     db: &Connection,
     journal: &Journal,
     (goals, selection): (&[Goal], &[serde_json::Value]),
     (threads, questions): (&[Thread<C>], &[QuestionView]),
-    perf: &Perf,
+    degraded: Slow,
     reviewers: &std::collections::HashMap<String, String>,
     uncovered: Option<&Uncovered>,
 ) -> Result<Option<NextWork>> {
@@ -362,10 +363,7 @@ pub fn project<C>(
             reason: format!("open_without_work:{}", goal.mission),
         }));
     }
-    if !perf.stale
-        && perf.level == super::super::types::Level::Attention
-        && !perf.summary.trim().is_empty()
-    {
+    if let Some((summary, rev)) = degraded {
         return Ok(Some(NextWork {
             action: "degradation",
             mission: None,
@@ -374,9 +372,9 @@ pub fn project<C>(
             condition: None,
             phase: None,
             actor: Some("main".into()),
-            why: perf.rev.clone(),
+            why: rev.map(str::to_owned),
             revision: None,
-            reason: perf.summary.trim().to_owned(),
+            reason: summary.to_owned(),
         }));
     }
     if let Some(goal) = awaiting_outcome {

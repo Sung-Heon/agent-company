@@ -238,8 +238,8 @@ def concepts : List Concept := [
       .lean ``AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text,
       .code "web/src/Conversation.svelte", .code "crates/ac-cli/src/workspace/mcp.rs",
       .code "crates/ac-threads/src/threads/owed_messages.rs",
-      .code "crates/ac-cli/src/workspace/delivery/store/selection.rs",
-      .code "crates/ac-cli/src/workspace/delivery/unread.rs", .design "docs/Roadmap.md"] },
+      .code "crates/ac-delivery/src/delivery/store/selection.rs",
+      .code "crates/ac-delivery/src/delivery/unread.rs", .design "docs/Roadmap.md"] },
   { id := "replay", name := "Request replay", alias := "workspace_requests, replay", vocabulary := none,
     purpose := "Recover a lost AC reply without applying the same workspace command twice."
     needs := []

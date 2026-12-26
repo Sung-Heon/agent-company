@@ -58,11 +58,16 @@ fn peer_requests_survive_receipt_and_handoff_without_displacing_commander_input(
     .unwrap();
     assert_eq!(stopped["decision"], "block");
     let reason = stopped["reason"].as_str().unwrap();
-    assert!(
-        reason.contains("Peer request from worker-c") && reason.contains("Check the rollout."),
-        "{reason}"
-    );
     let digest = first["digest"].as_str().unwrap();
+    for line in [
+        format!(
+            "worker-c: Check the rollout. — ac workspace reply --to {thread} peer-one {digest}"
+        ),
+        format!("resolve {thread} peer-one {digest} REASON"),
+        format!("resolve {thread} intent "),
+    ] {
+        assert!(reason.contains(&line), "{reason}");
+    }
     success(send(
         "worker-b",
         "done",

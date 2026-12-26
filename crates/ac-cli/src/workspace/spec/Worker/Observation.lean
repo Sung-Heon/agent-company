@@ -1,6 +1,8 @@
 import Lean
+import Workspace.Seat
 
 namespace AcWorker
+open AcWorkspace (Idle)
 
 def loadAdmits (loadPerMille : Nat) : Bool := loadPerMille ≤ 2000
 theorem load_admits_iff (loadPerMille : Nat) :
@@ -67,11 +69,6 @@ theorem cron_route_partition (running waiting answered : Bool) :
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
   | finishing | retiring | quit | stalled | working | exitPending
-  deriving Repr, DecidableEq
-
-/-- Each exact completion can age into one alert. Resumption or a limit closes it. -/
-inductive Idle where
-  | observed | alert | closed
   deriving Repr, DecidableEq
 
 def advance (p f : Nat) (prev next : Idle) : Bool :=

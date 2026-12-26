@@ -67,7 +67,7 @@ fn stands_in(granted: &[GrantView], bound: &[CommissionView], actor: &str) -> bo
             }))
 }
 
-pub fn barred(db: &Connection, actor: &str) -> Result<bool> {
+pub(crate) fn barred(db: &Connection, actor: &str) -> Result<bool> {
     let granted = views(db, "WHERE document LIKE '%\"stand_in\"%'", [])?;
     Ok(stands_in(&granted, &super::lifecycle::all(db)?, actor))
 }
@@ -114,7 +114,7 @@ pub fn scope_matches(scope: &Scope, target: Option<&str>) -> bool {
     }
 }
 
-pub fn validate_scope(db: &Connection, scope: &Scope) -> Result<()> {
+pub(crate) fn validate_scope(db: &Connection, scope: &Scope) -> Result<()> {
     if let Scope::Target { key } = scope {
         let exists: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE target_key=?1)",
@@ -224,7 +224,7 @@ pub fn find(
         }))
 }
 
-pub fn valid(
+pub(crate) fn valid(
     db: &Connection,
     authority: &Authority,
     actor: &str,

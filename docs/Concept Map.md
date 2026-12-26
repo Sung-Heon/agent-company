@@ -475,8 +475,8 @@ When the requested edition changes, the successor should see the correction befo
 - Code [web/src/Conversation.svelte](<../web/src/Conversation.svelte>)
 - Code [crates/ac-cli/src/workspace/mcp.rs](<../crates/ac-cli/src/workspace/mcp.rs>)
 - Code [crates/ac-threads/src/threads/owed_messages.rs](<../crates/ac-threads/src/threads/owed_messages.rs>)
-- Code [crates/ac-cli/src/workspace/delivery/store/selection.rs](<../crates/ac-cli/src/workspace/delivery/store/selection.rs>)
-- Code [crates/ac-cli/src/workspace/delivery/unread.rs](<../crates/ac-cli/src/workspace/delivery/unread.rs>)
+- Code [crates/ac-delivery/src/delivery/store/selection.rs](<../crates/ac-delivery/src/delivery/store/selection.rs>)
+- Code [crates/ac-delivery/src/delivery/unread.rs](<../crates/ac-delivery/src/delivery/unread.rs>)
 - Design [docs/Roadmap.md](<../docs/Roadmap.md>)
 
 ## Request replay
