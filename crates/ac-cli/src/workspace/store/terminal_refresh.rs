@@ -113,6 +113,7 @@ pub(super) struct Watch {
     observed: Option<Stamp>,
     inline: bool,
     trusted: bool,
+    before: bool,
     imported: bool,
     replaced: bool,
 }
@@ -122,18 +123,17 @@ impl Watch {
         let observed = stamp(path);
         let inline = observed.filter(|(len, _)| *len <= budget.remaining);
         let key = (root.to_owned(), session.to_owned());
-        let trusted = observed.is_some()
-            && TRIED
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(&key)
-                .is_some_and(|a| a.path == path && a.imported == observed);
+        let tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
+        let last = tried.get(&key).filter(|a| a.path == path);
+        let last = last.and_then(|a| a.imported);
+        drop(tried);
         Self {
             key,
             path: path.to_owned(),
             observed,
             inline: inline.is_some(),
-            trusted,
+            trusted: observed.is_some() && last == observed,
+            before: last.is_some(),
             imported: false,
             replaced: false,
         }
@@ -171,6 +171,10 @@ impl Watch {
 
     pub fn imported(&mut self) {
         self.imported = true;
+    }
+
+    pub fn imported_before(&self) -> bool {
+        self.before
     }
 
     pub fn length(&self) -> Option<u64> {
