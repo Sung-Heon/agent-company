@@ -19,6 +19,7 @@ const GROUPS: &[&str] = &[
     "journal",
     "threads",
     "delivery",
+    "board",
     "workspace",
     "schedule",
 ];
@@ -282,7 +283,7 @@ fn domain_models(domain: &str) -> Result<Vec<Model>> {
         "slots" => &["Slots"],
         "threads/duty" => &["Duty", "Outage"],
         "workspace/push" => &["PushRoute"],
-        "workspace/schedule" => &["Schedule"],
+        "board/schedule" => &["Schedule"],
         "conversations" => &["Containers", "Restore"],
         _ => &[],
     };
@@ -367,9 +368,10 @@ fn group_models(name: &str) -> Result<Vec<Model>> {
             jobs.extend(domain_models("slots")?);
             Ok(jobs)
         }
-        "conversations" | "threads" | "delivery" | "workspace" => domain_models(name),
+        "conversations" | "threads" | "delivery" | "board" | "workspace" => domain_models(name),
         "duty" => domain_models("threads/duty"),
-        "push" | "schedule" => domain_models(&format!("workspace/{name}")),
+        "push" => domain_models("workspace/push"),
+        "schedule" => domain_models("board/schedule"),
         _ => Err(format!("Unknown model group {name}").into()),
     }
 }

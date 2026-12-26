@@ -1,29 +1,18 @@
 mod ask_command;
-mod board;
-mod board_text;
-#[cfg(test)]
-mod board_text_tests;
-mod board_time;
-mod brief;
 mod client;
 mod describe;
 mod evidence;
-mod idle_offer;
 mod landing;
-mod links;
 pub mod look;
 mod mcp;
 mod next_work;
-mod officer;
 mod operations;
 mod perf;
 mod push;
 mod report_commit;
 mod report_handoff;
-mod retro;
 mod rule_changes;
 mod rule_decision;
-mod schedule;
 mod server;
 mod settings;
 mod settings_write;
@@ -35,7 +24,6 @@ mod task_sources;
 mod upgrade;
 pub mod vault;
 mod watch;
-mod wip;
 mod work_index;
 pub mod worker;
 mod worker_command;
@@ -44,7 +32,6 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare(
         "workspace",
         &[
-            ("board", board::generated::rule),
             ("worker", worker::generated::rule),
             ("landing", landing::generated::rule),
             ("rotation", worker::rotation_generated::rule),
@@ -53,12 +40,13 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 }
 
 use ac_agents::{Result, copy, provider};
+use ac_board::board::{self, brief, idle_offer, links, officer, retro, schedule, wip};
 use ac_delivery::delivery;
 use ac_threads::threads::{
     self, amendments, authority, connection, conversation, credentials, drafts, duty, generated,
-    images, lifecycle, main_history, messages, owed, promise_generated, promise_outcomes, promises,
-    readings, relay, reply_config, repositories, session_list, task_time, terminal, types,
-    uncertain, verdict_delivery, wiki, work_sources,
+    images, lifecycle, main_history, messages, owed, promise_outcomes, promises, readings, relay,
+    reply_config, repositories, session_list, task_time, terminal, types, uncertain,
+    verdict_delivery, wiki,
 };
 pub use delivery::{ask as ask_hook, recorded as recorded_deliveries};
 use std::{

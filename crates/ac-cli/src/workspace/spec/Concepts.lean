@@ -120,7 +120,7 @@ def concepts : List Concept := [
     principle := missionClosure ++ " The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule."
     evidence := [.lean ``AcBoard.goalClosed, .lean ``AcBoard.finishedPhases,
       .lean ``AcBoard.a_goal_closes_exactly_when_an_outcome_is_recorded_and_met_and_dropped_account_for_all_its_work,
-      .code "crates/ac-cli/src/workspace/board/mod.rs"] },
+      .code "crates/ac-board/src/board/mod.rs"] },
   { id := "area", name := "Area", alias := "area, goal placement", vocabulary := none,
     purpose := "Keep responsibility for a product concern visible across successive missions."
     needs := [⟨"mission", "An area is read through the goals placed in it; with no goals it sorts nothing."⟩]

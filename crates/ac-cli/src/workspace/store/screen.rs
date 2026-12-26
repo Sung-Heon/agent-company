@@ -3,19 +3,6 @@ use serde_json::Value;
 
 const WHOLE_TEXT: usize = 8 * 1024;
 
-#[derive(Clone, Default)]
-pub struct ScreenProgress {
-    pub selected: Option<String>,
-    pub comment_cursor: Option<i64>,
-    pub amendment_cursor: Option<u64>,
-    pub pending: bool,
-    pub readers: Vec<super::history::Reader>,
-    pub uncovered: Vec<String>,
-    pub recent: Vec<String>,
-    pub labels: Value,
-    pub recent_reports: std::collections::BTreeSet<String>,
-}
-
 pub(in crate::workspace) fn comment_cursors(
     comments: &[super::Comment],
     selected: Option<&str>,

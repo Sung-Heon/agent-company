@@ -1,0 +1,218 @@
+use super::task_time;
+use super::types::Thread;
+use super::{Goal, generated};
+use crate::journal::generated::Phase;
+use crate::journal::types::{Journal, Outcome, Task};
+use serde::Serialize;
+use std::collections::HashMap;
+
+#[derive(Serialize)]
+pub struct Candidate {
+    pub task: String,
+    pub title: String,
+}
+
+#[derive(Serialize)]
+pub struct GoalOffer {
+    pub goal: String,
+    pub title: String,
+    pub idle_since: Option<String>,
+    pub idle_seconds: Option<u64>,
+    pub candidates: Vec<Candidate>,
+}
+
+#[derive(Serialize)]
+pub struct HeldWork {
+    pub kind: &'static str,
+    pub task: String,
+    pub title: String,
+    pub goal: String,
+    pub grounds: String,
+    pub by: String,
+    pub resume_when: Option<String>,
+    pub report: String,
+}
+
+#[derive(Serialize)]
+pub struct IdleOffer {
+    pub observed_at: String,
+    pub goals: Vec<GoalOffer>,
+    pub held: Vec<HeldWork>,
+}
+
+fn title_of(task: &Task) -> String {
+    task.revisions
+        .last()
+        .map(|rev| rev.title.clone())
+        .unwrap_or_else(|| task.id.clone())
+}
+
+fn latest_report(task: &Task) -> Option<&crate::journal::types::Report> {
+    let mut reports: Vec<_> = task.reports.iter().collect();
+    reports.sort_by(|a, b| a.recorded_at.cmp(&b.recorded_at));
+    reports.last().copied()
+}
+
+fn idle_since(journal: &Journal, mission: &str) -> Option<(String, Option<u64>)> {
+    let mut best: Option<&crate::journal::types::Report> = None;
+    for task in &journal.tasks {
+        if task.mission != mission {
+            continue;
+        }
+        if !matches!(task.state.phase, Phase::Reported | Phase::Waiting) {
+            continue;
+        }
+        let Some(report) = latest_report(task) else {
+            continue;
+        };
+        if !matches!(report.outcome, Outcome::Delivered | Outcome::Waiting) {
+            continue;
+        }
+        let latest = best.is_none_or(|b| report.recorded_at > b.recorded_at);
+        if latest {
+            best = Some(report);
+        }
+    }
+    let report = best?;
+    let seconds = match (
+        task_time::seconds(&report.recorded_at),
+        task_time::seconds(&journal.observed_at),
+    ) {
+        (Some(at), Some(now)) if at >= 0 && now >= 0 => Some(generated::idle_seconds(
+            u64::try_from(at).unwrap_or(0),
+            u64::try_from(now).unwrap_or(0),
+        )),
+        _ => None,
+    };
+    Some((report.recorded_at.clone(), seconds))
+}
+
+pub fn project<'a, C: 'a>(
+    tx: &rusqlite::Connection,
+    journal: &Journal,
+    threads: impl IntoIterator<Item = &'a Thread<C>>,
+    board: &[Goal],
+) -> super::Result<IdleOffer> {
+    let starts: HashMap<&str, _> = board
+        .iter()
+        .flat_map(|goal| &goal.work)
+        .filter_map(|work| Some((work.task.as_str(), work.start.as_ref()?)))
+        .collect();
+    let mut holds = HashMap::new();
+    let available: std::collections::HashSet<_> = board
+        .iter()
+        .flat_map(|g| &g.work)
+        .filter(|w| !w.undecided)
+        .map(|w| w.task.as_str())
+        .collect();
+    for thread in threads {
+        if let Some(id) = super::threads::own_task(thread)
+            && thread.hold_seconds > 0
+        {
+            holds.insert(id, super::threads::hold_detail(tx, &thread.id)?);
+        }
+    }
+    let mut goals: Vec<GoalOffer> = Vec::new();
+    let mut held: Vec<HeldWork> = Vec::new();
+    let mut missions: Vec<&str> = journal.tasks.iter().map(|t| t.mission.as_str()).collect();
+    missions.sort();
+    missions.dedup();
+    for mission in missions {
+        let tasks: Vec<&Task> = journal
+            .tasks
+            .iter()
+            .filter(|t| t.mission == mission)
+            .collect();
+        let title = journal
+            .missions
+            .iter()
+            .find(|m| m.id == mission)
+            .and_then(|m| m.revisions.last())
+            .map(|rev| rev.title.clone())
+            .unwrap_or_else(|| mission.to_owned());
+        let (since, seconds) = match idle_since(journal, mission) {
+            Some((at, secs)) => (Some(at), secs),
+            None => (None, None),
+        };
+        let idle = since.is_some();
+        let mut candidates = Vec::new();
+        for task in &tasks {
+            if task.state.phase == Phase::Waiting
+                && let Some(report) = latest_report(task)
+                && report.outcome == Outcome::Waiting
+            {
+                if crate::journal::prerequisites::released(
+                    task,
+                    crate::journal::prerequisites::among(&journal.tasks),
+                ) {
+                    continue;
+                }
+                held.push(HeldWork {
+                    kind: "waiting",
+                    task: task.id.clone(),
+                    title: title_of(task),
+                    goal: task.mission.clone(),
+                    grounds: report.summary.clone(),
+                    by: report.actor.clone(),
+                    resume_when: report.resume_when.clone(),
+                    report: report.id.clone(),
+                });
+                continue;
+            }
+            let taken = task.current_sortie.is_some();
+            if let Some(detail) = holds.get(task.id.as_str()) {
+                let (reason, actor) = detail
+                    .clone()
+                    .unwrap_or_else(|| ("기록 없음".to_owned(), "기록 없음".to_owned()));
+                held.push(HeldWork {
+                    kind: "hold",
+                    task: task.id.clone(),
+                    title: title_of(task),
+                    goal: task.mission.clone(),
+                    grounds: reason,
+                    by: actor,
+                    resume_when: None,
+                    report: String::new(),
+                });
+                continue;
+            }
+            if let Some(start) = starts.get(task.id.as_str()) {
+                held.push(HeldWork {
+                    kind: start.kind,
+                    task: task.id.clone(),
+                    title: title_of(task),
+                    goal: task.mission.clone(),
+                    grounds: start.grounds.clone(),
+                    by: start.by.clone(),
+                    resume_when: Some(start.next.clone()),
+                    report: String::new(),
+                });
+            }
+            let held_flag = starts.contains_key(task.id.as_str());
+            let predecessor = !available.contains(task.id.as_str());
+            let ready = task.state.phase == Phase::Ready;
+            if generated::offerable(idle, true, ready, taken, held_flag, predecessor) {
+                candidates.push(Candidate {
+                    task: task.id.clone(),
+                    title: title_of(task),
+                });
+            }
+        }
+        candidates.sort_by(|a, b| a.task.cmp(&b.task));
+        if idle && !candidates.is_empty() {
+            goals.push(GoalOffer {
+                goal: mission.to_owned(),
+                title,
+                idle_since: since,
+                idle_seconds: seconds,
+                candidates,
+            });
+        }
+    }
+    held.sort_by(|a, b| a.task.cmp(&b.task));
+    Ok(IdleOffer {
+        observed_at: journal.observed_at.clone(),
+        goals,
+        held,
+    })
+}

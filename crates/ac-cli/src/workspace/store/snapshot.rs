@@ -1,4 +1,4 @@
-use super::{View, comments, load_session, reach, read_comments, sessions, task_view};
+use super::{Screen, View, comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, landing, lifecycle,
     links, perf::Phase, promises, push, readings, repositories, retro, schedule, store::history,
@@ -18,7 +18,7 @@ mod task_reads;
 pub(in crate::workspace) use narrow::WHOLE;
 use narrow::{Narrow, goal_proposals, keep_session};
 use observation::Observation;
-pub(in crate::workspace) use selection::{Screen, Selection, SnapshotKind};
+pub(in crate::workspace) use selection::{Selection, SnapshotKind};
 use tag::tag;
 pub(in crate::workspace) use task_reads::conditional_snapshot;
 

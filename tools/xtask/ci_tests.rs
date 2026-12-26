@@ -248,7 +248,7 @@ pub fn cases() -> Result {
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
         "web/Workspace.md",
-        "crates/ac-cli/src/workspace/board/view.rs",
+        "crates/ac-board/src/board/view.rs",
         "crates/ac-docs/src/docs/mod.rs",
         "Cargo.lock",
         "tools/xtask/ci.rs",

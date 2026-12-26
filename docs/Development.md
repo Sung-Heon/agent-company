@@ -102,7 +102,7 @@ A pass on the second run does not explain the first.
 
 ### Source rules
 
-- Product code has ten layers: base, docs, sessions, journal, threads, delivery, board, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base, `crates/ac-docs` is docs, `crates/ac-sessions` is sessions, `crates/ac-journal` is journal, `crates/ac-threads` is threads and `crates/ac-delivery` is delivery, so the compiler refuses a wrong reference there; `crates/ac-cli` still holds the other four.
+- Product code has ten layers: base, docs, sessions, journal, threads, delivery, board, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base, `crates/ac-docs` is docs, `crates/ac-sessions` is sessions, `crates/ac-journal` is journal, `crates/ac-threads` is threads, `crates/ac-delivery` is delivery and `crates/ac-board` is board, so the compiler refuses a wrong reference there; `crates/ac-cli` still holds the other three.
 - A handwritten Rust, Lean or web source file has at most 500 lines, or no more than it had at the merge base.
 - A change adds or rewords no explanatory comment. Put the reason in the contract beside the code. The [document contract](<../crates/ac-docs/src/docs/Document Contract.md>) says what is read.
 - `generated.rs` and `spec/generated/` come from Lean and are never edited by hand.

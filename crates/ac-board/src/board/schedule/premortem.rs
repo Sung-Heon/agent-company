@@ -1,0 +1,454 @@
+//! One durable sample per due run. A notice key belongs to a journal event across
+//! samples, including temporary holds and changes of main.
+use super::{Result, generated};
+use crate::board::{
+    ReportWait, assess_key, conversation, duty,
+    episode::Episode,
+    retro, task_time, threads,
+    types::{QuestionView, Thread},
+};
+use crate::journal::{generated::Phase, outcomes};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+use std::path::Path;
+
+mod recorded;
+mod resumable;
+mod unconcluded;
+pub use recorded::{Latest, failure, latest, latest_attempt};
+
+pub const DEVICE: &str = "goal-premortem";
+
+fn pickup(task: &str, revision: u64, generation: u64) -> String {
+    let basis = json!([task, revision, generation]);
+    format!(
+        "ready-{}",
+        crate::storage::digest(basis.to_string().as_bytes())
+    )
+}
+
+fn pickup_since(task: &crate::journal::types::Task) -> &str {
+    task.assessments
+        .last()
+        .filter(|a| {
+            generated::dates_pickup(
+                a.verdict == crate::journal::Verdict::Reject,
+                a.basis.revision == task.state.revision,
+                a.basis.generation == task.state.generation,
+            )
+        })
+        .map_or(&task.requirements().recorded_at, |a| &a.recorded_at)
+}
+
+fn pickup_age(since: &str, observed: &str) -> Option<u64> {
+    // Subtract before truncating so a fractional second cannot trigger an early notice.
+    let elapsed = task_time::timestamp(observed)? - task_time::timestamp(since)?;
+    elapsed.whole_seconds().try_into().ok()
+}
+
+#[test]
+fn pickup_age_counts_only_complete_seconds() {
+    let since = "2026-01-01T00:00:00.501Z";
+    assert_eq!(pickup_age(since, "2026-01-01T03:00:00.500Z"), Some(10799));
+    assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
+}
+
+pub fn pause<C>(
+    db: &Connection,
+    threads: &[Thread<C>],
+    (questions, wait): (&[QuestionView], ReportWait),
+    task: &str,
+    report: &str,
+    pickup: bool,
+) -> Result<Option<Value>> {
+    // The pool's thread hold on ready work (`idle_offer`) pauses its pickup check alike.
+    if pickup && threads::task_held(threads, task) {
+        let (reason, by) = threads::hold_detail(db, task)?.unwrap_or_default();
+        return Ok(Some(json!({"hold":reason,"by":by})));
+    }
+    wait(db, questions, task, report)
+}
+
+pub fn sample(
+    db: &Connection,
+    root: &Path,
+    now: u64,
+    above: &super::Above,
+) -> Result<(String, String)> {
+    let journal = crate::board::history::journal(db, root)?;
+    let threads = threads::all(db)?;
+    let questions = conversation::questions(db, &threads, None)?;
+    let landing = (above.landing)(db)?;
+    let asked = (questions.as_slice(), landing.wait);
+    let (goals, facts) = super::observed::work(
+        db,
+        &journal,
+        (&threads, &questions),
+        (above.starts)(root, &journal),
+        (&landing, (above.installed)(root).as_deref()),
+    )?;
+    let main = duty::ensure_main_conversation(db)?;
+    let prior = latest(db)?.unwrap_or_default();
+    let prior_cursor = prior["outcome_cursor"].as_i64().unwrap_or(0);
+    let cursor = outcomes::last_sequence(&journal.outcomes);
+    let mut sample = json!({"at":journal.observed_at,"outcome_cursor":cursor,"goals":{},"reports":{},"checks":{},"departures":{},"unconcluded":{}});
+    let applied = outcomes::grouped(&journal.outcomes, &journal.tasks);
+    let mut risks = 0;
+    for goal in goals {
+        let id = &goal.mission;
+        let before = &prior["goals"][id]["accepted"];
+        let outcome = applied.get(id.as_str()).copied().flatten();
+        let new_outcome = outcome.is_some_and(|row| outcomes::judged_after(row, prior_cursor));
+        let was_open = prior["goals"][id]["closed"] == false;
+        if !generated::include_goal(goal.closed, was_open, new_outcome) {
+            continue;
+        }
+        let tasks = journal.tasks.iter().filter(|t| t.mission == *id);
+        let accepted = tasks
+            .clone()
+            .filter(|t| t.state.phase == Phase::Accepted)
+            .filter_map(|t| t.assessments.last().map(|a| (&t.id, a)))
+            .max_by_key(|(_, a)| &a.recorded_at)
+            .map(|(task, a)| json!({"task":task,"report":a.report,"assessment":a.id,"at":a.recorded_at}));
+        let mission = journal
+            .missions
+            .iter()
+            .find(|m| m.id == *id)
+            .ok_or("Missing goal")?
+            .current();
+        let previous = &prior["goals"][id];
+        let mut open = json!({});
+        for task in tasks.filter(|t| !crate::journal::generated::finished(t.state.phase)) {
+            let work = goal
+                .work
+                .iter()
+                .find(|w| w.task == task.id)
+                .ok_or("Missing goal work")?;
+            let report_pause = if work.phase == Phase::Reported {
+                pause(
+                    db,
+                    &threads,
+                    asked,
+                    &task.id,
+                    task.latest_report.as_deref().ok_or("Missing report")?,
+                    false,
+                )?
+            } else {
+                None
+            };
+            open[&task.id] = super::observed::observation(task, work, &threads, &facts);
+
+            // A rejection can return a new generation to the same revision.
+            let wait = resumable::released(task, &journal.tasks).filter(|_| !work.undecided);
+            let ready = task.state.phase == Phase::Ready || wait.is_some();
+            let pickup_id;
+            let (bucket, event, since, report) = match task.state.phase {
+                Phase::Waiting => {
+                    let seen = (&prior["at"], &previous["open"][&task.id], &open[&task.id]);
+                    let Some((event, since)) = resumable::pickup(task, wait, &journal.tasks, seen)
+                    else {
+                        continue;
+                    };
+                    pickup_id = event;
+                    ("checks", pickup_id.as_str(), since, "")
+                }
+                Phase::Reported => {
+                    let r = task.reports.last().ok_or("Reported task lacks a report")?;
+                    (
+                        "reports",
+                        r.id.as_str(),
+                        r.recorded_at.as_str(),
+                        r.id.as_str(),
+                    )
+                }
+                Phase::Running | Phase::Ready => {
+                    let old = &previous["open"][&task.id];
+                    let (event, same) = if ready {
+                        pickup_id = pickup(&task.id, task.state.revision, task.state.generation);
+                        (
+                            pickup_id.as_str(),
+                            old["revision"] == task.state.revision
+                                && old["generation"] == task.state.generation,
+                        )
+                    } else {
+                        let Some(sortie) = task.current_sortie.as_deref() else {
+                            continue;
+                        };
+                        (sortie, old["sortie"] == sortie)
+                    };
+                    if !generated::same_observation(old["phase"] == open[&task.id]["phase"], same) {
+                        continue;
+                    }
+                    let Some(at) = prior["at"].as_str() else {
+                        continue;
+                    };
+                    let since = if ready {
+                        pickup_since(task)
+                    } else {
+                        prior["checks"][event]["since"].as_str().unwrap_or(at)
+                    };
+                    ("checks", event, since, "")
+                }
+                _ => continue,
+            };
+            let key = format!("premortem-{event}");
+            let author: Option<String> = db
+                .query_row(
+                    "SELECT actor FROM workspace_comments WHERE id=?1",
+                    [&key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            // Don't spend the per-take fallback on a worker already reporting this pause.
+            let idle = if task.state.phase == Phase::Running {
+                Episode::current(db, &task.id, event)?
+            } else {
+                None
+            };
+            let told = author.as_deref() == Some("controller") || idle.is_some();
+            let paused = if report.is_empty() {
+                pause(db, &threads, asked, &task.id, report, ready)?
+            } else {
+                report_pause
+            };
+            let age = if ready {
+                pickup_age(since, &journal.observed_at)
+            } else {
+                task_time::seconds(since)
+                    .and_then(|at| u64::try_from(at).ok())
+                    .and_then(|at| now.checked_sub(at))
+            };
+            let mut state = generated::risk(
+                age.unwrap_or_default(),
+                paused.is_some(),
+                told,
+                main.is_some() && author.is_none(),
+            );
+            let judge = &work.judge;
+            let queue = &facts.hints[report];
+            let step = work.step().unwrap_or_default();
+            let mut action = generated::follow_up(
+                paused.is_some(),
+                ready,
+                task.state.phase == Phase::Running,
+                step,
+            );
+            if paused.as_ref().is_some_and(|v| v["state"] == "stale") {
+                action = "Main to revisit the question against the revised request".into();
+            }
+            if paused.is_none()
+                && let (Some(head), Some(base)) = (queue["head"].as_str(), queue["base"].as_str())
+            {
+                action.push_str(&format!(" (saved head {:.8}, base {:.8})", head, base));
+            }
+            if state == "notify"
+                && let Some(thread) = &main
+            {
+                let previous = before
+                    .as_u64()
+                    .map_or_else(|| "unknown".into(), |n| n.to_string());
+                let observation = if ready {
+                    resumable::untaken(wait.is_some(), work.start.as_ref(), since)
+                } else if report.is_empty() {
+                    format!(
+                        "sortie {event} owned by {} still running without a report since the {since} sample",
+                        open[&task.id]["owner"].as_str().unwrap_or("unknown")
+                    )
+                } else {
+                    format!("report {event} since {since}, judge {judge}")
+                };
+                let body = format!(
+                    "Goal premortem {id} · accepted {previous} → {}. Task {} {observation}. Check the current goal board for the next action before intervening.",
+                    goal.met, task.id
+                );
+                retro::post(db, &key, thread, &body, &journal.observed_at)?;
+                state = "outstanding".into();
+            }
+            if matches!(state.as_str(), "outstanding" | "awaiting route") {
+                risks += 1;
+            }
+            let response: Option<String> = db
+                .query_row(
+                    "SELECT id FROM workspace_comments WHERE thread=?1 AND recorded_at>=?2
+                 AND json_extract(source,'$.record.main')=1 ORDER BY sequence DESC LIMIT 1",
+                    params![task.id, since],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            sample[bucket][event] = json!({
+                "pickup":ready, "resumable":wait.map(|w| &w.id),
+                "goal":id, "task":task.id, "judge":judge, "since":since,
+                "age_seconds":age, "state":state, "pause":paused,
+                "notice":idle.or_else(||(told||state=="outstanding").then_some(key)),
+                "landing":queue,"next":action, "latest_main_comment":response
+            });
+        }
+        if goal.awaiting_outcome {
+            let (main, at) = (main.as_deref(), &journal.observed_at);
+            let (event, row) = unconcluded::sample(db, &goal, mission.revision, main, at)?;
+            sample["unconcluded"][event] = row;
+            risks += 1;
+        }
+        sample["goals"][id] = json!({
+            "source":mission.source,"revision":mission.revision,"closed":goal.closed,
+            "outcome":goal.outcome,
+            "previous":before,"accepted":goal.met,"latest_acceptance":accepted,
+            "previous_open":previous["open"],"open":open,
+            "next":"Main to compare the last assessment and report evidence with the original, verify product effect and identify the next unmet condition or recorded wait"
+        });
+    }
+    if let Some(old) = prior["reports"].as_object() {
+        for (id, row) in old {
+            if !sample["reports"][id].is_null() {
+                continue;
+            }
+            let assessment = journal
+                .tasks
+                .iter()
+                .find(|t| t.id == row["task"])
+                .and_then(|t| t.assessments.iter().find(|a| a.report == *id));
+            sample["departures"][id] = json!({
+                "task":row["task"], "goal":row["goal"], "notice":row["notice"],
+                "state":generated::departure(assessment.is_some()),
+                "assessment":assessment.map(|a|json!({
+                    "id":a.id,"consumer":a.consumer,"verdict":a.verdict,"at":a.recorded_at
+                }))
+            });
+        }
+    }
+    Ok((
+        format!("Sampled goals · {risks} items requiring follow-up"),
+        sample.to_string(),
+    ))
+}
+
+/// A paused or superseded report cannot wake main after a delayed delivery.
+/// Read only pending notice keys before consulting the board in the claim transaction.
+pub fn live<C>(
+    db: &Connection,
+    threads: &[Thread<C>],
+    live: &mut Vec<String>,
+    wait: ReportWait,
+) -> Result<()> {
+    let mut pending = db.prepare(
+        "SELECT c.id,c.thread FROM workspace_comments c
+        WHERE ((c.id GLOB 'premortem-*' AND c.actor='controller')
+               OR (c.id GLOB 'worker-idle-*' AND json_extract(c.source,'$.kind')='wait_notice'))
+        AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
+        JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)",
+    )?;
+    let mut rows = pending.query([])?;
+    let mut questions = None;
+    let mut current = None;
+    while let Some(row) = rows.next()? {
+        let key = row.get_ref(0)?.as_str()?;
+        let thread = row.get_ref(1)?.as_str()?;
+        let idle = key.starts_with("worker-idle-");
+        let observation;
+        let event = if idle {
+            observation = db.query_row("SELECT json_extract(request,'$.command.sortie')
+               FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.worker_idle.stage')='alert'",
+               [key], |r|r.get::<_,String>(0)).optional()?;
+            let Some(event) = observation.as_deref() else {
+                continue;
+            };
+            event
+        } else {
+            &key["premortem-".len()..]
+        };
+        if event.starts_with(unconcluded::PREFIX) {
+            if current.is_none() {
+                current = latest(db)?;
+            }
+            if unconcluded::live(db, current.as_ref(), event)? {
+                live.push(key.to_owned());
+            }
+            continue;
+        }
+        let (task, phase, field, report, ready) = if idle {
+            (thread, "running", "$.current_sortie", "", false)
+        } else {
+            if current.is_none() {
+                current = latest(db)?;
+            }
+            let Some(view) = current.as_ref() else {
+                continue;
+            };
+            if let Some(waits) =
+                resumable::live(db, threads, (&mut questions, wait), (view, event))?
+            {
+                live.extend(waits.then(|| key.to_owned()));
+                continue;
+            }
+            let (bucket, phase, field, report) = if view["checks"][event].is_object() {
+                ("checks", "running", "$.current_sortie", "")
+            } else {
+                ("reports", "reported", "$.latest_report", event)
+            };
+            let Some(task) = view[bucket][event]["task"].as_str() else {
+                continue;
+            };
+            (
+                task,
+                phase,
+                field,
+                report,
+                view[bucket][event]["pickup"] == true,
+            )
+        };
+        if ready {
+            let basis = db.query_row(
+                "SELECT json_extract(document,'$.state.revision'), json_extract(document,'$.state.generation')
+                 FROM tasks WHERE id=?1 AND json_extract(document,'$.state.phase')='ready'",
+                [task], |r| Ok((r.get::<_, i64>(0)?,r.get::<_, i64>(1)?))
+            ).optional()?;
+            let Some((r, g)) = basis else { continue };
+            if pickup(task, r.try_into()?, g.try_into()?) != event {
+                continue;
+            }
+        } else if !db
+            .prepare(
+                "SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,?2)=?3
+             AND json_extract(document,'$.state.phase')=?4",
+            )?
+            .exists([task, field, event, phase])?
+        {
+            continue;
+        }
+        if phase == "running"
+            && !ready
+            && Episode::current(db, task, event)?.as_deref() != idle.then_some(key)
+        {
+            continue;
+        }
+        // An installed report's own notice, still deliverable or read by main, names the same action.
+        let assess = assess_key(task, report);
+        if !report.is_empty()
+            && (live.contains(&assess)
+                || db
+                    .prepare(
+                        "SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m
+                        ON m.session=a.session AND m.role='main' WHERE a.comment=?1",
+                    )?
+                    .exists([assess])?)
+        {
+            continue;
+        }
+        if questions.is_none() {
+            questions = Some(conversation::questions(db, threads, None)?);
+        }
+        if pause(
+            db,
+            threads,
+            (questions.as_deref().unwrap_or_default(), wait),
+            task,
+            report,
+            ready,
+        )?
+        .is_none()
+        {
+            live.push(key.to_owned());
+        }
+    }
+    Ok(())
+}
