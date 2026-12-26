@@ -6,7 +6,7 @@ use crate::workspace::reply_config;
 use crate::{
     journal::store::validate_key,
     storage,
-    workspace::{Result, client, credentials, session_list},
+    workspace::{Result, client, connection, credentials, session_list},
 };
 use ac_agents::{Agent, Hook, Moment};
 use ac_sessions::fault::{Faults, Limit, folder, remember, reply_file, with_notice};
@@ -59,11 +59,15 @@ pub(in crate::workspace) fn mark(
         *held = generated::pending_commander(*held, !row.commander.is_empty());
     }
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
+    let connected: Vec<_> = connection::live(db)?
+        .into_iter()
+        .map(|c| c.session)
+        .collect();
     for (id, needs_hook) in &mut waiting {
         let session = session_list::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
-        *needs_hook = generated::hooked(*needs_hook, limited);
+        *needs_hook = generated::hooked(*needs_hook, limited && !connected.contains(id));
         if *needs_hook {
             let named = validate_key(&session.provider_session).is_ok();
             if let (true, Ok(credential)) = (named, credentials::file(root, &session.id)) {

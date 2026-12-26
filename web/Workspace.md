@@ -560,6 +560,14 @@ Check after installing: `curl -sI "$AC_OVERLORD_PAGE/embed/t/HOST/1"` must show 
 Install Overlord before ac.
 An older ac never opens the frame, and an older Overlord answers the frame with a refusal, which the notice names.
 
+### Connect a terminal you opened
+
+A conversation that main holds offers the commander **Connect a terminal you opened**; a task and main's own terminal conversation do not.
+It lists the agent sessions on the workspace's own machine, each with its folder and latest request, and says before connecting that everything typed there is copied into the conversation.
+A session that cannot connect shows why: its CLI does not name the session for certain (a client of the shared Codex server is one), two windows run it, ac cannot type into it or read its answers, it is main's, it works under a grant, or it already receives a conversation.
+**Disconnect** returns the conversation to main.
+The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#a-connected-terminal>) owns what is typed and copied.
+
 ### The terminal inside the page
 
 This page holds no Overlord credential, sends it nothing and reads nothing from the frame but what it reports.

@@ -32,6 +32,7 @@ use tower_http::{
 mod clock;
 #[cfg(test)]
 mod compare_tests;
+mod connect;
 mod drafts;
 mod first;
 pub(super) mod headers;
@@ -195,10 +196,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         2,
         state.clone(),
         "keep what main heard in its terminal",
-        |store| {
-            super::terminal::sync::run(store)?;
-            Ok(None)
-        },
+        super::terminal::sync::run,
     );
     push::start(state.clone());
     let resume_endpoint = local.clone();
@@ -222,6 +220,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .merge(response_perf::routes(&state))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/reach", get(sidebar::reach))
+        .route("/connect", get(connect::choices).post(connect::connect))
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))

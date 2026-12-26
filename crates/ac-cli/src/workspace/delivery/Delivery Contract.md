@@ -242,5 +242,22 @@ Recent folds a finished conversation once its answers are read, and the whiteboa
 The current main's terminal conversation never folds: it stays one row, placed by its newest words, and earlier words open from it.
 Recent reads the newest 50 terminal words apart from the newest 50 written on the page.
 
+### A connected terminal
+
+The commander can connect one session they opened by hand to a conversation that main holds, and nothing else connects one.
+Connecting registers the session when needed and assigns it the conversation; the server marks that receipt `origin: connect`.
+The connection lasts from that receipt to the next assignment or return of the same conversation in the request log.
+The same pass copies what the commander typed in that terminal and the closing answers, only when both were said inside the connection, whoever holds the conversation when the pass runs.
+So words from before, from a gap between two connections and an answer finished after disconnecting are never copied, and a restart loses nothing.
+
+The connected session is typed only what the commander wrote and nobody had read, and everything written after connecting.
+Its typed text asks for an answer in the terminal; the pass finds that answer by the delivery id the text names and stores it as the reply to that message.
+The mid-turn hook stays off for it, because text handed over by a hook leaves no turn whose answer could be found.
+A route change waits while text is being typed, so nothing is typed after a disconnect has answered; a landing returns only task conversations and does not wait.
+
+After a disconnect main receives the words nobody answered; copied words owe no web reply and stay out of the brief and the home.
+When the session ends, the connection stays and nothing is typed until that session runs again or the commander disconnects.
+Request keys that start with `terminal-` are refused, because that prefix marks a copy.
+
 Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/hooks/) that can continue a turn with a configurable consecutive-continuation limit.
 OpenCode documents [plugin subscriptions to `session.idle`](https://opencode.ai/docs/build/plugins/migrate-v1/) and other hooks, which alone does not establish a blocking Stop hook; neither is an installed integration or qualification.

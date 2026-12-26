@@ -9,7 +9,7 @@ use super::{
 use crate::{
     journal, storage,
     workspace::{
-        Result, generated as ws_generated, images, main_history, session_list, threads,
+        Result, connection, generated as ws_generated, images, main_history, session_list, threads,
         types::{ConversationBasis, Thread},
     },
 };
@@ -252,7 +252,10 @@ pub(super) fn claim(
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
     let commander = kind == "main" && rows.iter().any(|r| r.actor == "commander");
-    let reply = render::reply(&thread, commander);
+    let connected = connection::live(&tx)?
+        .iter()
+        .any(|one| (&one.session, &one.thread) == (&session.id, &thread));
+    let reply = render::reply(&thread, commander, connected);
     let mut blocks = vec![];
     for row in &rows {
         blocks.push(render::block(
@@ -429,6 +432,7 @@ fn serve(
         (known, detail, target)
     };
     let (mut refused, mut refusal) = (vec![], None);
+    let _routes = connection::routes_held_while_typing();
     if let Some((host, pane)) = target
         && let Some((id, text)) = claim(
             db,

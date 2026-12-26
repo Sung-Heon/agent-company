@@ -41,6 +41,8 @@ pub struct ThreadView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub done: Option<bool>,
     pub interpretation: Option<Interpretation>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub connected: bool,
     /// The tasks `work` made from this conversation, each with its last take and result.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub derived: Vec<super::derived::Derived>,

@@ -40,7 +40,7 @@ fn word(known: Receiver) -> String {
     format!("{known:?}").to_lowercase()
 }
 
-const APPROXIMATE: &str = "Overlord identifies this session only approximately, so ac refuses to type into it, registered or not; connecting such a session without reopening it is not available yet";
+const APPROXIMATE: &str = "Overlord identifies this session only approximately, so ac refuses to type into it, registered or not";
 
 /// What an agent pane no session is registered for lacks before ac can exchange messages with
 /// it, each line from this reading; what cannot be seen from here is said so.
@@ -53,7 +53,7 @@ fn missing(pane: &overlord::Pane, host: &str, seat: Option<&Value>) -> Vec<Strin
         "registering it would not yet let ac type to it".to_owned()
     } else {
         format!(
-            "register it as docs/Install.md (Start the session and register it) shows, with engine {} and a label naming {host}",
+            "connect it from a conversation on the board if it runs on this workspace's own machine, or register it as docs/Install.md (Start the session and register it) shows, with engine {} and a label naming {host}",
             pane.agent
         )
     };

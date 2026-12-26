@@ -1,10 +1,13 @@
 use super::THREADS;
 use crate::{
-    conversations::replies,
+    conversations::{Found, replies},
     storage,
-    threads::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
+    threads::{
+        Result, connection, lifecycle::Mains, session_list, task_time::timestamp, types::Session,
+    },
 };
-use rusqlite::{Connection, TransactionBehavior, params};
+use ac_sessions::{mention, source_inventory::generated::Sender};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -60,6 +63,8 @@ fn normalize(raw: &str) -> String {
 struct Tenure {
     session: String,
     provider: String,
+    thread: String,
+    seat: bool,
     since: String,
     until: Option<String>,
 }
@@ -76,23 +81,36 @@ fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
         ))?
         .query_map([], |row| {
             Ok((
-                row.get(0)?,
+                row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get(2)?,
                 row.get(3)?,
             ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    rows.into_iter()
-        .map(|(session, document, since, until)| {
-            let provider = serde_json::from_str::<Session>(&document)?.provider_session;
-            Ok(Tenure {
-                session,
-                provider,
-                since,
-                until,
-            })
+    let seats = rows.into_iter().map(|(session, document, since, until)| {
+        let provider = serde_json::from_str::<Session>(&document)?.provider_session;
+        Ok(Tenure {
+            thread: conversation(&session),
+            seat: true,
+            session,
+            provider,
+            since,
+            until,
         })
+    });
+    let connections = connection::all(db)?.into_iter().map(|one| {
+        Ok(Tenure {
+            provider: session_list::load_session(db, &one.session)?.provider_session,
+            thread: one.thread,
+            seat: false,
+            session: one.session,
+            since: one.since,
+            until: one.until,
+        })
+    });
+    seats
+        .chain(connections)
         .filter(|tenure| match tenure {
             Ok(Tenure { until, .. }) => until
                 .as_deref()
@@ -104,9 +122,10 @@ fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
 
 const UNANSWERED: &str = "SELECT c.id,c.thread FROM workspace_comments c LEFT JOIN (
         SELECT thread,max(recorded_at||printf('%012d',sequence)) AS spoken FROM workspace_comments
-        WHERE thread GLOB 'terminal-thread-*' AND actor NOT IN ('commander','controller') GROUP BY thread
+        WHERE thread IN (SELECT thread FROM workspace_comments WHERE id GLOB 'terminal-*')
+        AND actor NOT IN ('commander','controller') GROUP BY thread
     ) reply ON reply.thread=c.thread
-    WHERE c.thread GLOB 'terminal-thread-*' AND c.id GLOB 'terminal-*' AND c.actor='commander'
+    WHERE c.id GLOB 'terminal-*' AND c.actor='commander'
     AND c.recorded_at||printf('%012d',c.sequence)>coalesce(reply.spoken,'')";
 
 pub fn acknowledge_answered(db: &Connection, at: &str) -> Result<()> {
@@ -114,8 +133,9 @@ pub fn acknowledge_answered(db: &Connection, at: &str) -> Result<()> {
         &format!(
             "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
              SELECT t.session,c.id,?1,0 FROM workspace_threads t JOIN workspace_comments c ON c.thread=t.id
-             WHERE t.id GLOB 'terminal-thread-*' AND t.session IS NOT NULL AND c.id GLOB 'terminal-*'
-             AND c.actor='commander' AND c.id NOT IN (SELECT id FROM ({UNANSWERED}))"
+             WHERE t.session IS NOT NULL AND c.actor='commander' AND
+             (c.id GLOB 'terminal-*' AND c.id NOT IN (SELECT id FROM ({UNANSWERED})) OR c.id IN (
+                 SELECT source FROM workspace_message_outcomes WHERE reference GLOB 'terminal-reply-*'))"
         ),
         [at],
     )?;
@@ -140,12 +160,48 @@ fn known(db: &Connection, id: &str) -> Result<bool> {
     )?)
 }
 
-fn unheld(
-    root: &Path,
-    db: &Connection,
-    tenure: &Tenure,
-    said: Vec<crate::conversations::Statement>,
-) -> Result<Vec<Event>> {
+struct Asked {
+    time: String,
+    event: String,
+    comment: String,
+    words: Option<String>,
+}
+
+fn asked(db: &Connection, tenure: &Tenure, found: Found) -> Result<Vec<Asked>> {
+    let mut asked: Vec<Asked> = found
+        .statements
+        .into_iter()
+        .map(|one| Asked {
+            comment: key("terminal", &[&tenure.session, &one.event]),
+            time: one.time,
+            event: one.event,
+            words: Some(one.text),
+        })
+        .collect();
+    let mut typed = db.prepare(
+        "SELECT json_extract(document,'$.messages[#-1].id') FROM workspace_deliveries
+         WHERE id=?1 AND session=?2 AND thread=?3",
+    )?;
+    let by_ac = found.archived_users.into_iter();
+    for one in by_ac.filter(|one| !tenure.seat && one.sender == Sender::SentByAc) {
+        for delivery in mention::named(&one.text) {
+            let comment = typed
+                .query_row([&delivery, &tenure.session, &tenure.thread], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            asked.extend(comment.map(|comment| Asked {
+                time: one.time.clone(),
+                event: one.event.clone(),
+                comment,
+                words: None,
+            }));
+        }
+    }
+    Ok(asked)
+}
+
+fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Result<Vec<Event>> {
     let session = tenure.session.as_str();
     let seated = timestamp(&tenure.since);
     let left = tenure.until.as_deref().map(timestamp);
@@ -159,8 +215,7 @@ fn unheld(
         if at < seated || left.is_some_and(|left| at >= left) {
             continue;
         }
-        let id = key("terminal", &[session, &one.event]);
-        if !answered.query_row([&id], |row| row.get(0))? {
+        if !answered.query_row([&one.comment], |row| row.get(0))? {
             open.push(one);
         }
     }
@@ -168,15 +223,19 @@ fn unheld(
     let mut replies = replies(root, &tenure.provider, &asked)?;
     let mut events = Vec::new();
     for one in open {
-        let id = key("terminal", &[session, &one.event]);
-        let reply = replies.remove(&one.event);
-        let typed = timestamp(&one.time);
-        let time = one.time.clone();
-        if !known(db, &id)? {
+        let id = one.comment;
+        let time = one.time;
+        let typed = timestamp(&time);
+        let reply = replies.remove(&one.event).filter(|reply| {
+            tenure.seat || left.is_none_or(|left| timestamp(&reply.timestamp) < left)
+        });
+        if let Some(words) = one.words
+            && !known(db, &id)?
+        {
             events.push(Event {
-                time: normalize(&one.time),
+                time: normalize(&time),
                 id: id.clone(),
-                body: one.text,
+                body: words,
                 reply_to: None,
             });
         }
@@ -199,8 +258,8 @@ fn unheld(
     Ok(events)
 }
 
-fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
-    let thread = conversation(session);
+fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
+    let (session, thread) = (tenure.session.as_str(), &tenure.thread);
     let answer = event.reply_to.is_some();
     let (actor, role) = match answer {
         true => (session, "assistant"),
@@ -210,7 +269,7 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
     let source = serde_json::to_string(&json!({
         "id": id, "timestamp": time, "kind": "message", "role": role, "origin": "ac.workspace",
         "content": [{"type": "text", "text": body}],
-        "record": {"provider": "ac.workspace", "actor": actor, "parent": thread, "body": body, "main": answer}
+        "record": {"provider": "ac.workspace", "actor": actor, "parent": thread, "body": body, "main": answer && tenure.seat}
     }))?;
     let request = json!({"key": id, "actor": actor,
         "command": {"operation": "comment", "thread": thread, "body": body}});
@@ -218,7 +277,7 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
         "result": {"thread": thread, "comment": id}});
     db.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) SELECT ?1,'main','{\"kind\":\"main\"}',1,1,(SELECT session FROM main_binds WHERE moves=0),'main'",
-        [&thread],
+        [thread],
     )?;
     db.execute(
         "INSERT OR IGNORE INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -247,13 +306,24 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
     Ok(())
 }
 
-pub fn run(root: &Path) -> Result<()> {
-    if !root.join("conversations.sqlite3").is_file() {
-        return Ok(());
-    }
-    super::reach::catch_up(root);
+const UNTIL_THE_STORE_CHANGES: Duration = Duration::from_secs(3600);
+
+pub fn run(root: &Path) -> Result<Option<Duration>> {
     let read = storage::read_database(&root.join("journal.sqlite3"))?;
     let held = tenures(&read)?;
+    if held.is_empty() {
+        return Ok(Some(UNTIL_THE_STORE_CHANGES));
+    }
+    let archive = root.join("conversations.sqlite3");
+    if !archive.is_file() {
+        for tenure in &held {
+            super::reach::load(root, &tenure.provider, &mut Default::default());
+        }
+        if !archive.is_file() {
+            return Ok(None);
+        }
+    }
+    super::reach::catch_up(root);
     let current: Vec<_> = held.iter().map(|tenure| place(root, tenure)).collect();
     let mut synced = SYNCED.lock().unwrap_or_else(|e| e.into_inner());
     synced.retain(|one, _| one.0 != root || current.contains(one));
@@ -261,7 +331,7 @@ pub fn run(root: &Path) -> Result<()> {
     for tenure in &held {
         copy(root, &read, &held, tenure)?;
     }
-    Ok(())
+    Ok(None)
 }
 
 fn place(root: &Path, tenure: &Tenure) -> (PathBuf, String) {
@@ -273,10 +343,7 @@ fn place(root: &Path, tenure: &Tenure) -> (PathBuf, String) {
 
 fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Result<()> {
     let Tenure {
-        session,
-        provider,
-        until,
-        ..
+        provider, until, ..
     } = tenure;
     let source = super::reach::source(root, provider)?;
     let state = format!("{source} {until:?}");
@@ -288,7 +355,7 @@ fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Res
     let Some(found) = super::reach::load(root, provider, &mut Default::default()).0 else {
         return Ok(());
     };
-    let events = unheld(root, read, tenure, found.statements)?;
+    let events = unheld(root, read, tenure, asked(read, tenure, found)?)?;
     if !events.is_empty() {
         let mut db = Connection::open(root.join("journal.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(1))?;
@@ -298,7 +365,7 @@ fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Res
             return Ok(());
         }
         for event in &events {
-            write(&tx, session, event)?;
+            write(&tx, tenure, event)?;
         }
         if let Some(last) = events.last() {
             acknowledge_answered(&tx, &last.time)?;

@@ -579,7 +579,7 @@ Use it before reporting that a machine cannot be reached, and quote its line for
 - Each pane carries its Overlord pane, agent and state, the registered sessions it runs and `input`.
   `input` says this is the pane ac's messages for that session go to: the one certain pane of a registered session on the one machine holding it, by the [delivery rule](<../delivery/Delivery Contract.md>) itself.
   `receiver` is that rule's word for the pane now, such as `ready`, `busy`, `ambiguous` or `approximate`; delivery types only into `ready`, and the reading does not count a delivery in flight.
-  A registered session that has no pane ac may type into carries `problem`: for `approximate`, that ac refuses to type into it and connecting it without reopening is not available yet, otherwise the rule's word.
+  A registered session that has no pane ac may type into carries `problem`: for `approximate`, that ac refuses to type into it, otherwise the rule's word.
   Working directories, requests and screen text are left out; the provider session of an unregistered agent pane is given, since registering it needs that.
 - An agent pane that no session is registered for carries `missing`, read from the same observation: that no workspace session has its provider session, or that Overlord has no session ID for it yet; that an approximate identity would refuse input even after registration; that machine's settings for the CLI, or that none are current.
   A credential on that machine and its route to the workspace cannot be seen from here, and the line says so.
