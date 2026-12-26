@@ -30,7 +30,8 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
         };
         let selected = std::slice::from_ref(&thread);
         let mut comments = super::read_comments(tx, selected)?;
-        task_view::drop_controller_notices(viewer, &mut comments, None);
+        let said = task_view::facts(&comments);
+        task_view::drop_controller_notices(viewer, &mut comments, &said);
         let frames: Vec<Frame> = journal::store::query(
             tx,
             "SELECT document FROM workspace_frames WHERE thread=?1 ORDER BY sequence",
@@ -48,7 +49,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             }
             return Ok(state);
         }
-        let journal = history::look_journal(tx, root)?;
+        let journal = history::journal_current(tx, root)?;
         let mains = lifecycle::Mains::read(tx)?;
         let questions = conversation::questions(tx, &every, viewer)?;
         let mut goals = board::goals(
@@ -156,10 +157,9 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
                 frames: &frames,
                 interpretations: &interpretations,
                 questions: &questions,
-                comments: &comments,
                 wiki: &wiki,
                 pending: &pending,
-                comment_facts: None,
+                said: &said,
             },
         )?;
         let main = lifecycle::main_session(tx)?;

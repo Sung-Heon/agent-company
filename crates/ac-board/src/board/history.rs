@@ -29,13 +29,11 @@ pub(crate) fn read(
     promises: Vec<Promise>,
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
-    let owed_replies = owed_replies(tx, session)?;
-    let message_outcomes = super::promises::outcomes(tx, threads)?;
     Ok(History {
         work_sources: super::work_sources::project(tx, interpretations)?,
-        owed_replies,
+        owed_replies: owed_replies(tx, session)?,
         promises,
-        message_outcomes,
+        message_outcomes: super::promises::outcomes(tx, threads)?,
         terminal: None,
     })
 }
@@ -47,30 +45,21 @@ pub fn preview(
     comments: &mut [Comment],
     promises: Vec<Promise>,
 ) -> Result<History> {
-    acknowledgements(tx, comments)?;
-    let visible: std::collections::HashSet<&str> =
-        threads.iter().map(|thread| thread.id.as_str()).collect();
-    let mut owed_replies = super::owed::all(tx)?;
-    owed_replies.retain(|reply| {
-        visible.contains(reply.thread.as_str()) && session.is_none_or(|s| s == reply.session)
-    });
-    Ok(History {
-        work_sources: vec![],
+    let mut history = read(tx, session, threads, &[], comments, promises)?;
+    history
+        .owed_replies
+        .retain(|reply| threads.iter().any(|thread| thread.id == reply.thread));
+    Ok(history)
+}
+
+pub fn owing(owed_replies: Vec<super::owed::OwedReply>) -> History {
+    History {
         owed_replies,
-        promises,
-        message_outcomes: super::promises::outcomes(tx, threads)?,
-        terminal: None,
-    })
-}
-
-pub fn look(tx: &Connection, session: Option<&str>) -> Result<History> {
-    Ok(History {
-        owed_replies: owed_replies(tx, session)?,
         ..History::default()
-    })
+    }
 }
 
-fn owed_replies(tx: &Connection, session: Option<&str>) -> Result<Vec<super::owed::OwedReply>> {
+pub fn owed_replies(tx: &Connection, session: Option<&str>) -> Result<Vec<super::owed::OwedReply>> {
     let mut owed_replies = super::owed::all(tx)?;
     owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
     Ok(owed_replies)
@@ -108,13 +97,6 @@ pub fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()>
 pub struct Reader {
     session: String,
     comments: Vec<String>,
-}
-
-pub fn of_first(owed_replies: Vec<super::owed::OwedReply>) -> History {
-    History {
-        owed_replies,
-        ..History::default()
-    }
 }
 
 pub fn of_task(
@@ -169,10 +151,6 @@ pub fn journal(tx: &Connection, root: &std::path::Path) -> Result<journal::Journ
 }
 
 pub fn journal_current(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
-    journal_with(tx, root, false)
-}
-
-pub fn look_journal(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
     journal_with(tx, root, false)
 }
 

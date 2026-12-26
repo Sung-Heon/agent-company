@@ -106,8 +106,7 @@ pub fn thread_ids(db: &Connection) -> Result<Vec<String>> {
     let mut stmt = db.prepare("SELECT thread FROM workspace_retros ORDER BY window_end DESC")?;
     let ids = stmt
         .query_map([], |row| row.get(0))?
-        .map(|r| r.map_err(Into::into))
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<rusqlite::Result<_>>()?;
     Ok(ids)
 }
 
@@ -130,23 +129,24 @@ pub struct Retro {
 /// The snapshot view of the schedule and the boldest retro so far.
 pub fn view(db: &Connection) -> Result<Retro> {
     let s = settings(db)?;
-    let latest: Option<(String, String, String, String, String)> = db
-        .query_row(
-            "SELECT id,thread,window_start,window_end,next_proposal FROM workspace_retros ORDER BY window_end DESC LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
-        )
-        .optional()?;
     Ok(Retro {
         time_kst: format!("{:02}:{:02}", s.hour, s.minute),
         period_hours: s.period_hours,
-        latest: latest.map(|(id, thread, start, end, proposal)| RetroLatest {
-            id,
-            thread,
-            window_start: start,
-            window_end: end,
-            next_proposal: proposal,
-        }),
+        latest: db
+            .query_row(
+                "SELECT id,thread,window_start,window_end,next_proposal FROM workspace_retros ORDER BY window_end DESC LIMIT 1",
+                [],
+                |row| {
+                    Ok(RetroLatest {
+                        id: row.get(0)?,
+                        thread: row.get(1)?,
+                        window_start: row.get(2)?,
+                        window_end: row.get(3)?,
+                        next_proposal: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?,
     })
 }
 
@@ -163,10 +163,6 @@ fn last_end(db: &Connection) -> Result<u64> {
         row.get(0)
     })?;
     Ok(u64::try_from(secs).unwrap_or(0))
-}
-
-fn install_unix(db: &Connection) -> Result<u64> {
-    setting(db, INSTALL_KEY, 0)
 }
 
 enum Check {
@@ -186,7 +182,7 @@ fn until_minute(now: u64) -> Duration {
 fn check(db: &Connection, clock: &str) -> Result<Check> {
     let s = settings(db)?;
     let last = last_end(db)?;
-    let install = install_unix(db)?;
+    let install = setting(db, INSTALL_KEY, 0)?;
     let (now, midnight, at): (i64, i64, String) = db.query_row(
         "SELECT unixepoch(?1), unixepoch(?1,'+9 hours','start of day','-9 hours'),
                 strftime('%Y-%m-%dT%H:%M:%fZ',?1)",
@@ -272,70 +268,36 @@ fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
          FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id JOIN workspace_questions q ON q.id=a.question
          WHERE c.actor='commander' ORDER BY 2,c.sequence",
     )?;
-    let decisions: Vec<Item> = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, Option<i64>>(4)?,
-            ))
-        })?
-        .map(|r| r.map_err(Into::into))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|(_, _, _, sequence, recognition)| {
-            legacy
-                || checkpoints.comment.is_some_and(|last| *sequence > last)
-                || recognition
-                    .zip(checkpoints.request)
-                    .is_some_and(|(seq, last)| seq > last)
-        })
-        .map(|(body, at, id, _, _)| {
-            Item(
-                format!(
-                    "{} ({}, {})",
-                    body.lines().next().unwrap_or_default(),
-                    id,
-                    at
-                ),
-                json!(id),
-            )
-        })
-        .collect();
+    let first = |body: &str| body.lines().next().unwrap_or_default().to_owned();
+    let mut decisions = vec![];
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let (body, at, id): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let (sequence, recognized): (i64, Option<i64>) = (row.get(3)?, row.get(4)?);
+        let recognized = recognized.zip(checkpoints.request);
+        if legacy
+            || checkpoints.comment.is_some_and(|last| sequence > last)
+            || recognized.is_some_and(|(at, last)| at > last)
+        {
+            decisions.push(Item(format!("{} ({id}, {at})", first(&body)), json!(id)));
+        }
+    }
     let mut q = db.prepare(
         "SELECT c.id,c.body,p.deadline,c.recorded_at,CAST(strftime('%s',p.deadline) AS INTEGER)<unixepoch(?1) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY p.deadline",
     )?;
-    let rows: Vec<(String, String, String, String, bool)> = q
-        .query_map([end], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        })?
-        .map(|r| r.map_err(Into::into))
-        .collect::<Result<Vec<_>>>()?;
-    let overdue = rows.iter().filter(|r| r.4).count() as u64;
-    let promises: Vec<Item> = rows
-        .into_iter()
-        .map(|(id, body, deadline, at, late)| {
-            Item(
-                format!(
-                    "{} · 마감 {}{} ({}, {})",
-                    body.lines().next().unwrap_or_default(),
-                    deadline,
-                    if late { " (연체)" } else { "" },
-                    id,
-                    at
-                ),
-                json!(id),
-            )
-        })
-        .collect();
+    let (mut promises, mut overdue) = (vec![], 0);
+    let mut rows = q.query([end])?;
+    while let Some(row) = rows.next()? {
+        let (id, body, deadline): (String, String, String) =
+            (row.get(0)?, row.get(1)?, row.get(2)?);
+        let (at, late): (String, bool) = (row.get(3)?, row.get(4)?);
+        overdue += u64::from(late);
+        let late = if late { " (연체)" } else { "" };
+        promises.push(Item(
+            format!("{} · 마감 {deadline}{late} ({id}, {at})", first(&body)),
+            json!(id),
+        ));
+    }
     let mut omitted = json!({});
     Ok(Retrospective {
         actions: actions::summary(db, &tasks, &mut omitted)?,

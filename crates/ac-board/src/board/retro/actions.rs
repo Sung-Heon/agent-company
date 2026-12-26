@@ -7,8 +7,8 @@ use std::collections::HashMap;
 mod counts;
 mod layout;
 use layout::{
-    ACCEPTED_SLICE, BODY_BUDGET, Row, UNFINISHED_SLICE, accepted_row, add_leftover, open_row,
-    take_rows,
+    ACCEPTED_SLICE, BODY_BUDGET, Row, UNFINISHED_SLICE, compact_accepted_row, compact_row,
+    full_row, take_rows,
 };
 
 const RETROS_LISTING_TASK: &str =
@@ -196,14 +196,6 @@ pub fn annotate(
     goals: &mut [crate::board::Goal],
     mains: &Mains,
 ) -> Result<()> {
-    let accepted = |t: &&Task| t.state.phase == Phase::Accepted;
-    if !goals
-        .iter()
-        .flat_map(|g| &g.work)
-        .any(|w| w.phase == Phase::Accepted)
-    {
-        return Ok(());
-    }
     let linked: std::collections::HashSet<String> = db
         .prepare(
             "SELECT json_extract(i.document,'$.object') FROM workspace_retros r
@@ -212,19 +204,13 @@ pub fn annotate(
         )?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    if !journal
-        .tasks
-        .iter()
-        .filter(accepted)
-        .any(|t| linked.contains(&t.id))
-    {
+    let followed = |t: &&Task| t.state.phase == Phase::Accepted && linked.contains(&t.id);
+    let followed: Vec<&Task> = journal.tasks.iter().filter(followed).collect();
+    if followed.is_empty() {
         return Ok(());
     }
     let effects = effects(db)?;
-    for task in journal.tasks.iter().filter(accepted) {
-        if !linked.contains(&task.id) {
-            continue;
-        }
+    for task in followed {
         let Some((effect, record)) = effect_of(db, task, &effects, mains)? else {
             continue;
         };
@@ -305,27 +291,19 @@ pub(crate) fn summary(
         all_ids.push(task.id.clone());
         let owner = routes[&task.id].as_deref().unwrap_or("미지정");
         let title = task.requirements().title.lines().next().unwrap_or_default();
-        let line = if task.state.phase == Phase::Accepted {
-            accepted_row(
-                task,
-                title,
-                owner,
-                &judge,
-                report,
-                assessment,
-                (effect, &record),
-            )
-        } else {
-            let phase = match task.state.phase {
-                Phase::Ready => "착수 전",
-                Phase::Running => "진행 중",
-                Phase::Waiting => "대기",
-                Phase::Reported => "판정 대기",
-                Phase::Cancelled => unreachable!(),
-                Phase::Accepted => unreachable!(),
-            };
-            open_row(task, title, owner, &judge, phase, report, assessment)
+        let phase = match task.state.phase {
+            Phase::Ready => "착수 전".to_owned(),
+            Phase::Running => "진행 중".to_owned(),
+            Phase::Waiting => "대기".to_owned(),
+            Phase::Reported => "판정 대기".to_owned(),
+            Phase::Accepted => format!("과제 수락 · {}", shown(effect, &record)),
+            Phase::Cancelled => unreachable!(),
         };
+        let line = full_row(task, title, owner, &judge, &phase, assessment);
+        let line = line.unwrap_or_else(|| match task.state.phase {
+            Phase::Accepted => compact_accepted_row(&task.id, title, effect, &record),
+            _ => compact_row(&task.id, title, &phase),
+        });
         let row = Row {
             id: task.id.clone(),
             line,
@@ -377,59 +355,23 @@ pub(crate) fn summary(
             .saturating_sub(awaiting_reserve)
             .min(UNFINISHED_SLICE)
     };
-    let fresh_cap = total_budget.saturating_sub(awaiting_reserve + unfinished_reserve);
-
-    let mut chosen_fresh = Vec::new();
-    let mut rest_fresh = Vec::new();
-    let fresh_used = take_rows(fresh, fresh_cap, &mut chosen_fresh, &mut rest_fresh);
-
-    let accepted_cap = total_budget
-        .saturating_sub(fresh_used)
-        .saturating_sub(unfinished_reserve);
-    let mut chosen_accepted = Vec::new();
-    let mut rest_accepted = Vec::new();
-    let accepted_used = take_rows(
-        awaiting,
-        accepted_cap,
-        &mut chosen_accepted,
-        &mut rest_accepted,
-    );
-
-    let unfinished_cap = total_budget
-        .saturating_sub(fresh_used)
-        .saturating_sub(accepted_used);
-    let mut chosen_unfinished = Vec::new();
-    let mut rest_unfinished = Vec::new();
-    let unfinished_used = take_rows(
-        unfinished,
-        unfinished_cap,
-        &mut chosen_unfinished,
-        &mut rest_unfinished,
-    );
-
-    let mut used = fresh_used + accepted_used + unfinished_used;
-    add_leftover(rest_fresh, &mut chosen_fresh, total_budget, &mut used);
-    add_leftover(rest_accepted, &mut chosen_accepted, total_budget, &mut used);
-    add_leftover(
-        rest_unfinished,
-        &mut chosen_unfinished,
-        total_budget,
-        &mut used,
-    );
-
+    let accepted_cap = total_budget.saturating_sub(unfinished_reserve);
+    let mut used = 0;
+    let mut parts = [
+        (fresh, accepted_cap.saturating_sub(awaiting_reserve)),
+        (awaiting, accepted_cap),
+        (unfinished, total_budget),
+    ]
+    .map(|(rows, cap)| take_rows(rows, cap, &mut used));
+    for (chosen, rest) in &mut parts {
+        let (more, _) = take_rows(std::mem::take(rest), total_budget, &mut used);
+        chosen.extend(more);
+    }
     let mut body = heading;
-    let chosen_ids: std::collections::HashSet<String> = chosen_fresh
-        .iter()
-        .chain(chosen_accepted.iter())
-        .chain(chosen_unfinished.iter())
-        .map(|row| row.id.clone())
-        .collect();
-    for row in chosen_fresh
-        .into_iter()
-        .chain(chosen_accepted)
-        .chain(chosen_unfinished)
-    {
+    let mut chosen_ids = std::collections::HashSet::new();
+    for row in parts.into_iter().flat_map(|(chosen, _)| chosen) {
         body.push_str(&row.line);
+        chosen_ids.insert(row.id);
     }
     let omitted: Vec<String> = all_ids
         .into_iter()

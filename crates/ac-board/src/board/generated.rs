@@ -1,7 +1,7 @@
 // Generated from board/spec/Board.lean.
-use crate::board::types::{Attention, Level};
 use crate::journal::generated::{Phase, finished, work_finished};
 use crate::journal::types::GoalOutcome;
+use crate::board::types::{Attention, Level};
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]

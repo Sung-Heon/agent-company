@@ -5,6 +5,7 @@ use crate::board::{
 };
 use crate::journal;
 use rusqlite::Connection;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Default)]
 pub struct ScreenProgress {
@@ -16,7 +17,7 @@ pub struct ScreenProgress {
     pub uncovered: Vec<String>,
     pub recent: Vec<String>,
     pub labels: serde_json::Value,
-    pub recent_reports: std::collections::BTreeSet<String>,
+    pub recent_reports: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -89,29 +90,6 @@ pub fn openings(tx: &Connection, threads: &[Thread], viewer: Option<&str>) -> Re
     comments_by_id(tx, &ids)
 }
 
-pub fn on_screen(
-    tx: &Connection,
-    threads: &[Thread],
-    viewer: Option<&str>,
-    screen: Screen<'_>,
-    said: &super::task_view::Said,
-) -> Result<(Vec<Comment>, Option<ScreenProgress>)> {
-    let ordinary = |t: &str, a: &str, id: &str| said.ordinary(viewer, t, a, id);
-    let preview = preview(tx, threads, screen, &ordinary)?;
-    let progress = ScreenProgress {
-        readers: match &preview.selected {
-            Some(thread) => super::history::readers(tx, thread)?,
-            None => Vec::new(),
-        },
-        selected: preview.selected,
-        comment_cursor: preview.comment_cursor,
-        amendment_cursor: preview.amendment_cursor,
-        pending: preview.pending,
-        ..Default::default()
-    };
-    Ok((preview.comments, Some(progress)))
-}
-
 pub fn said_about_wait(
     db: &Connection,
     asked: &[crate::board::types::QuestionView],
@@ -126,13 +104,14 @@ pub fn said_about_wait(
         ids.push(asked.question.id.clone());
         ids.extend(asked.answer.clone());
     }
-    ids.sort();
-    ids.dedup();
     comments_by_id(db, &ids)
 }
 
-fn comments_by_id(tx: &Connection, ids: &[String]) -> Result<Vec<Comment>> {
-    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+fn comments_by_id<'a>(
+    tx: &Connection,
+    ids: impl IntoIterator<Item = &'a String>,
+) -> Result<Vec<Comment>> {
+    let ids: Vec<&str> = ids.into_iter().map(String::as_str).collect();
     comments_where(tx, "c.id IN (SELECT value FROM json_each(?1))", &ids)
 }
 
@@ -197,24 +176,51 @@ fn comments_where(tx: &Connection, wanted: &str, ids: &[&str]) -> Result<Vec<Com
     Ok(comments)
 }
 
-pub(crate) struct SelectedPreview {
-    pub comments: Vec<Comment>,
-    pub selected: Option<String>,
-    pub comment_cursor: Option<i64>,
-    pub amendment_cursor: Option<u64>,
-    pub pending: bool,
-}
-
 const SELECTED_BUDGET: i64 = 64 * 1024;
 const UNSENT_BUDGET: i64 = 16 * SELECTED_BUDGET;
 
-pub(crate) fn preview(
+type Sized = (String, i64, i64, i64);
+
+#[derive(Default)]
+struct Sent<'a> {
+    ids: BTreeSet<&'a str>,
+    bytes: i64,
+}
+
+impl<'a> Sent<'a> {
+    fn add(&mut self, rows: impl Iterator<Item = &'a Sized>, budget: i64, first: bool) {
+        for (index, (id, _, bytes, _)) in rows.enumerate() {
+            if self.ids.contains(id.as_str()) {
+                continue;
+            }
+            if self.bytes + bytes > budget && !(first && index == 0) {
+                break;
+            }
+            self.ids.insert(id);
+            self.bytes += bytes;
+        }
+    }
+
+    fn reached(&self, rows: &[&'a Sized]) -> Option<&'a Sized> {
+        let sent = |row: &&&Sized| self.ids.contains(row.0.as_str());
+        rows.iter().take_while(sent).last().copied()
+    }
+}
+
+fn clip(text: &mut String) {
+    if let Some((end, _)) = text.char_indices().nth(512) {
+        text.truncate(end);
+        text.push('…');
+    }
+}
+
+pub fn on_screen(
     tx: &Connection,
     threads: &[Thread],
+    viewer: Option<&str>,
     screen: Screen<'_>,
-    ordinary: &dyn Fn(&str, &str, &str) -> bool,
-) -> Result<SelectedPreview> {
-    use std::collections::{BTreeMap, BTreeSet};
+    said: &super::task_view::Said,
+) -> Result<(Vec<Comment>, Option<ScreenProgress>)> {
     let visible: BTreeSet<&str> = threads.iter().map(|t| t.id.as_str()).collect();
     let selected = screen.selected.filter(|id| visible.contains(id));
     #[derive(Default)]
@@ -258,7 +264,7 @@ pub(crate) fn preview(
             continue;
         }
         let entry = order.entry(thread.clone()).or_default();
-        if ordinary(&thread, &actor, &id) {
+        if said.ordinary(viewer, &thread, &actor, &id) {
             if entry.head.len() < 2 {
                 entry.head.push(id.clone());
             }
@@ -283,203 +289,57 @@ pub(crate) fn preview(
         chosen.extend(brief.reply);
         chosen.extend(brief.commander);
     }
-    let mut selected_preview = SelectedPreview {
-        comments: Vec::new(),
-        selected: None,
-        comment_cursor: None,
-        amendment_cursor: None,
-        pending: false,
-    };
+    let mut progress = ScreenProgress::default();
     if let Some(thread) = selected {
-        selected_preview.selected = Some(thread.to_owned());
-        let mut selected_rows = Vec::new();
-        let mut statement = tx.prepare(
-            "SELECT c.id,c.sequence,
+        progress.selected = Some(thread.to_owned());
+        progress.readers = super::history::readers(tx, thread)?;
+        let rows: Vec<Sized> = tx
+            .prepare(
+                "SELECT c.id,c.sequence,
                     length(CAST(c.body AS BLOB))+coalesce(length(CAST(a.body AS BLOB)),0),
                     coalesce(a.sequence,0)
              FROM workspace_comments c LEFT JOIN workspace_amendments a
                ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
              WHERE c.thread=?1 ORDER BY c.sequence",
-        )?;
-        let mut rows = statement.query([thread])?;
-        while let Some(row) = rows.next()? {
-            let amendment = u64::try_from(row.get::<_, i64>(3)?)?;
-            selected_rows.push((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                amendment,
-            ));
+            )?
+            .query_map([thread], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let after = screen.after.map(|value| value.max(0));
+        let amended = i64::try_from(screen.amended_after.unwrap_or(0)).unwrap_or(i64::MAX);
+        let originals: Vec<_> = rows.iter().filter(|r| r.1 > after.unwrap_or(0)).collect();
+        let mut edits: Vec<_> = rows.iter().filter(|r| r.3 > amended).collect();
+        edits.sort_by_key(|r| r.3);
+        let mut sent = Sent::default();
+        sent.add(rows.last().into_iter(), 0, true);
+        if after.is_none() {
+            sent.add(rows.iter().rev(), UNSENT_BUDGET / 2, false);
         }
-        let after = screen.after.unwrap_or(0).max(0);
-        let amended_after = screen.amended_after.unwrap_or(0);
-        let mut used = 0i64;
-        let mut delivered = BTreeSet::new();
-        if let Some((id, _, bytes, _)) = selected_rows.last() {
-            delivered.insert(id.clone());
-            used += *bytes;
-        }
-        if screen.after.is_none() {
-            for (id, _, bytes, _) in selected_rows.iter().rev().skip(1) {
-                if used + *bytes > UNSENT_BUDGET / 2 {
-                    break;
-                }
-                delivered.insert(id.clone());
-                used += *bytes;
-            }
-        }
-        let originals: Vec<_> = selected_rows
+        sent.add(originals.iter().copied(), UNSENT_BUDGET, true);
+        sent.add(edits.iter().copied(), UNSENT_BUDGET, true);
+        sent.add(rows.iter().rev(), SELECTED_BUDGET, false);
+        progress.comment_cursor = sent.reached(&originals).map(|r| r.1).or(after);
+        progress.amendment_cursor = sent.reached(&edits).map(|r| r.3.unsigned_abs());
+        progress.pending = originals
             .iter()
-            .filter(|(_, sequence, _, _)| *sequence > after)
-            .collect();
-        let amendments: Vec<_> = selected_rows
-            .iter()
-            .filter(|(_, _, _, amendment)| *amendment > amended_after && *amendment > 0)
-            .collect();
-        let mut amendments = amendments;
-        amendments.sort_by_key(|(_, _, _, amendment)| *amendment);
-        let mut progressed = false;
-        for (id, _, bytes, _) in &originals {
-            if delivered.contains(id.as_str()) {
-                progressed = true;
-                continue;
-            }
-            if !progressed || used + *bytes <= UNSENT_BUDGET {
-                delivered.insert(id.clone());
-                used += *bytes;
-                progressed = true;
-            } else {
-                break;
-            }
-        }
-        let mut progressed = false;
-        for (id, _, bytes, _) in &amendments {
-            if delivered.contains(id.as_str()) {
-                progressed = true;
-                continue;
-            }
-            if !progressed || used + *bytes <= UNSENT_BUDGET {
-                delivered.insert(id.clone());
-                used += *bytes;
-                progressed = true;
-            } else {
-                break;
-            }
-        }
-        for (id, _, bytes, _) in selected_rows.iter().rev() {
-            if delivered.contains(id.as_str()) {
-                continue;
-            }
-            if used + *bytes <= SELECTED_BUDGET {
-                delivered.insert(id.clone());
-                used += *bytes;
-            } else {
-                break;
-            }
-        }
-        let mut last_seq = None;
-        for (id, sequence, _, _) in &originals {
-            if delivered.contains(id.as_str()) {
-                last_seq = Some(*sequence);
-            } else {
-                break;
-            }
-        }
-        selected_preview.comment_cursor =
-            last_seq.or_else(|| screen.after.map(|value| value.max(0)));
-        let mut last_amendment = None;
-        for (id, _, _, amendment) in &amendments {
-            if delivered.contains(id.as_str()) {
-                last_amendment = Some(*amendment);
-            } else {
-                break;
-            }
-        }
-        selected_preview.amendment_cursor = last_amendment;
-        selected_preview.pending = originals
-            .iter()
-            .any(|(id, _, _, _)| !delivered.contains(id.as_str()))
-            || amendments
-                .iter()
-                .any(|(id, _, _, _)| !delivered.contains(id.as_str()));
-        chosen.extend(delivered);
+            .chain(&edits)
+            .any(|r| !sent.ids.contains(r.0.as_str()));
+        chosen.extend(sent.ids.into_iter().map(str::to_owned));
     }
-    let mut comments = Vec::new();
-    if chosen.is_empty() {
-        return Ok(selected_preview);
-    }
-    let mut statement = tx.prepare(&format!(
-        "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
-         SELECT {},
-                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
-         FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
-         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
-         WHERE c.id IN (SELECT value FROM json_each(?1))
-         ORDER BY c.sequence",
-        amendments::FIELDS,
-    ))?;
-    let mut rows = statement.query([serde_json::to_string(&chosen)?])?;
-    while let Some(row) = rows.next()? {
-        let thread: String = row.get("thread")?;
-        let id: String = row.get("id")?;
-        let source_text: String = row.get("source")?;
-        let source: crate::conversations::Event = serde_json::from_str(&source_text)?;
-        let mut amended = amendments::read(row)?;
-        let mut body: String = match &amended {
-            Some(a) => a.body.clone(),
-            None => row.get("original")?,
-        };
-        let relay = if (screen.scope.is_none() || selected == Some(thread.as_str()))
-            && source.record["relay"] == true
-        {
-            let key = amended
-                .as_ref()
-                .map_or(id.as_str(), |edit| edit.id.as_str());
-            crate::board::relay::read(&thread, key, &body)
-        } else {
-            None
-        };
-        if selected != Some(thread.as_str()) {
-            if body.chars().count() > 512 {
-                body = body.chars().take(512).collect();
-                body.push('…');
-            }
-            if let Some(a) = amended.as_mut() {
-                if a.original.chars().count() > 512 {
-                    a.original = a.original.chars().take(512).collect();
-                    a.original.push('…');
-                }
-                if a.body.chars().count() > 512 {
-                    a.body = a.body.chars().take(512).collect();
-                    a.body.push('…');
-                }
-            }
+    let mut comments = comments_by_id(tx, &chosen)?;
+    for comment in comments
+        .iter_mut()
+        .filter(|c| selected != Some(c.thread.as_str()))
+    {
+        if screen.scope.is_some() {
+            comment.relay = None;
         }
-        comments.push(Comment {
-            relay,
-            sequence: row.get("sequence")?,
-            id,
-            thread,
-            actor: row.get("actor")?,
-            body,
-            recorded_at: row.get("recorded_at")?,
-            source: journal::Source {
-                session: "ac.workspace".into(),
-                event: row.get("id")?,
-                snapshot: row.get("digest")?,
-            },
-            acknowledged_by: vec![],
-            retro_omitted: source.record.get("retro_omitted").cloned(),
-            images: crate::board::images::from_content(source.content),
-            landing_review: source.kind == "landing_review",
-            source_kind: source.kind,
-            report: row.get("report")?,
-            report_commit: row.get("report_commit")?,
-            amended,
-            mark: crate::board::threads::generated::Mark::Covered,
-            main_at_write: source.record["main"] == true,
-        });
+        clip(&mut comment.body);
+        if let Some(edit) = &mut comment.amended {
+            clip(&mut edit.original);
+            clip(&mut edit.body);
+        }
     }
-    selected_preview.comments = comments;
-    Ok(selected_preview)
+    Ok((comments, Some(progress)))
 }

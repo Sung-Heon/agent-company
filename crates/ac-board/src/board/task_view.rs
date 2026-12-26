@@ -155,9 +155,24 @@ pub(crate) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
 pub struct CommentFacts {
     pub spoken: bool,
     pub opened_by_commander: bool,
+    opened: bool,
 }
 
-pub(crate) type Facts = std::collections::HashMap<String, CommentFacts>;
+impl CommentFacts {
+    fn note(&mut self, actor: &str, kind: &str) {
+        self.spoken |= actor == "commander";
+        if !self.opened && actor != "controller" && !is_notice(kind) {
+            self.opened = true;
+            self.opened_by_commander = actor == "commander";
+        }
+    }
+}
+
+pub(crate) fn is_notice(kind: &str) -> bool {
+    kind == "landing_review" || delivery::generated::notice_kind(kind)
+}
+
+pub type Facts = std::collections::HashMap<String, CommentFacts>;
 
 pub struct Said {
     pub facts: Facts,
@@ -201,7 +216,6 @@ pub fn comment_facts(
     let visible: std::collections::HashSet<&str> =
         threads.iter().map(|thread| thread.id.as_str()).collect();
     let mut facts: HashMap<String, CommentFacts> = HashMap::new();
-    let mut first: HashMap<String, String> = HashMap::new();
     let mut messages: Vec<(String, String, String)> = Vec::new();
     let mut statement = tx.prepare(
         "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id FROM workspace_comments
@@ -218,23 +232,11 @@ pub fn comment_facts(
         if kind == "landing_review" {
             landing.insert(row.get(3)?);
         }
-        let entry = facts.entry(thread.clone()).or_default();
-        if actor == "commander" {
-            entry.spoken = true;
-        }
-        if matches!(
-            kind.as_str(),
-            "report_notice" | "wait_notice" | "landing_review"
-        ) {
+        facts.entry(thread.clone()).or_default().note(&actor, &kind);
+        if is_notice(&kind) {
             continue;
         }
-        if actor != "controller" {
-            first.entry(thread.clone()).or_insert(actor.clone());
-        }
         messages.push((thread, actor, row.get::<_, String>(3)?));
-    }
-    for (thread, entry) in facts.iter_mut() {
-        entry.opened_by_commander = first.get(thread).is_some_and(|actor| actor == "commander");
     }
     let mut kept: HashMap<String, Vec<String>> = HashMap::new();
     for (thread, actor, id) in messages {
@@ -250,39 +252,16 @@ pub fn comment_facts(
     })
 }
 
-pub fn drop_controller_notices(
-    viewer: Option<&str>,
-    comments: &mut Vec<Comment>,
-    facts: Option<&Facts>,
-) {
-    if viewer != Some("commander") {
-        return;
+pub fn facts(comments: &[Comment]) -> Facts {
+    let mut facts = Facts::new();
+    for comment in comments {
+        let entry = facts.entry(comment.thread.clone()).or_default();
+        entry.note(&comment.actor, &comment.source_kind);
     }
-    let opened: std::collections::HashSet<String> = match facts {
-        Some(facts) => facts
-            .iter()
-            .filter_map(|(thread, row)| row.opened_by_commander.then_some(thread.clone()))
-            .collect(),
-        None => {
-            let mut first: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-            for comment in comments.iter() {
-                if comment.actor != "controller"
-                    && !comment.landing_review
-                    && !matches!(
-                        comment.source_kind.as_str(),
-                        "report_notice" | "wait_notice" | "landing_review"
-                    )
-                {
-                    first
-                        .entry(comment.thread.as_str())
-                        .or_insert(comment.actor.as_str());
-                }
-            }
-            first
-                .into_iter()
-                .filter_map(|(thread, actor)| (actor == "commander").then_some(thread.to_owned()))
-                .collect()
-        }
-    };
-    comments.retain(|c| !is_dropped(viewer, opened.contains(&c.thread), &c.actor, &c.id));
+    facts
+}
+
+pub fn drop_controller_notices(viewer: Option<&str>, comments: &mut Vec<Comment>, facts: &Facts) {
+    let opened = |thread: &str| facts.get(thread).is_some_and(|f| f.opened_by_commander);
+    comments.retain(|c| !is_dropped(viewer, opened(&c.thread), &c.actor, &c.id));
 }

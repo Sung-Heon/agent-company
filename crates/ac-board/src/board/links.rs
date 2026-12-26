@@ -4,8 +4,11 @@ use super::Boards;
 use super::repositories::{Shown, checkout};
 use super::wiki::Wiki;
 use serde::Serialize;
-use std::io::Read;
-use std::path::Path;
+use std::{
+    ffi::OsStr,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 /// The most of a document read to describe it.
 const READ: u64 = 4096;
@@ -57,91 +60,64 @@ fn described(text: &str) -> String {
     plain.chars().take(140).collect()
 }
 
-/// The prompt skills of a checkout: one level below `.agents/skills`, each `SKILL.md`.
-fn prompts(slug: &str, repository: &Path, links: &mut Vec<Link>) {
-    let base = repository.join(".agents/skills");
-    if !Path::new(".agents")
+fn unlinked_entries(
+    repository: &Path,
+    at: &str,
+    wanted: fn(&std::fs::FileType) -> bool,
+) -> Vec<PathBuf> {
+    let mut parts = Path::new(at)
         .ancestors()
-        .filter(|part| !part.as_os_str().is_empty())
-        .all(|part| folder(&repository.join(part)))
-    {
-        return;
+        .filter(|part| !part.as_os_str().is_empty());
+    if !parts.all(|part| folder(&repository.join(part))) {
+        return Vec::new();
     }
-    if !folder(&base) {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(&base) else {
-        return;
-    };
-    let mut folders: Vec<_> = entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir()))
+    let entries = std::fs::read_dir(repository.join(at));
+    let mut found: Vec<_> = entries
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|kind| wanted(&kind)))
         .map(|e| e.path())
         .collect();
-    folders.sort();
-    for skill in folders {
-        if !folder(&skill) {
-            continue;
-        }
+    found.sort();
+    found
+}
+
+fn document(group: &'static str, slug: &str, named: Option<&OsStr>, path: &Path) -> Link {
+    Link {
+        group,
+        repository: Some(slug.to_owned()),
+        title: named.unwrap_or_default().to_string_lossy().into_owned(),
+        text: described(&start(path)),
+        board: None,
+        page: None,
+        path: Some(path.to_string_lossy().into_owned()),
+    }
+}
+
+/// The prompt skills of a checkout: one level below `.agents/skills`, each `SKILL.md`.
+fn prompts(slug: &str, repository: &Path, links: &mut Vec<Link>) {
+    for skill in unlinked_entries(repository, ".agents/skills", std::fs::FileType::is_dir) {
         let path = skill.join("SKILL.md");
-        if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
-            continue;
+        if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            links.push(document("Prompts", slug, skill.file_name(), &path));
         }
-        let name = skill
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let source = start(&path);
-        links.push(Link {
-            group: "Prompts",
-            repository: Some(slug.to_owned()),
-            title: name,
-            text: described(&source),
-            board: None,
-            page: None,
-            path: Some(path.to_string_lossy().into_owned()),
-        });
     }
 }
 
 fn documents(slug: &str, repository: &Path, links: &mut Vec<Link>) {
-    for (group, inside) in [
+    for (group, at) in [
         ("Documents", "docs"),
         ("Decisions", "docs/adr"),
         ("Designs", "docs/design"),
     ] {
-        let path = repository.join(inside);
-        if !Path::new(inside)
-            .ancestors()
-            .filter(|part| !part.as_os_str().is_empty())
-            .all(|part| folder(&repository.join(part)))
-        {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(&path) else {
-            continue;
-        };
-        let mut files: Vec<_> = entries
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_ok_and(|kind| kind.is_file()))
-            .map(|e| e.path())
-            .filter(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("md" | "yaml")))
-            .collect();
-        files.sort();
-        for path in files {
-            let source = start(&path);
-            links.push(Link {
-                group,
-                repository: Some(slug.to_owned()),
-                title: path
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                text: described(&source),
-                board: None,
-                page: None,
-                path: Some(path.to_string_lossy().into_owned()),
-            });
+        for path in unlinked_entries(repository, at, std::fs::FileType::is_file) {
+            if matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("md" | "yaml")
+            ) {
+                links.push(document(group, slug, path.file_stem(), &path));
+            }
         }
     }
 }

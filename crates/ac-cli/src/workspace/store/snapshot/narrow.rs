@@ -163,7 +163,7 @@ pub(super) fn goal_proposals(tx: &Connection, session: Option<&str>) -> Result<V
     let owed = owed::goal_proposals(tx, session)?;
     #[cfg(test)]
     let owed = match WHOLE.get() {
-        true => super::history::look(tx, session)?.owed_replies,
+        true => super::history::owed_replies(tx, session)?,
         false => owed,
     };
     let proposed = owed.into_iter().filter(|r| r.goal_proposal.is_some());

@@ -37,7 +37,7 @@ mod view;
 pub use view::*;
 
 use crate::board::threads::generated::Asking;
-use crate::journal::{Journal, outcomes};
+use crate::journal::{Journal, outcomes, types::Task};
 use ac_agents::Result;
 use ac_delivery::delivery;
 use ac_threads::threads::{
@@ -239,10 +239,9 @@ pub struct Sources<'a> {
     pub frames: &'a [Frame],
     pub interpretations: &'a [Value],
     pub questions: &'a [QuestionView],
-    pub comments: &'a [Comment],
     pub wiki: &'a Wiki,
     pub pending: &'a [delivery::Pending],
-    pub comment_facts: Option<&'a std::collections::HashMap<String, task_view::CommentFacts>>,
+    pub said: &'a task_view::Facts,
 }
 
 pub fn threads(
@@ -268,7 +267,7 @@ pub fn threads(
     let journal = works(sources.journal);
     let made = derived::Index::new(sources.interpretations, sources.journal);
     let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
-        .map(|(_, thread)| thread.id.clone())
+        .map(|(_, thread, _)| thread.id.clone())
         .collect();
     let mains: Vec<String> = lifecycle::all(db)?
         .iter()
@@ -332,27 +331,7 @@ pub fn threads(
                 pending: sources.pending.iter().any(|p| p.thread == thread.id),
             };
             let status = generated::status(&facts);
-            let comment_facts = sources.comment_facts.and_then(|rows| rows.get(&thread.id));
-            let ordinary = |c: &&Comment| {
-                c.thread == thread.id
-                    && c.actor != "controller"
-                    && !c.landing_review
-                    && !matches!(
-                        c.source_kind.as_str(),
-                        "report_notice" | "wait_notice" | "landing_review"
-                    )
-            };
-            let by_commander = |c: &Comment| c.actor == "commander";
-            let (spoken, opened_by_commander) = comment_facts.map_or_else(
-                || {
-                    let mut rows = sources.comments.iter();
-                    let spoken = rows
-                        .clone()
-                        .any(|c| c.thread == thread.id && by_commander(c));
-                    (spoken, rows.find(ordinary).is_some_and(by_commander))
-                },
-                |row| (row.spoken, row.opened_by_commander),
-            );
+            let said = sources.said.get(&thread.id).cloned().unwrap_or_default();
             let finished = task.is_some_and(|t| crate::journal::generated::finished(t.state.phase));
             let commander_share = sources.questions.iter().any(|q| {
                 q.question.thread == thread.id
@@ -369,11 +348,11 @@ pub fn threads(
             Ok(ThreadView {
                 status: Status {
                     state: generated::status_name(status),
-                    label: generated::status_label(spoken, status),
+                    label: generated::status_label(said.spoken, status),
                     needs_me,
                     also_needs_me,
                 },
-                opened_by_commander,
+                opened_by_commander: said.opened_by_commander,
                 latest_sequence: latest.get(&thread.id).copied().unwrap_or(0),
                 done,
                 interpretation,
@@ -390,7 +369,7 @@ fn deciding<'a>(
     journal: &'a Journal,
     threads: &'a [Thread],
     questions: &'a [QuestionView],
-) -> impl Iterator<Item = (&'a QuestionView, &'a Thread)> {
+) -> impl Iterator<Item = (&'a QuestionView, &'a Thread, Option<&'a Task>)> {
     questions.iter().filter_map(move |q| {
         let thread = threads.iter().find(|t| t.id == q.question.thread)?;
         let work = match &thread.target {
@@ -398,12 +377,17 @@ fn deciding<'a>(
             _ => None,
         };
         crate::board::threads::generated::decides(q.state, work.map(|t| t.state.phase))
-            .then_some((q, thread))
+            .then_some((q, thread, work))
     })
 }
 
+fn own_threads<C>(threads: &[Thread<C>]) -> HashMap<&str, &Thread<C>> {
+    let own = |thread| Some((threads::own_task(thread)?, thread));
+    threads.iter().filter_map(own).collect()
+}
+
 fn works(journal: &Journal) -> Vec<generated::Work> {
-    let work = |task: &crate::journal::types::Task| generated::Work {
+    let work = |task: &Task| generated::Work {
         task: task.id.clone(),
         mission: task.mission.clone(),
     };
@@ -418,17 +402,7 @@ pub fn decisions(
 ) -> Vec<Decision> {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
-    questions
-        .iter()
-        .filter_map(|q| {
-            let thread = threads.iter().find(|t| t.id == q.question.thread)?;
-            let work = match &thread.target {
-                Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
-                _ => None,
-            };
-            crate::board::threads::generated::decides(q.state, work.map(|t| t.state.phase))
-                .then_some((q, thread, work))
-        })
+    deciding(journal, threads, questions)
         .map(|(asked, thread, work)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);
             let mission = goal

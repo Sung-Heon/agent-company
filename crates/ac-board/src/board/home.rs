@@ -161,15 +161,7 @@ pub fn home(
     wip: &Wip,
     reviewers: &std::collections::HashMap<String, String>,
 ) -> Home {
-    let task_thread: std::collections::HashMap<&str, _> = threads
-        .iter()
-        .filter_map(|thread| match &thread.target {
-            crate::board::types::Target::Task { id } if id == &thread.id => {
-                Some((id.as_str(), thread))
-            }
-            _ => None,
-        })
-        .collect();
+    let task_thread = super::own_threads(threads);
     let cards: Vec<&Goal> = goals
         .iter()
         .filter(|goal| {
@@ -310,14 +302,7 @@ pub fn home(
             .cmp(&a.overdue)
             .then_with(|| a.deadline.cmp(&b.deadline))
     });
-    let attention = conditions
-        .iter()
-        .filter(|c| c.level == Level::Attention)
-        .count() as u64;
-    let unknown = conditions
-        .iter()
-        .filter(|c| c.level == Level::Unknown)
-        .count() as u64;
+    let at = |level| conditions.iter().filter(move |c| c.level == level);
     let conditions_board = boards
         .list
         .iter()
@@ -333,12 +318,10 @@ pub fn home(
             wip_full: wip.full,
             wip_open: wip.open_goals,
             wip_limit: wip.max_open_goals,
-            conditions_attention: attention,
-            conditions_unknown: unknown,
+            conditions_attention: at(Level::Attention).count() as u64,
+            conditions_unknown: at(Level::Unknown).count() as u64,
             conditions_board,
-            attention: conditions
-                .iter()
-                .filter(|c| c.level == Level::Attention)
+            attention: at(Level::Attention)
                 .take(3)
                 .map(|c| format!("{} · {}", c.subject, c.summary))
                 .collect(),

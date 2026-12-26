@@ -85,9 +85,7 @@ fn project(
     let (narrowed, near) = narrowed.unzip();
     let mut journal = if let Some(near) = near {
         near
-    } else if kind == SnapshotKind::Look {
-        history::look_journal(tx, root)?
-    } else if screen.is_some() || task.is_some() {
+    } else if kind == SnapshotKind::Look || screen.is_some() || task.is_some() {
         history::journal_current(tx, root)?
     } else {
         history::journal(tx, root)?
@@ -258,13 +256,15 @@ fn project(
     let said = (screen.is_some() || first)
         .then(|| task_view::comment_facts(tx, &threads, viewer))
         .transpose()?;
-    let comment_facts = said.as_ref().map(|said| &said.facts);
     let (mut comments, mut screen_progress) = match screen.zip(said.as_ref()) {
         Some((screen, said)) => comments::on_screen(tx, &threads, viewer, screen, said)?,
         None if first => (comments::openings(tx, &threads, viewer)?, None),
         None => (read_comments(tx, &threads)?, None),
     };
-    task_view::drop_controller_notices(viewer, &mut comments, comment_facts);
+    let read = said.is_none().then(|| task_view::facts(&comments));
+    let read = read.unwrap_or_default();
+    let facts = said.as_ref().map_or(&read, |said| &said.facts);
+    task_view::drop_controller_notices(viewer, &mut comments, facts);
     measured(Phase::Conversations);
     let mut wiki = match screen {
         _ if first || screen.is_some() => {
@@ -275,8 +275,8 @@ fn project(
     };
     measured(Phase::Wiki);
     let mut history = match kind {
-        SnapshotKind::First => Some(history::of_first(owed)),
-        SnapshotKind::Look => Some(history::look(tx, session)?),
+        SnapshotKind::First => Some(history::owing(owed)),
+        SnapshotKind::Look => Some(history::owing(history::owed_replies(tx, session)?)),
         SnapshotKind::Full if screen.is_some() => Some(history::preview(
             tx,
             session,
@@ -331,10 +331,9 @@ fn project(
             frames: &frames,
             interpretations: &interpretations,
             questions: &questions,
-            comments: &comments,
             wiki: &wiki,
             pending: &delivery.pending,
-            comment_facts,
+            said: facts,
         },
     )?;
     let terminal = speech.map(terminal::read).transpose()?;

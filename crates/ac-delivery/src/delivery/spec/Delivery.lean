@@ -309,13 +309,6 @@ def standing (ordered covered superseded later : Bool) : Standing :=
   else if later then .uncertain
   else .valid
 
-/-- Only a valid instruction is delivered as current. -/
-def delivered (s : Standing) : Bool := s == .valid
-
-theorem a_superseded_instruction_is_never_delivered : delivered .superseded = false := by decide
-
-theorem an_uncertain_instruction_is_never_guessed_as_valid : delivered .uncertain = false := by decide
-
 theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_later
     (ordered covered superseded later : Bool) :
     standing ordered covered superseded later = .valid ↔
@@ -425,7 +418,6 @@ rust_module rules where
   emit_type Standing "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn invalidates
   emit_fn standing
-  emit_fn delivered
 
 def rustSource : String :=
   "// Generated from delivery/spec/Delivery.lean.\n" ++

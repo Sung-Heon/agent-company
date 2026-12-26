@@ -4,7 +4,7 @@ use super::{
     types::{QuestionView, Target, Thread},
 };
 use crate::journal::{self, generated::Phase};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use super::delivery::generated::Standing;
@@ -63,7 +63,7 @@ pub struct MainReceiver {
     pub observed_at: String,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct Brief {
     pub possible_answers: Vec<PossibleAnswer>,
     pub main_session: Option<String>,
@@ -81,44 +81,6 @@ pub struct Brief {
 fn is_main_thread(thread: &Thread, main: Option<&str>) -> bool {
     thread.route_role.as_deref() == Some("main")
         || (main.is_some() && thread.session.as_deref() == main)
-}
-
-struct CommanderRow {
-    id: String,
-    body: String,
-    digest: String,
-    recorded_at: String,
-    sequence: i64,
-}
-
-fn commander_rows(db: &Connection, thread: &str) -> Result<Vec<CommanderRow>> {
-    let mut stmt =
-        db.prepare("SELECT id,body,digest,recorded_at,sequence FROM workspace_comments WHERE thread=?1 AND actor='commander' ORDER BY sequence")?;
-    let rows = stmt.query_map([thread], |r| {
-        Ok(CommanderRow {
-            id: r.get::<_, String>(0)?,
-            body: r.get::<_, String>(1)?,
-            digest: r.get::<_, String>(2)?,
-            recorded_at: r.get::<_, String>(3)?,
-            sequence: r.get::<_, i64>(4)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-fn latest_text(
-    db: &Connection,
-    id: &str,
-    original: (&String, &String),
-) -> Result<(String, String)> {
-    let row: Option<(String, String)> = db
-        .query_row(
-            "SELECT body,digest FROM workspace_amendments WHERE comment=?1 ORDER BY sequence DESC LIMIT 1",
-            [id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
-        .optional()?;
-    Ok(row.unwrap_or((original.0.clone(), original.1.clone())))
 }
 
 fn outcome_id(db: &Connection, thread: &str, source: &str) -> Result<Option<String>> {
@@ -140,18 +102,14 @@ fn outcome_id(db: &Connection, thread: &str, source: &str) -> Result<Option<Stri
     Ok(None)
 }
 
-fn amendments(db: &Connection, id: &str) -> Result<Vec<(String, String, String)>> {
-    let mut stmt = db.prepare(
-        "SELECT id,body,digest FROM workspace_amendments WHERE comment=?1 ORDER BY sequence",
-    )?;
-    let rows = stmt.query_map([id], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-        ))
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+fn texts_oldest_first(db: &Connection, id: &str) -> Result<Vec<(String, String, String)>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT id,body,digest,0 FROM workspace_comments WHERE id=?1
+             UNION ALL SELECT id,body,digest,sequence FROM workspace_amendments WHERE comment=?1 ORDER BY 4",
+        )?
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn possible_answers(
@@ -181,7 +139,7 @@ pub fn possible_answers(
             continue;
         }
         let mut stmt = db.prepare(
-            "SELECT c.id, c.actor, json_extract(r.request,'$.command.operation'), c.thread, c.sequence, asked.sequence, c.body, c.digest
+            "SELECT c.id, c.actor, json_extract(r.request,'$.command.operation'), c.thread, c.sequence, asked.sequence
              FROM workspace_comments asked JOIN workspace_comments c ON c.thread=asked.thread AND c.sequence>asked.sequence
              JOIN workspace_requests r ON r.key=c.id WHERE asked.id=?1
              AND coalesce(json_extract(r.request,'$.command.opinion_only'),0)=0 ORDER BY c.sequence"
@@ -195,7 +153,9 @@ pub fn possible_answers(
                 row.get::<_, i64>(4)? > row.get::<_, i64>(5)?,
             ) {
                 let comment = row.get::<_, String>(0)?;
-                let (body, _) = latest_text(db, &comment, (&row.get(6)?, &row.get(7)?))?;
+                let (_, body, _) = texts_oldest_first(db, &comment)?
+                    .pop()
+                    .ok_or("Missing comment")?;
                 offers.push(PossibleAnswer {
                     thread: q.question.thread.clone(),
                     question: q.question.id.clone(),
@@ -225,33 +185,23 @@ pub fn project(
         if !is_main_thread(thread, main) {
             continue;
         }
-        let mut rows = commander_rows(db, &thread.id)?;
-        rows.retain(|row| !row.id.starts_with(super::terminal::COPIED));
-        let last_sequence = rows.last().map(|row| row.sequence);
-        // Every instruction sees the same ordered rows and the coverage
-        // already computed by threads::all in this read transaction.
-        let ordered = rows
-            .windows(2)
-            .all(|pair| pair[0].sequence < pair[1].sequence);
+        let mut rows: Vec<(String, String)> = db
+            .prepare_cached(
+                "SELECT id,recorded_at FROM workspace_comments
+                 WHERE thread=?1 AND actor='commander' ORDER BY sequence",
+            )?
+            .query_map([&thread.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         let covered = !thread.context.coverage.digest.is_empty();
-        for row in &rows {
-            let (id, original_body, original_digest, recorded_at, sequence) = (
-                &row.id,
-                &row.body,
-                &row.digest,
-                &row.recorded_at,
-                row.sequence,
-            );
-            let (body, digest) = latest_text(db, id, (original_body, original_digest))?;
-            let later = last_sequence.is_some_and(|last| sequence < last);
-            let outcome = outcome_id(db, &thread.id, id)?;
-            let superseded = outcome.is_some();
+        rows.retain(|(id, _)| !id.starts_with(super::terminal::COPIED));
+        let count = rows.len();
+        for (index, (id, recorded_at)) in rows.into_iter().enumerate() {
+            let later = index + 1 < count;
+            let mut texts = texts_oldest_first(db, &id)?;
+            let (latest, body, digest) = texts.pop().ok_or("Missing comment")?;
+            let outcome = outcome_id(db, &thread.id, &id)?;
             let standing =
-                super::delivery::generated::standing(ordered, covered, superseded, later);
-            debug_assert_eq!(
-                super::delivery::generated::delivered(standing),
-                standing == Standing::Valid
-            );
+                super::delivery::generated::standing(true, covered, outcome.is_some(), later);
             let reason = match &standing {
                 Standing::Valid => "latest commander message in its conversation".to_owned(),
                 Standing::Superseded => {
@@ -262,41 +212,22 @@ pub fn project(
                 }
                 Standing::Uncertain => "ordering or coverage unknown; not guessed".to_owned(),
             };
-            instructions.push(Instruction {
+            superseded_texts.extend(texts.into_iter().map(|(_, body, digest)| SupersededText {
                 id: id.clone(),
+                thread: thread.id.clone(),
+                body,
+                digest,
+                reason: format!("superseded by amendment {latest}"),
+            }));
+            instructions.push(Instruction {
+                id,
                 thread: thread.id.clone(),
                 body,
                 standing,
                 reason,
                 digest,
-                recorded_at: recorded_at.clone(),
+                recorded_at,
             });
-            // Old text versions superseded by an amendment are never
-            // delivered as current; the delivery rule already sends only
-            // the latest text, so list them here distinctly.
-            let amends = amendments(db, id)?;
-            if !amends.is_empty() {
-                // Original text is superseded by the latest amendment.
-                let latest_id = amends.last().map(|(aid, _, _)| aid.as_str()).unwrap_or("");
-                superseded_texts.push(SupersededText {
-                    id: id.clone(),
-                    thread: thread.id.clone(),
-                    body: original_body.clone(),
-                    digest: original_digest.clone(),
-                    reason: format!("superseded by amendment {latest_id}"),
-                });
-                // Intermediate amendments except the latest are also superseded.
-                for (aid, abody, adigest) in amends.iter().take(amends.len().saturating_sub(1)) {
-                    superseded_texts.push(SupersededText {
-                        id: id.clone(),
-                        thread: thread.id.clone(),
-                        body: abody.clone(),
-                        digest: adigest.clone(),
-                        reason: format!("superseded by amendment {latest_id}"),
-                    });
-                    let _ = aid;
-                }
-            }
         }
     }
     let mut open_work = Vec::new();
@@ -320,27 +251,18 @@ pub fn project(
             }
         }
     }
-    let mut stmt = db.prepare(
+    let open_promises = db.prepare(
         "SELECT p.id,c.thread,COALESCE((SELECT body FROM workspace_amendments WHERE comment=p.id ORDER BY sequence DESC LIMIT 1),c.body),p.deadline FROM workspace_promises p CROSS JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY c.sequence",
-    )?;
-    let rows = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, String>(3)?,
-        ))
-    })?;
-    let mut open_promises = Vec::new();
-    for row in rows {
-        let (id, thread, body, deadline) = row?;
-        open_promises.push(OpenPromise {
-            id,
-            thread,
-            body,
-            deadline,
-        });
-    }
+    )?
+    .query_map([], |r| {
+        Ok(OpenPromise {
+            id: r.get(0)?,
+            thread: r.get(1)?,
+            body: r.get(2)?,
+            deadline: r.get(3)?,
+        })
+    })?
+    .collect::<rusqlite::Result<_>>()?;
     let (main_receiver, waiting_delivery) = main_reach(main, session, delivery, detailed)?;
     Ok(Brief {
         officer: Some(super::officer::project(db, journal, main)?),
@@ -367,16 +289,11 @@ pub fn screen(
     let (main_receiver, waiting_delivery) =
         main_reach(main_session.as_deref(), session, delivery, detailed)?;
     Ok(Brief {
-        officer: None,
         possible_answers,
         main_session,
-        instructions: vec![],
-        superseded_texts: vec![],
-        open_work: vec![],
-        open_promises: vec![],
         waiting_delivery,
-        waiting_tasks: vec![],
         main_receiver,
+        ..Default::default()
     })
 }
 

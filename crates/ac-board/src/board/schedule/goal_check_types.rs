@@ -8,7 +8,7 @@ pub struct Move {
     pub at: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Hold {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -26,7 +26,7 @@ pub struct Hold {
     pub thread: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct CheckItem {
     pub task: String,
     pub state: String,
@@ -42,7 +42,7 @@ pub struct CheckItem {
     pub changed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct GoalCheck {
     pub state: &'static str,
     pub at: Option<String>,

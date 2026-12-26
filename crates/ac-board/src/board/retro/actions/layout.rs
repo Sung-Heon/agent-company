@@ -1,4 +1,4 @@
-use super::{Record, claimed_label, effect_label, shown};
+use super::{Record, claimed_label, effect_label};
 use crate::board::generated::Effect;
 use crate::journal::Verdict;
 use crate::journal::types::Task;
@@ -61,20 +61,6 @@ pub(crate) fn compact_row(task: &str, title: &str, phase: &str) -> String {
     format!("{prefix}{}{suffix}", cut_bytes(title, room))
 }
 
-pub(crate) fn accepted_row(
-    task: &Task,
-    title: &str,
-    owner: &str,
-    judge: &str,
-    report: Option<&crate::journal::types::Report>,
-    assessment: Option<&crate::journal::types::Assessment>,
-    (effect, record): (Effect, &Option<Record>),
-) -> String {
-    let phase = format!("과제 수락 · {}", shown(effect, record));
-    full_row(task, title, owner, judge, &phase, report, assessment)
-        .unwrap_or_else(|| compact_accepted_row(&task.id, title, effect, record))
-}
-
 pub(crate) fn compact_accepted_row(
     task: &str,
     title: &str,
@@ -89,20 +75,19 @@ pub(crate) fn compact_accepted_row(
     format!("{head}{}", compact_accepted(effect, record, room))
 }
 
-fn full_row(
+pub(crate) fn full_row(
     task: &Task,
     title: &str,
     owner: &str,
     judge: &str,
     phase: &str,
-    report: Option<&crate::journal::types::Report>,
     assessment: Option<&crate::journal::types::Assessment>,
 ) -> Option<String> {
     let mut line = format!(
         "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {judge}",
         task.id
     );
-    if let Some(r) = report {
+    if let Some(r) = task.reports.last() {
         line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));
         if let Some(a) = assessment {
             let verdict = match a.verdict {
@@ -117,19 +102,6 @@ fn full_row(
     (line.len() <= ROW_LIMIT).then_some(line)
 }
 
-pub(crate) fn open_row(
-    task: &Task,
-    title: &str,
-    owner: &str,
-    judge: &str,
-    phase: &str,
-    report: Option<&crate::journal::types::Report>,
-    assessment: Option<&crate::journal::types::Assessment>,
-) -> String {
-    full_row(task, title, owner, judge, phase, report, assessment)
-        .unwrap_or_else(|| compact_row(&task.id, title, phase))
-}
-
 pub(crate) struct Row {
     pub id: String,
     pub line: String,
@@ -139,34 +111,10 @@ pub(crate) struct Row {
     pub last_listed: Option<String>,
 }
 
-pub(crate) fn take_rows(
-    candidates: Vec<Row>,
-    cap: usize,
-    chosen: &mut Vec<Row>,
-    remaining: &mut Vec<Row>,
-) -> usize {
-    let mut used = 0;
-    for row in candidates {
-        if used + row.line.len() <= cap {
-            used += row.line.len();
-            chosen.push(row);
-        } else {
-            remaining.push(row);
-        }
-    }
-    used
-}
-
-pub(crate) fn add_leftover(
-    mut rows: Vec<Row>,
-    chosen: &mut Vec<Row>,
-    total_budget: usize,
-    used: &mut usize,
-) {
-    for row in rows.drain(..) {
-        if *used + row.line.len() <= total_budget {
-            *used += row.line.len();
-            chosen.push(row);
-        }
-    }
+pub(crate) fn take_rows(rows: Vec<Row>, cap: usize, used: &mut usize) -> (Vec<Row>, Vec<Row>) {
+    rows.into_iter().partition(|row| {
+        let fits = *used + row.line.len() <= cap;
+        *used += if fits { row.line.len() } else { 0 };
+        fits
+    })
 }

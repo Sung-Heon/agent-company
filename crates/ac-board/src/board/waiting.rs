@@ -48,18 +48,11 @@ pub fn waiting(
     reviewers: &HashMap<String, String>,
 ) -> Vec<Wait> {
     let mut covered: HashSet<_> = decisions.iter().map(|d| d.thread.as_str()).collect();
-    let by_task: HashMap<_, _> = every
-        .iter()
-        .filter_map(|t| match &t.target {
-            // Only the original task conversation owns routing.
-            Target::Task { id } if *id == t.id => Some((id, t)),
-            _ => None,
-        })
-        .collect();
+    let by_task = super::own_threads(every);
     let mut work = Vec::new();
     for goal in goals {
         for task in &goal.work {
-            let thread = by_task.get(&task.task);
+            let thread = by_task.get(task.task.as_str());
             if inbox && thread.is_none() {
                 continue;
             }
@@ -163,13 +156,7 @@ pub fn pulse<C>(
 ) -> crate::board::Result<()> {
     let mains = crate::board::lifecycle::Mains::read(db)?;
     let live = &mains.live;
-    let by_task: HashMap<_, _> = threads
-        .iter()
-        .filter_map(|t| match &t.target {
-            Target::Task { id } if *id == t.id => Some((id.as_str(), t)),
-            _ => None,
-        })
-        .collect();
+    let by_task = super::own_threads(threads);
     let records: HashMap<_, _> = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
     super::queue_steps(landing, installed, &records, goals, None);
     // Milliseconds since the epoch, as the Lean rules compare them; an unreadable time is undated.

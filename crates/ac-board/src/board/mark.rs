@@ -5,10 +5,6 @@ use crate::board::{
 };
 use std::collections::HashMap;
 
-fn is_notice(kind: &str) -> bool {
-    matches!(kind, "report_notice" | "wait_notice" | "landing_review")
-}
-
 fn read(thread: &str, frames: &[Frame], wiki: &Wiki) -> (Option<u64>, Option<u64>) {
     let adopted = wiki
         .publications
@@ -33,7 +29,7 @@ pub fn mark(
 ) {
     let mut places = HashMap::<String, u64>::new();
     for comment in comments {
-        if is_notice(&comment.source_kind) {
+        if super::task_view::is_notice(&comment.source_kind) {
             comment.mark = Mark::Covered;
             continue;
         }
