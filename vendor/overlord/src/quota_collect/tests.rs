@@ -89,10 +89,7 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
     assert_eq!(windows[0]["remaining"].as_f64().unwrap().round(), 98.0);
     assert_eq!(windows[1]["label"], "5h");
     assert_eq!(windows[1]["remaining"].as_f64().unwrap().round(), 50.0);
-    assert_eq!(
-        out["other_windows"][0]["remaining"].as_f64().unwrap().round(),
-        10.0
-    );
+    assert_eq!(out["other_windows"][0]["remaining"].as_f64().unwrap().round(), 10.0);
     assert_eq!(out["error"], Value::Null);
     assert!(!out.to_string().contains("account-private"));
     let mut other = |buckets: Value| {
@@ -108,6 +105,19 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
     ]));
     assert_eq!(spent.as_array().unwrap().len(), 2);
     assert_eq!(other(json!([empty("Weekly Limit Remaining")])), json!([]));
+    let mut weekly = |left: f64| {
+        other(json!([
+            {"name": "Weekly Limit Remaining", "remaining_fraction": left, "reset_time": "2026-12-31T11:07:36Z"},
+            {"name": "Five Hour Limit Remaining", "disabled": true, "remaining_fraction": 1}
+        ]))
+    };
+    let window = |label: &str| json!({"label": label, "remaining": 0.0, "resets_at": 1_798_715_256});
+    assert_eq!(weekly(0.0), json!([window("7d"), window("5h")]));
+    assert_eq!(
+        weekly(0.4),
+        json!([]),
+        "a paused limit needs the spent one that paused it"
+    );
     let groups = payload["command"]["data"]["groups"].as_array().unwrap();
     for (listed, expected) in [
         (vec![&groups[0]], Value::Null),
