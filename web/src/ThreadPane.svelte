@@ -10,6 +10,7 @@
   import TargetLinks from './TargetLinks.svelte';
   import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
+  import ConnectTerminal from './ConnectTerminal.svelte';
   import { AnswerTarget } from './answer-target.svelte.ts';
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
@@ -168,6 +169,7 @@
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {@render referenceLink(thread.target.reference, repo)} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:earlier={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
+      <ConnectTerminal {data} {thread} {refresh} {root} {token} {disabled} />
       <Conversation {root} {report} reports={cards} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {unseen} {send} {disabled} {loadImage} {loadEvidence} {visit} />
       {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>

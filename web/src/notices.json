@@ -520,5 +520,17 @@
     "lifetime": { "kind": "cause" },
     "where": "Sidebar.svelte: terminal list unavailable",
     "disappears": "Cause: the next session poll succeeds"
+  },
+  "terminal-connect-obstacle": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "ConnectTerminal.svelte: why a listed terminal cannot connect",
+    "disappears": "Cause: the terminal can connect or the list closes"
+  },
+  "terminal-connect-problem": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "ConnectTerminal.svelte: the terminal list, a connection or a disconnection failed",
+    "disappears": "Cause: the next attempt starts"
   }
 }
