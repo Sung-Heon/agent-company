@@ -75,6 +75,6 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - uses: ./.github/actions/rust-deps
+      - uses: ./.github/actions/verify-setup
         with:
-          seed: 'true'
+          rust-deps-seed: 'true'
