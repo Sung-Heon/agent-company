@@ -164,3 +164,27 @@ fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
     assert_eq!(count, 3);
     Ok(())
 }
+
+#[test]
+fn a_promise_past_its_deadline_is_counted_and_marked_late() -> Result<()> {
+    let (dir, db) = fixture()?;
+    tick_at(dir.path(), "2026-01-01T01:00:00Z")?;
+    for (id, deadline) in [
+        ("late", "2026-01-02T00:00:00Z"),
+        ("due", "2026-02-01T00:00:00Z"),
+    ] {
+        decide(&db, id, id, "2026-01-01T02:00:00Z")?;
+        db.execute("INSERT INTO workspace_promises(id,source,source_digest,deadline) VALUES (?1,?1,'d',?2)", [id, deadline])?;
+    }
+    let body = retro(dir.path(), &db, "2026-01-03T05:00:00Z")?;
+    assert!(body.contains("기한이 지난 약속 1건"), "{body}");
+    assert!(
+        body.contains("late · 마감 2026-01-02T00:00:00Z (연체)"),
+        "{body}"
+    );
+    assert!(
+        !body.contains("due · 마감 2026-02-01T00:00:00Z (연체)"),
+        "{body}"
+    );
+    Ok(())
+}

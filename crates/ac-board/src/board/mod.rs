@@ -381,11 +381,6 @@ fn deciding<'a>(
     })
 }
 
-fn own_threads<C>(threads: &[Thread<C>]) -> HashMap<&str, &Thread<C>> {
-    let own = |thread| Some((threads::own_task(thread)?, thread));
-    threads.iter().filter_map(own).collect()
-}
-
 fn works(journal: &Journal) -> Vec<generated::Work> {
     let work = |task: &Task| generated::Work {
         task: task.id.clone(),

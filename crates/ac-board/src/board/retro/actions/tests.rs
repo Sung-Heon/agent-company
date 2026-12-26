@@ -1,3 +1,4 @@
+use super::layout::{BODY_BUDGET, Row, within};
 use super::{Record, latest};
 use crate::board::generated::Effect;
 
@@ -147,4 +148,25 @@ fn only_a_row_above_the_open_goal_line_counts_as_listed() {
     for task in ["ws-list", "ws-named", "ws-later"] {
         assert!(!seen(task), "{task}");
     }
+}
+
+#[test]
+fn every_group_keeps_its_share_and_spare_room_is_filled() {
+    let rows = |group: &str, count: usize| -> Vec<Row> {
+        let row = |n| Row {
+            id: format!("{group}{n}"),
+            line: "x".repeat(300),
+            ..Row::default()
+        };
+        (0..count).map(row).collect()
+    };
+    let shown = |sizes: [usize; 3]| {
+        let [fresh, awaiting, unfinished] = sizes;
+        let groups = [rows("f", fresh), rows("a", awaiting), rows("u", unfinished)];
+        let chosen = within(BODY_BUDGET, groups);
+        ["f", "a", "u"].map(|g| chosen.iter().filter(|r| r.id.starts_with(g)).count())
+    };
+    assert_eq!(shown([9, 9, 9]), [2, 3, 1]);
+    assert_eq!(shown([9, 1, 1]), [4, 1, 1]);
+    assert_eq!(shown([0, 9, 0]), [0, 6, 0]);
 }

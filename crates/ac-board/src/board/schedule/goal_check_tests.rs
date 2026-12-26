@@ -52,6 +52,7 @@ fn a_missing_late_or_uncertain_sample_is_never_clear() {
             assert_eq!(c.at, None);
         }
     }
+    assert_eq!(check("g", |s| s["at"] = json!(null)).state, "stale");
     let damaged: [fn(&mut Value); 2] = [
         |s| s["goals"]["g"] = json!({"closed":false}),
         |s| s["checks"] = json!(null),
@@ -107,6 +108,17 @@ fn only_a_real_comment_on_stalled_work_counts_as_a_move() {
     assert_eq!(c.silent, 0);
     let moved = c.items[0].comment.as_ref().unwrap();
     assert_eq!((moved.by.as_str(), moved.id.as_str()), ("commander", "m1"));
+
+    let moved = |since, fallback| {
+        let found = activity(&db, "a", since, fallback).unwrap();
+        found.map(|found| found.id)
+    };
+    comment(&db, "m3", "a", "commander");
+    let (before, after) = (Some("2026-12-19T09:00:00Z"), Some("2026-12-19T10:00:00Z"));
+    assert_eq!(moved(before, Some("m1")).as_deref(), Some("m3"));
+    assert_eq!(moved(after, Some("m1")).as_deref(), Some("m1"));
+    assert_eq!(moved(None, Some("m1")).as_deref(), Some("m1"));
+    assert_eq!(moved(after, None), None);
 }
 
 #[test]
@@ -148,6 +160,7 @@ fn hold_reason_holder_and_next_action_are_kept_per_task() {
         (held.reason.as_deref(), held.by.as_deref()),
         (Some("Wait for the gate"), Some("worker-b"))
     );
+    assert_eq!(hold(&db, &json!({"hold":""})).unwrap(), None);
     let asked = c.items[1].hold.as_ref().unwrap();
     assert_eq!(
         (

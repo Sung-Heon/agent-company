@@ -6,10 +6,7 @@ use std::collections::HashMap;
 
 mod counts;
 mod layout;
-use layout::{
-    ACCEPTED_SLICE, BODY_BUDGET, Row, UNFINISHED_SLICE, compact_accepted_row, compact_row,
-    full_row, take_rows,
-};
+use layout::{BODY_BUDGET, Row, compact_accepted_row, compact_row, full_row, within};
 
 const RETROS_LISTING_TASK: &str =
     "workspace_retros r JOIN workspace_comments body ON body.id=r.id||'-body'
@@ -342,34 +339,11 @@ pub(crate) fn summary(
             .cmp(&b.last_listed)
             .then_with(|| a.id.cmp(&b.id))
     });
-    let total_budget = BODY_BUDGET.saturating_sub(heading.len());
-    let awaiting_reserve = if awaiting.is_empty() {
-        0
-    } else {
-        total_budget.min(ACCEPTED_SLICE)
-    };
-    let unfinished_reserve = if unfinished.is_empty() {
-        0
-    } else {
-        total_budget
-            .saturating_sub(awaiting_reserve)
-            .min(UNFINISHED_SLICE)
-    };
-    let accepted_cap = total_budget.saturating_sub(unfinished_reserve);
-    let mut used = 0;
-    let mut parts = [
-        (fresh, accepted_cap.saturating_sub(awaiting_reserve)),
-        (awaiting, accepted_cap),
-        (unfinished, total_budget),
-    ]
-    .map(|(rows, cap)| take_rows(rows, cap, &mut used));
-    for (chosen, rest) in &mut parts {
-        let (more, _) = take_rows(std::mem::take(rest), total_budget, &mut used);
-        chosen.extend(more);
-    }
+    let parts = [fresh, awaiting, unfinished];
+    let chosen = within(BODY_BUDGET.saturating_sub(heading.len()), parts);
     let mut body = heading;
     let mut chosen_ids = std::collections::HashSet::new();
-    for row in parts.into_iter().flat_map(|(chosen, _)| chosen) {
+    for row in chosen {
         body.push_str(&row.line);
         chosen_ids.insert(row.id);
     }

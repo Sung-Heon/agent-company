@@ -2,7 +2,7 @@ pub mod actions;
 mod checkpoints;
 use checkpoints::{Checkpoints, save_cursors};
 #[cfg(test)]
-mod clock_tests;
+pub(super) mod clock_tests;
 mod friction;
 #[cfg(test)]
 mod sequence_tests;

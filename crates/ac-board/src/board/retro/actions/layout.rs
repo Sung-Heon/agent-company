@@ -5,7 +5,7 @@ use crate::journal::types::Task;
 
 pub(crate) const ROW_LIMIT: usize = 384;
 pub(crate) const ACCEPTED_SLICE: usize = 768;
-pub(crate) const UNFINISHED_SLICE: usize = 384;
+const UNFINISHED_SLICE: usize = 384;
 pub(crate) const BODY_BUDGET: usize = 2048;
 
 fn prefix_bytes(value: &str, max: usize) -> String {
@@ -102,6 +102,7 @@ pub(crate) fn full_row(
     (line.len() <= ROW_LIMIT).then_some(line)
 }
 
+#[derive(Default)]
 pub(crate) struct Row {
     pub id: String,
     pub line: String,
@@ -111,10 +112,29 @@ pub(crate) struct Row {
     pub last_listed: Option<String>,
 }
 
-pub(crate) fn take_rows(rows: Vec<Row>, cap: usize, used: &mut usize) -> (Vec<Row>, Vec<Row>) {
+fn take_rows(rows: Vec<Row>, cap: usize, used: &mut usize) -> (Vec<Row>, Vec<Row>) {
     rows.into_iter().partition(|row| {
         let fits = *used + row.line.len() <= cap;
         *used += if fits { row.line.len() } else { 0 };
         fits
     })
+}
+
+pub(crate) fn within(budget: usize, [fresh, awaiting, unfinished]: [Vec<Row>; 3]) -> Vec<Row> {
+    let slice = |rows: &[Row], most: usize| if rows.is_empty() { 0 } else { most };
+    let awaiting_reserve = slice(&awaiting, budget.min(ACCEPTED_SLICE));
+    let left = budget - awaiting_reserve;
+    let accepted = budget - slice(&unfinished, left.min(UNFINISHED_SLICE));
+    let mut used = 0;
+    let mut parts = [
+        (fresh, accepted - awaiting_reserve),
+        (awaiting, accepted),
+        (unfinished, budget),
+    ]
+    .map(|(rows, cap)| take_rows(rows, cap, &mut used));
+    for (chosen, rest) in &mut parts {
+        let (more, _) = take_rows(std::mem::take(rest), budget, &mut used);
+        chosen.extend(more);
+    }
+    parts.into_iter().flat_map(|(chosen, _)| chosen).collect()
 }

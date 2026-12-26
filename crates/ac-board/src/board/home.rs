@@ -161,7 +161,7 @@ pub fn home(
     wip: &Wip,
     reviewers: &std::collections::HashMap<String, String>,
 ) -> Home {
-    let task_thread = super::own_threads(threads);
+    let task_thread = super::waiting::own_threads(threads);
     let cards: Vec<&Goal> = goals
         .iter()
         .filter(|goal| {

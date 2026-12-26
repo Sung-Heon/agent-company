@@ -16,13 +16,8 @@ fn goal(mission: &str, closed: bool, work: Vec<super::super::GoalWork>) -> Goal 
         untouched: false,
         work,
         pulse: super::super::Pulse {
-            pending_answers: vec![],
-            met: 0,
-            total: 0,
-            last: None,
             latest_known: true,
-            turns: vec![],
-            more: 0,
+            ..Default::default()
         },
     }
 }
@@ -58,16 +53,8 @@ fn work(task: &str, phase: Phase, why: Option<&str>) -> super::super::GoalWork {
 
 fn context_brief() -> Brief {
     Brief {
-        possible_answers: vec![],
         main_session: Some("main".into()),
-        instructions: vec![],
-        superseded_texts: vec![],
-        open_work: vec![],
-        open_promises: vec![],
-        waiting_delivery: vec![],
-        waiting_tasks: vec![],
-        officer: None,
-        main_receiver: None,
+        ..Brief::default()
     }
 }
 
@@ -121,13 +108,7 @@ fn every_open_task_is_counted_once_and_a_recorded_reason_is_not_ready() {
         goal("settled", true, vec![]),
         goal("goal", false, every_state),
     ];
-    let boards = Boards {
-        list: vec![],
-        no_area: super::super::NoArea {
-            goals: 0,
-            threads: 0,
-        },
-    };
+    let boards = Boards::default();
     let reviewers = ["failed", "blocked", "queued", "held-report"]
         .map(|task| (task.to_owned(), "judge-a".to_owned()))
         .into();
@@ -190,6 +171,7 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
     let conditions = vec![
         condition("deployment", Level::Attention),
         condition("runner", Level::Unknown),
+        condition("memory", Level::Unknown),
         condition("disk", Level::Ok),
     ];
     let boards = Boards {
@@ -202,10 +184,7 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
             goals: vec![],
             readings: vec!["deployment".into(), "runner".into()],
         }],
-        no_area: super::super::NoArea {
-            goals: 0,
-            threads: 0,
-        },
+        ..Boards::default()
     };
     let mut wip = context_wip();
     wip.full = true;
@@ -225,7 +204,7 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
     assert!(view.stalled.wip_full);
     assert_eq!((view.stalled.wip_open, view.stalled.wip_limit), (5, 5));
     assert_eq!(view.stalled.conditions_attention, 1);
-    assert_eq!(view.stalled.conditions_unknown, 1);
+    assert_eq!(view.stalled.conditions_unknown, 2);
     assert_eq!(
         view.stalled.conditions_board.as_deref(),
         Some("area:ac:company")

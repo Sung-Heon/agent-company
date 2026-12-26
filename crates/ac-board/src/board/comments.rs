@@ -343,3 +343,55 @@ pub fn on_screen(
     }
     Ok((comments, Some(progress)))
 }
+
+#[test]
+fn a_scoped_screen_clips_corrections_and_leaves_quotes_out() -> Result<()> {
+    use serde_json::json;
+    let (_dir, db) = super::retro::clock_tests::fixture()?;
+    let said = json!({"conversation":"c","event":"e","revision":"r"});
+    let quote = super::relay::request_key(
+        "discussion",
+        "record_statement",
+        super::relay::statement_id(&said),
+    )?;
+    let said = json!({"conversation":"c","event":"e","revision":"r","role":"user"});
+    let long = "가".repeat(600);
+    let event = |record| json!({"id":"","timestamp":"","kind":"comment","role":"","origin":"","content":[],"record":record});
+    for (id, body, source) in [
+        (
+            quote.as_str(),
+            format!("{}\n{said}\n\nquoted", super::relay::LABEL),
+            event(json!({"relay":true})),
+        ),
+        ("plain", long.clone(), event(json!({}))),
+    ] {
+        db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,'discussion','worker',?2,'','{}','d')", [id, &body])?;
+        db.execute(
+            "UPDATE workspace_comments SET source=?2 WHERE id=?1",
+            [id, &source.to_string()],
+        )?;
+    }
+    db.execute("INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest) VALUES ('edit','plain',?1,'','{}','d')", [&long])?;
+    db.execute(
+        "UPDATE workspace_threads SET target='{\"kind\":\"main\"}'",
+        [],
+    )?;
+    let threads = super::threads::all(&db)?;
+    let facts = super::task_view::comment_facts(&db, &threads, None)?;
+    for scope in [None, Some("other")] {
+        let screen = Screen {
+            selected: None,
+            after: None,
+            amended_after: None,
+            scope,
+            opening: false,
+        };
+        let (rows, _) = on_screen(&db, &threads, None, screen, &facts)?;
+        assert_eq!(rows[0].relay.is_some(), scope.is_none());
+        let edit = rows[1].amended.as_ref().unwrap();
+        for text in [&rows[1].body, &edit.body, &edit.original] {
+            assert_eq!((text.chars().count(), text.ends_with('…')), (513, true));
+        }
+    }
+    Ok(())
+}

@@ -277,18 +277,15 @@ fn project(
     let mut history = match kind {
         SnapshotKind::First => Some(history::owing(owed)),
         SnapshotKind::Look => Some(history::owing(history::owed_replies(tx, session)?)),
-        SnapshotKind::Full if screen.is_some() => Some(history::preview(
-            tx,
-            session,
-            &visible,
-            &mut comments,
-            promises.clone(),
-        )?),
         SnapshotKind::Full => Some(history::of_task(
             tx,
             (session, task, task_threads.as_deref()),
-            &threads,
-            &interpretations,
+            if screen.is_some() { &visible } else { &threads },
+            if screen.is_some() {
+                &[]
+            } else {
+                &interpretations
+            },
             &mut comments,
             promises.clone(),
         )?),

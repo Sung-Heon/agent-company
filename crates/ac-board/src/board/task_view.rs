@@ -265,3 +265,20 @@ pub fn drop_controller_notices(viewer: Option<&str>, comments: &mut Vec<Comment>
     let opened = |thread: &str| facts.get(thread).is_some_and(|f| f.opened_by_commander);
     comments.retain(|c| !is_dropped(viewer, opened(&c.thread), &c.actor, &c.id));
 }
+
+#[test]
+fn neither_a_notice_nor_the_controller_opens_a_conversation() {
+    let mut facts = CommentFacts::default();
+    for (actor, kind) in [
+        ("controller", ""),
+        ("worker", "report_notice"),
+        ("worker", "wait_notice"),
+        ("worker", "landing_review"),
+    ] {
+        facts.note(actor, kind);
+        assert!(!facts.opened && !facts.spoken, "{kind}");
+    }
+    facts.note("commander", "");
+    facts.note("worker", "");
+    assert!(facts.opened_by_commander && facts.spoken);
+}

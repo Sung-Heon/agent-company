@@ -20,38 +20,6 @@ pub struct History {
     pub terminal: Option<terminal::Terminal>,
 }
 
-pub(crate) fn read(
-    tx: &Connection,
-    session: Option<&str>,
-    threads: &[Thread],
-    interpretations: &[Value],
-    comments: &mut [Comment],
-    promises: Vec<Promise>,
-) -> Result<History> {
-    acknowledgements(tx, comments)?;
-    Ok(History {
-        work_sources: super::work_sources::project(tx, interpretations)?,
-        owed_replies: owed_replies(tx, session)?,
-        promises,
-        message_outcomes: super::promises::outcomes(tx, threads)?,
-        terminal: None,
-    })
-}
-
-pub fn preview(
-    tx: &Connection,
-    session: Option<&str>,
-    threads: &[Thread],
-    comments: &mut [Comment],
-    promises: Vec<Promise>,
-) -> Result<History> {
-    let mut history = read(tx, session, threads, &[], comments, promises)?;
-    history
-        .owed_replies
-        .retain(|reply| threads.iter().any(|thread| thread.id == reply.thread));
-    Ok(history)
-}
-
 pub fn owing(owed_replies: Vec<super::owed::OwedReply>) -> History {
     History {
         owed_replies,
@@ -107,8 +75,15 @@ pub fn of_task(
     comments: &mut [Comment],
     promises: Vec<Promise>,
 ) -> Result<History> {
+    acknowledgements(tx, comments)?;
     let sources = super::task_view::history_sources(interpretations, task);
-    let mut history = read(tx, session, threads, &sources, comments, promises)?;
+    let mut history = History {
+        work_sources: super::work_sources::project(tx, &sources)?,
+        owed_replies: owed_replies(tx, session)?,
+        promises,
+        message_outcomes: super::promises::outcomes(tx, threads)?,
+        terminal: None,
+    };
     super::task_view::owed_replies(&mut history, task_threads);
     Ok(history)
 }

@@ -38,6 +38,11 @@ pub enum Wait {
     },
 }
 
+pub(super) fn own_threads<C>(threads: &[Thread<C>]) -> HashMap<&str, &Thread<C>> {
+    let own = |thread| Some((crate::board::threads::own_task(thread)?, thread));
+    threads.iter().filter_map(own).collect()
+}
+
 pub fn waiting(
     goals: &[Goal],
     every: &[Thread],
@@ -48,7 +53,7 @@ pub fn waiting(
     reviewers: &HashMap<String, String>,
 ) -> Vec<Wait> {
     let mut covered: HashSet<_> = decisions.iter().map(|d| d.thread.as_str()).collect();
-    let by_task = super::own_threads(every);
+    let by_task = own_threads(every);
     let mut work = Vec::new();
     for goal in goals {
         for task in &goal.work {
@@ -156,7 +161,7 @@ pub fn pulse<C>(
 ) -> crate::board::Result<()> {
     let mains = crate::board::lifecycle::Mains::read(db)?;
     let live = &mains.live;
-    let by_task = super::own_threads(threads);
+    let by_task = own_threads(threads);
     let records: HashMap<_, _> = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
     super::queue_steps(landing, installed, &records, goals, None);
     // Milliseconds since the epoch, as the Lean rules compare them; an unreadable time is undated.
@@ -335,4 +340,20 @@ pub fn assess_key(task: &str, report: &str) -> String {
         "assess-due-{}",
         crate::storage::digest(identity.to_string().as_bytes())
     )
+}
+
+#[test]
+fn another_conversation_about_a_task_does_not_own_its_routing() {
+    let about = |id: &str| Thread {
+        id: id.into(),
+        target: Target::Task { id: "work".into() },
+        revision: 1,
+        generation: 1,
+        session: None,
+        route_role: None,
+        hold_seconds: 0,
+        context: (),
+    };
+    assert!(own_threads(&[about("aside")]).is_empty());
+    assert!(own_threads(&[about("work")]).contains_key("work"));
 }
