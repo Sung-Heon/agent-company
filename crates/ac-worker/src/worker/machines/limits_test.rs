@@ -167,6 +167,7 @@ fn credit_freshness_requires_both_survey_and_observation_and_old_surveys_have_no
         .unwrap();
         let view = super::panel(dir.path(), &json!({"updated_at":at}));
         assert_eq!(view["credits"][0]["fresh"], fresh, "{checked} {observed}");
+        assert_eq!(view["credits"][0]["state"], Value::Null, "unread settings");
     }
     let old = json!({"host":"local","checked_at":at,"agents":{"pi":{
         "profile":"recognized","observer":true,"configured":true,"quota":null,
