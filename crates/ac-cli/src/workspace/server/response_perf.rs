@@ -1,8 +1,8 @@
 use super::{
-    Actor, App, Arc, Body, CompressionLayer, Extension, Json, Next, Response, Router, State,
-    StatusCode, get, middleware,
+    Actor, Arc, Body, CompressionLayer, Extension, Json, Next, Response, State, StatusCode, get,
+    headers::text, middleware,
 };
-use axum::http::Request;
+use axum::{http::Request, routing::MethodRouter};
 use http_body::{Body as HttpBody, Frame};
 use std::{
     convert::Infallible,
@@ -87,18 +87,26 @@ pub(super) struct RawBytes(pub(super) u64);
 #[derive(Clone, Copy)]
 struct RequestStart(Instant);
 
-pub(super) fn routes(state: &Arc<App>) -> Router<Arc<App>> {
-    let observed = middleware::from_fn_with_state(state.clone(), observe);
-    Router::new()
-        .route(
-            "/state",
-            get(super::state::snapshot)
-                .layer::<_, Infallible>(middleware::from_fn(raw))
-                .layer::<_, Infallible>(CompressionLayer::new())
-                .layer::<_, Infallible>(observed),
-        )
-        .route("/response-performance", get(report))
-        .route("/response-performance/trend", get(trend))
+pub(super) fn observed<S: Clone + Send + Sync + 'static>(
+    read: MethodRouter<S>,
+    monitor: &Monitor,
+) -> MethodRouter<S> {
+    read.layer::<_, Infallible>(middleware::from_fn(raw))
+        .layer::<_, Infallible>(CompressionLayer::new())
+        .layer(middleware::from_fn_with_state(monitor.clone(), observe))
+}
+
+pub(super) fn report<S: Clone + Send + Sync + 'static>(
+    monitor: &Monitor,
+    trend: bool,
+) -> MethodRouter<S> {
+    let monitor = monitor.clone();
+    get(async move |Extension(actor): Extension<Actor>| {
+        if actor.0 != "commander" {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(Json(monitor.read(trend)))
+    })
 }
 
 pub(super) async fn start(mut request: Request<Body>, next: Next) -> Response {
@@ -157,18 +165,13 @@ async fn answered<T>(
     answer
 }
 
-async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next) -> Response {
+async fn observe(State(monitor): State<Monitor>, request: Request<Body>, next: Next) -> Response {
     let start = request
         .extensions()
         .get::<RequestStart>()
         .map_or_else(Instant::now, |v| v.0);
     let actor = request.extensions().get::<Actor>().map(|a| a.0.as_str()) == Some("commander");
-    let view = request
-        .headers()
-        .get("ac-view")
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("")
-        .to_owned();
+    let view = text(request.headers(), "ac-view").unwrap_or("").to_owned();
     let drawn = request.headers().contains_key("if-none-match");
     let eligible = actor
         && !(drawn && view == "first")
@@ -176,7 +179,7 @@ async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next
         && matches!(view.as_str(), "first" | "board")
         && !request.headers().contains_key("ac-refresh");
     let response = answered(
-        &app.response_perf,
+        &monitor,
         eligible.then(|| view.clone()),
         start,
         next.run(request),
@@ -189,8 +192,7 @@ async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next
     let encoding = if unready {
         model::BUILDING
     } else {
-        let coding = response.headers().get("content-encoding");
-        coding.and_then(|v| v.to_str().ok()).unwrap_or("identity")
+        text(response.headers(), "content-encoding").unwrap_or("identity")
     }
     .to_owned();
     let raw = response.extensions().get::<RawBytes>().map(|v| v.0);
@@ -203,7 +205,7 @@ async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next
     let tracked = Counted {
         inner: body,
         bytes: 0,
-        app,
+        monitor,
         sample: Some(Sample {
             at: now(),
             view,
@@ -220,14 +222,14 @@ async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next
 struct Counted {
     inner: Body,
     bytes: u64,
-    app: Arc<App>,
+    monitor: Monitor,
     sample: Option<Sample>,
 }
 impl Counted {
     fn finish(&mut self) {
         if let Some(mut sample) = self.sample.take() {
             sample.encoded_bytes = self.bytes;
-            self.app.response_perf.record(sample);
+            self.monitor.record(sample);
         }
     }
 }
@@ -261,27 +263,6 @@ impl HttpBody for Counted {
     fn size_hint(&self) -> http_body::SizeHint {
         self.inner.size_hint()
     }
-}
-
-async fn report(
-    State(app): State<Arc<App>>,
-    Extension(actor): Extension<Actor>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    read(&app, &actor, false)
-}
-
-async fn trend(
-    State(app): State<Arc<App>>,
-    Extension(actor): Extension<Actor>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    read(&app, &actor, true)
-}
-
-fn read(app: &App, actor: &Actor, trend: bool) -> Result<Json<serde_json::Value>, StatusCode> {
-    if actor.0 != "commander" {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    Ok(Json(app.response_perf.read(trend)))
 }
 
 #[cfg(test)]

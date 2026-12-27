@@ -12,17 +12,8 @@ pub(super) async fn read(
     State(app): State<Arc<App>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || {
-        crate::workspace::images::read(&app.root, &id).map_err(|e| e.to_string())
-    })
-    .await
-    {
-        Ok(Ok((mime, bytes))) => ([("content-type", mime)], bytes).into_response(),
-        Ok(Err(error)) => (StatusCode::CONFLICT, Json(json!({"error":error}))).into_response(),
-        Err(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":"Image read unavailable"})),
-        )
-            .into_response(),
-    }
+    blocking_value(move || crate::workspace::images::read(&app.root, &id))
+        .await
+        .map(|(mime, bytes)| ([("content-type", mime)], bytes))
+        .into_response()
 }

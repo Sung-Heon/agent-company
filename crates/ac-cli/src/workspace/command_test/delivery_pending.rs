@@ -217,12 +217,12 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     for id in ["main-intent", "controller-alert", "report-b"] {
         assert!(remaining["comments"].as_array().unwrap().iter().any(|c| c["id"] == id));
     }
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     w.apply(
         "after-recovery",
         "commander",
         json!({"operation":"comment","thread":main_thread,"body":"New instruction after recovery"}),
     );
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     let post = stand.post(200, 0);
     assert!(post["text"].as_str().unwrap().contains("New instruction after recovery"));
     assert_eq!(post["expect_session_id"], "fixture-c");

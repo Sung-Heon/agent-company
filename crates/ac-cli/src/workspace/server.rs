@@ -1,34 +1,33 @@
 use super::{
     Result,
-    delivery::{Checks, Mark},
+    delivery::Mark,
     landing, session_list, store,
     types::{ClientRequest, Request},
     uncertain,
-    worker::machines::retire,
 };
 use crate::storage;
 use axum::{
     Json, Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, Extension, Query, State},
-    http::{HeaderValue, Request as HttpRequest, StatusCode},
+    http::{HeaderMap, HeaderValue, Request as HttpRequest, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
 use serde_json::{Value, json};
-use std::{
-    net::SocketAddr,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::SystemTime,
-};
+use std::{net::SocketAddr, path::Path, sync::Arc, time::SystemTime};
 use tower_http::{
     compression::{Compression, CompressionLayer},
     services::ServeDir,
 };
 
+mod app;
 mod clock;
+use app::{
+    Actor, ApiResult, App, CHECKS, Failure, blocking, blocking_value, broken, commander, endpoint,
+    failed, leads, refused,
+};
 #[cfg(test)]
 mod compare_tests;
 mod connect;
@@ -49,39 +48,11 @@ mod sidebar;
 mod state;
 mod views;
 
-pub(super) struct App {
-    pub(super) root: PathBuf,
-    monitor: std::sync::Mutex<rusqlite::Connection>,
-    empty: std::sync::Mutex<Option<(i64, String, String, bool)>>,
-    origin: String,
-    commander_login: Option<String>,
-    proxy_uid: u32,
-    address: SocketAddr,
-    overlord: Option<(String, String)>,
-    host: std::sync::OnceLock<String>,
-    started: SystemTime,
-    push_lock: Arc<std::sync::Mutex<()>>,
-    push_generation: std::sync::atomic::AtomicU64,
-    direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
-    share: share::Share,
-    views: views::Views,
-    response_perf: response_perf::Monitor,
-}
-
-pub(super) const CHECKS: Checks = Checks {
-    notices: landing::notice::notices(),
-    retired: retire::silent,
-};
-
 const SCHEDULE: super::schedule::Above = super::schedule::Above {
     landing: landing::board::standing,
     starts: super::worker::holdings::starts,
     installed: super::perf::installed_rev,
 };
-
-#[derive(Clone)]
-pub(super) struct Actor(pub(super) String);
-pub(super) type ApiResult = std::result::Result<Json<Value>, (StatusCode, Json<Value>)>;
 
 pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<()> {
     let address: SocketAddr = address.parse()?;
@@ -115,7 +86,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .build()?;
     let listener = runtime.block_on(tokio::net::TcpListener::bind(address))?;
     let address = listener.local_addr()?;
-    let local = format!("http://{address}/agent-company");
+    let local = endpoint(address);
     // Some loopback aliases can bind but cannot receive credentials from local clients.
     super::delivery::validate_endpoint(&local)
         .map_err(|_| "Bind to 127.0.0.1 or [::1] so workspace clients can connect")?;
@@ -128,7 +99,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     super::credentials::key(root, Some("administration"))?;
     let views = views::Views::default();
     let state = Arc::new(App {
-        monitor: clock::monitor(root)?,
+        monitor: app::monitor(root)?,
         empty: Default::default(),
         root: root.canonicalize()?,
         origin: origin.into(),
@@ -145,9 +116,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         direct: std::sync::Mutex::new(None),
         share: share::Share::beside(&views),
         views,
-        response_perf: response_perf::Monitor::start(root),
     });
-    refresh_markers(&state.root, &local, Mark::Startup)?;
+    state.mark(Mark::Startup)?;
     every(
         "schedules",
         1,
@@ -169,7 +139,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "write daily retros",
         super::retro::tick,
     );
-    let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
+    let login_base = state.overlord().map(str::to_owned);
     let login_page = (!terminals.is_empty()).then_some(terminals);
     every(
         "logins",
@@ -201,7 +171,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             super::terminal::sync::run(store, super::recorded_deliveries, super::delivery::given)
         },
     );
-    push::start(state.clone());
+    push::schedule::start(state.clone());
     let resume_endpoint = local.clone();
     clock::every_beside(
         "resume",
@@ -218,9 +188,21 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         super::tailscale::tick,
     );
     clock::landing(&state);
-    let (kept, opened) = (state.clone(), state.clone());
+    let (kept, opened) = (state.clone(), state.views.clone());
+    let monitor = response_perf::Monitor::start(root);
     let api = Router::new()
-        .merge(response_perf::routes(&state))
+        .route(
+            "/state",
+            response_perf::observed(get(state::snapshot), &monitor),
+        )
+        .route(
+            "/response-performance",
+            response_perf::report(&monitor, false),
+        )
+        .route(
+            "/response-performance/trend",
+            response_perf::report(&monitor, true),
+        )
         .route("/sidebar", get(sidebar::snapshot))
         .route("/reach", get(sidebar::reach))
         .route("/connect", get(connect::choices).post(connect::connect))
@@ -241,8 +223,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/hook-claims", post(hook_claim))
         .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
-        .route("/evidence/{id}", get(super::evidence::read))
-        .route("/evidence/{id}/table", get(super::evidence::table))
+        .route("/evidence/{id}", get(reading::evidence))
+        .route("/evidence/{id}/table", get(reading::table))
         .route(
             "/proposals/{id}",
             get(reading::read_proposal).layer(CompressionLayer::new()),
@@ -263,8 +245,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let files = ServeDir::new(assets).fallback(get(move |fields| {
-        headers::page(opened.clone(), index.clone(), fields)
+    let files = ServeDir::new(assets).fallback(get(async move |fields: HeaderMap| {
+        if headers::text(&fields, "accept").is_none_or(|accept| !accept.contains("text/html")) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        opened.opened();
+        axum::response::Html(index).into_response()
     }));
     let app = Router::new()
         .nest("/agent-company/api", api)
@@ -301,8 +287,7 @@ async fn authenticate(
     next: Next,
 ) -> Response {
     let bearer = headers::bearer(request.headers());
-    let refused =
-        |status: StatusCode, error: &str| (status, Json(json!({"error":error}))).into_response();
+    let refused = |status, error: &str| refused(status, error).into_response();
     let known = bearer.map(|token| super::credentials::authenticate(&app.root, token));
     let actor = match known.transpose().map(Option::flatten) {
         Ok(Some(actor)) => actor,
@@ -352,7 +337,7 @@ async fn authenticate(
 async fn command(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     Json(input): Json<ClientRequest>,
 ) -> ApiResult {
     blocking(move || {
@@ -369,21 +354,11 @@ async fn command(
             "authenticated_workspace",
             patrol.then_some("patrol"),
         )?;
-        let local = format!("http://{}/agent-company", app.address);
-        refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| uncertain::ReceiptUncertain(
+        app.mark(Mark::Refresh).map_err(|e| uncertain::ReceiptUncertain(
             format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
         Ok(receipt)
     })
     .await
-}
-
-fn refresh_markers(root: &Path, endpoint: &str, scope: Mark) -> Result<()> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope, &CHECKS.notices)?;
-    if super::lifecycle::main_session(&db)?.is_some() && !marked {
-        return Err("The main session's hook marker could not be written".into());
-    }
-    Ok(())
 }
 
 async fn hook_claim(
@@ -446,43 +421,4 @@ async fn question_context(
         Ok(json!({"basis":basis, "id":id, "state":state}))
     })
     .await
-}
-
-pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {
-    (
-        if e.is::<uncertain::ReceiptUncertain>()
-            || matches!(
-                e.downcast_ref::<rusqlite::Error>()
-                    .and_then(rusqlite::Error::sqlite_error_code),
-                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-            )
-        {
-            StatusCode::SERVICE_UNAVAILABLE
-        } else {
-            StatusCode::CONFLICT
-        },
-        json!({"error":e.to_string()}),
-    )
-}
-
-pub(super) async fn blocking_value<T: Send + 'static>(
-    action: impl FnOnce() -> Result<T> + Send + 'static,
-) -> std::result::Result<T, (StatusCode, Json<Value>)> {
-    tokio::task::spawn_blocking(move || {
-        action().map_err(|e| {
-            let (status, body) = failure(e.as_ref());
-            (status, Json(body))
-        })
-    })
-    .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-    })?
-}
-
-pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
-    blocking_value(move || action().map(Json)).await
 }

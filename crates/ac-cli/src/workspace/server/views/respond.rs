@@ -1,13 +1,13 @@
 use super::super::response_perf::RawBytes;
-use super::{Arc, Failure, IntoResponse, Ready, Response, StatusCode, Value, broken, json};
+use super::{Arc, Failure, IntoResponse, Json, Ready, Response, StatusCode, broken, json};
 
 pub(super) fn still_building() -> Failure {
     let body = json!({"building": true, "error": "The board is still being prepared; it is read again shortly."});
-    (StatusCode::SERVICE_UNAVAILABLE, body)
+    (StatusCode::SERVICE_UNAVAILABLE, Json(body))
 }
 
-pub(in crate::workspace::server) fn building(status: StatusCode, body: &Value) -> bool {
-    status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
+pub(in crate::workspace::server) fn building((status, body): &Failure) -> bool {
+    *status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
 }
 
 pub(super) fn takes_gzip(headers: &axum::http::HeaderMap) -> bool {
@@ -27,6 +27,18 @@ pub(super) fn takes_gzip(headers: &axum::http::HeaderMap) -> bool {
         })
 }
 
+pub(in crate::workspace::server) const VARY: &str =
+    "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope, AC-Base";
+
+pub(in crate::workspace::server) fn holds(known: Option<&str>, tag: &str) -> bool {
+    known.is_some_and(|known| known.contains(tag))
+}
+
+pub(in crate::workspace::server) fn unchanged(tag: String) -> Response {
+    let head = [("etag", tag), ("vary", VARY.into())];
+    (StatusCode::NOT_MODIFIED, head).into_response()
+}
+
 pub(in crate::workspace::server) async fn respond(
     ready: Arc<Ready>,
     known: Option<&str>,
@@ -35,9 +47,9 @@ pub(in crate::workspace::server) async fn respond(
     let tag = [
         ("etag", ready.tag.clone()),
         ("ac-base", ready.body.clone()),
-        ("vary", super::super::state::VARY.into()),
+        ("vary", VARY.into()),
     ];
-    if known.is_some_and(|known| known.contains(&ready.tag)) {
+    if holds(known, &ready.tag) {
         return Ok((StatusCode::NOT_MODIFIED, tag).into_response());
     }
     let json = [("content-type", "application/json")];

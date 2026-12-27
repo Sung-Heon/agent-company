@@ -1,3 +1,4 @@
+use super::super::headers::text;
 use super::{Failure, Ready, Response, Value, Views, broken, json, respond};
 use serde_json::Map;
 use std::{
@@ -18,8 +19,8 @@ impl Views {
         known: Option<&str>,
         headers: &axum::http::HeaderMap,
     ) -> Result<Response, Failure> {
-        let base = headers.get("ac-base").and_then(|value| value.to_str().ok());
-        let same = known.is_some_and(|known| known.contains(&ready.tag));
+        let base = text(headers, "ac-base");
+        let same = super::holds(known, &ready.tag);
         let next = (!same || base == Some(&*ready.body)).then_some(&ready);
         let held = base.and_then(|base| self.since(reader, base, next));
         let Some(base) = held.filter(|_| !same) else {

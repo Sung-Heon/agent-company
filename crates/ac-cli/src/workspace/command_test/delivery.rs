@@ -288,6 +288,12 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let (mut w, stand, thread) = started(strangers.clone());
     assert_eq!(w.show()["files"], "https://overlord.test/f/fixture");
     assert_eq!(w.show()["overlord"], "https://overlord.test");
+    let board = w.http.get(format!("{}/api/state", w.endpoint));
+    let board = board.header("Authorization", w.authorization("commander"));
+    let board = board.header("ac-view", "board").header("ac-refresh", "1");
+    let board: Value = board.call().unwrap().body_mut().read_json().unwrap();
+    assert_eq!(board["files"], "https://overlord.test/f/fixture");
+    assert_eq!(board["overlord"], "https://overlord.test");
     for (panes, word, detail) in [
         (vec![], "unmatched", ""),
         (vec![own("working", json!({}))], "busy", "working"),

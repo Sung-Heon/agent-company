@@ -35,7 +35,7 @@ pub(super) fn child_environment() -> Option<tempfile::TempDir> {
 pub(super) fn app(root: &Path) -> App {
     let views = super::views::Views::default();
     App {
-        monitor: super::clock::monitor(root).unwrap(),
+        monitor: super::app::monitor(root).unwrap(),
         empty: Default::default(),
         root: root.canonicalize().unwrap(),
         origin: String::new(),
@@ -50,7 +50,6 @@ pub(super) fn app(root: &Path) -> App {
         direct: Default::default(),
         share: super::share::Share::beside(&views),
         views,
-        response_perf: super::response_perf::Monitor::start(root),
     }
 }
 

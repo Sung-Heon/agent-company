@@ -1,4 +1,4 @@
-use super::{ApiResult, App};
+use super::{ApiResult, App, refused};
 use crate::workspace::generated::{self, Identity, Source};
 use axum::{
     Json,
@@ -14,8 +14,7 @@ use std::{
 };
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
-    !headers.contains_key("origin")
-        || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
+    !headers.contains_key("origin") || super::headers::text(headers, "origin") == Some(origin)
 }
 
 pub(super) async fn identity(
@@ -23,7 +22,7 @@ pub(super) async fn identity(
     axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>,
     headers: axum::http::HeaderMap,
 ) -> ApiResult {
-    let refused = |status, text: &str| Err((status, Json(json!({"error": text}))));
+    let refused = |status, text| Err(refused(status, text));
     let table = fs::read_to_string("/proc/net/tcp");
     let (looked, proxied) = proxy(table, peer, app.address, app.proxy_uid);
     let sent = |name| {

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    super::{StatusCode, refused},
+    *,
+};
 use serde_json::json;
 use std::sync::{
     atomic::{AtomicUsize, Ordering::SeqCst},
@@ -152,7 +155,7 @@ fn an_abandoned_reader_builds_nothing_and_a_running_build_keeps_its_permit() {
 fn a_failure_reaches_its_own_readers_and_not_the_next_one() {
     run(async {
         let share = Arc::new(Share::admitting(1));
-        let fail = || Err((StatusCode::CONFLICT, json!({"error": "no such task"})));
+        let fail = || Err(refused(StatusCode::CONFLICT, "no such task"));
         let failed = share.read("k", false, Instant::now(), fail).await;
         assert_eq!(failed.err().unwrap().0, StatusCode::CONFLICT);
         let next = share.read("k", false, Instant::now(), || answer("t"));

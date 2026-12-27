@@ -18,7 +18,7 @@ pub(in crate::workspace::server) fn start(app: Arc<App>) {
                     crate::workspace::push::dispatch::tick(
                         &app.root,
                         &app.origin,
-                        app.overlord.as_ref().map(|(base, _)| base.as_str()),
+                        app.overlord(),
                         &direct,
                         &app.push_lock,
                         || app.views.announce("commander"),

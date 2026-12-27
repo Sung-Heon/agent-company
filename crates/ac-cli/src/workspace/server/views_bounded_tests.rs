@@ -15,7 +15,7 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
         let fake = Fake::new(views(Duration::ZERO, Duration::from_millis(50)), true, 0);
         let refused = fake.ask("cold", None, Wait::Bounded).await.unwrap();
         let (status, body) = refused.unwrap_err();
-        assert!(building(status, &body), "{status} {body}");
+        assert!(building(&(status, Json(body))));
         let waiting = fake.ask("cold", None, Wait::Held);
         pause().await;
         fake.free();
@@ -31,10 +31,9 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
         fake.state.store(-3, SeqCst);
         fake.free();
         let failed = fake.ask("failing", None, Wait::Bounded).await.unwrap();
-        assert!(!building(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &failed.unwrap_err().1
-        ));
+        let (status, body) = failed.unwrap_err();
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!building(&(status, Json(body))));
     });
 }
 
@@ -69,7 +68,7 @@ fn a_bounded_page_load_does_not_get_a_scoped_board_from_before_the_page_opened()
         fake.state.store(2, SeqCst);
         let refused = fake.ask("board s", None, Wait::Bounded).await.unwrap();
         let (status, body) = refused.unwrap_err();
-        assert!(building(status, &body), "{status} {body}");
+        assert!(building(&(status, Json(body))));
         fake.free();
         let read = fake.ask("board s", None, Wait::Held).await.unwrap();
         assert_eq!(read.unwrap().0, 2);

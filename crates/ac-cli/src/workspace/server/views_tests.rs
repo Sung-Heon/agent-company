@@ -14,7 +14,7 @@ pub(super) struct Fake {
     release: mpsc::Sender<()>,
 }
 
-type Answer = Result<(i64, bool), Failure>;
+type Answer = Result<(i64, bool), (StatusCode, Value)>;
 
 impl Fake {
     pub(super) fn new(views: Views, held: bool, size: usize) -> Self {
@@ -35,7 +35,10 @@ impl Fake {
                     gate.lock().unwrap().recv().unwrap();
                 }
                 if state < 0 {
-                    return Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})));
+                    return Err((
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({"error": "busy"})),
+                    ));
                 }
                 let pad: String = (0..size / 64)
                     .map(|part| crate::storage::digest(&part.to_le_bytes()))
@@ -78,7 +81,8 @@ impl Fake {
                 patience,
                 ahead: true,
             };
-            let (ready, stale) = views.read(&key, reader, source).await?;
+            let read = views.read(&key, reader, source).await;
+            let (ready, stale) = read.map_err(|(status, Json(body))| (status, body))?;
             let value: Value = serde_json::from_slice(&ready.raw().unwrap()).unwrap();
             Ok((value["state"].as_i64().unwrap(), stale))
         })

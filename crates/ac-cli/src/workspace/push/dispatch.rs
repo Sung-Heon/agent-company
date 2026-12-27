@@ -132,24 +132,25 @@ fn record_outcome(db: &Connection, event: i64, device: &str, outcome: Outcome) -
     Ok(())
 }
 
-fn loopback_base(base: &str) -> bool {
+pub(in crate::workspace) fn loopback(base: &str) -> bool {
     let Ok(uri) = base.parse::<axum::http::Uri>() else {
         return false;
     };
-    let Some(authority) = uri.authority() else {
-        return false;
-    };
-    let local = !authority.as_str().contains('@')
-        && (authority.host().eq_ignore_ascii_case("localhost")
-            || authority
-                .host()
-                .trim_matches(['[', ']'])
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback()));
-    uri.scheme_str() == Some("http") && local && uri.path() == "/" && uri.query().is_none()
+    uri.scheme_str() == Some("http")
+        && uri.path() == "/"
+        && uri.query().is_none()
+        && uri.authority().is_some_and(|a| !a.as_str().contains('@'))
+        && uri.host().is_some_and(|host| {
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        })
 }
+
 fn overlord_send(base: &str, endpoint: &str, payload: &serde_json::Value) -> Result<Outcome> {
-    if !loopback_base(base) {
+    if !loopback(base) {
         return Err("Overlord push adapter requires a loopback HTTP address".into());
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -243,7 +244,7 @@ pub(in crate::workspace) fn tick(
             .send(endpoint, &serde_json::to_vec(&payload)?)
             .map_or(Outcome::Uncertain, |status| http_outcome(true, status)),
         devices::Route::Overlord => match overlord {
-            Some(base) if loopback_base(base) => {
+            Some(base) if loopback(base) => {
                 overlord_send(base, endpoint, &payload).unwrap_or(Outcome::Uncertain)
             }
             _ => Outcome::Retry, // no handoff was attempted
@@ -396,10 +397,25 @@ mod tests {
         );
     }
     #[test]
-    fn rejects_remote_overlord_adapter() {
-        assert!(loopback_base("http://127.0.0.1:9999"));
-        assert!(loopback_base("http://localhost:9999"));
-        assert!(!loopback_base("http://example.com:9999"));
-        assert!(!loopback_base("http://127.0.0.1:9999/path"));
+    fn only_a_local_overlord_is_used() {
+        for base in [
+            "http://localhost:1111",
+            "http://127.0.0.1:1111",
+            "http://[::1]:1111",
+            "http://LOCALHOST:1111",
+        ] {
+            assert!(loopback(base), "{base}");
+        }
+        for base in [
+            "https://localhost:1111",
+            "http://127.0.0.1.evil:1111",
+            "http://example.test",
+            "http://localhost/x",
+            "http://user@localhost",
+        ] {
+            assert!(!loopback(base), "{base}");
+            let refused = overlord_send(base, "", &json!({})).unwrap_err().to_string();
+            assert!(refused.contains("loopback"), "{refused}");
+        }
     }
 }

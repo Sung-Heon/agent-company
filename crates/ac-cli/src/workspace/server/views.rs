@@ -1,5 +1,7 @@
 use super::state::{ScreenHeaders, Selection, Under, build};
-use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
+use super::{
+    Actor, App, Arc, Failure, IntoResponse, Json, Response, StatusCode, Value, broken, failed, json,
+};
 use axum::body::Bytes;
 use std::{
     collections::HashMap,
@@ -16,7 +18,7 @@ pub(super) use content::Ready;
 use keep::{FOLLOWED, start};
 pub(super) use keep::{Turn, follow, keep_open};
 use respond::still_building;
-pub(super) use respond::{building, respond};
+pub(super) use respond::{VARY, building, holds, respond, unchanged};
 
 const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);
@@ -29,13 +31,6 @@ const MAX_FLIGHTS: usize = 4;
 pub(super) const MAX_BUILDS: usize = 4;
 const MAX_LATE: usize = 3;
 const UNFINISHED: Duration = Duration::from_secs(10);
-
-pub(super) type Failure = (StatusCode, Value);
-
-pub(super) fn broken(error: impl std::fmt::Display) -> Failure {
-    let body = json!({"error": error.to_string()});
-    (StatusCode::INTERNAL_SERVER_ERROR, body)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wait {
@@ -451,7 +446,7 @@ pub(super) async fn read(
                 view.map(|view| Ready::by_content(stamp, &reader, view))
                     .transpose()
             })
-            .map_err(|e| super::failure(e.as_ref()))
+            .map_err(failed)
         }),
     });
     let first = format!("first {}", actor.0);
@@ -463,10 +458,6 @@ pub(super) async fn read(
         ahead,
     };
     app.views.read(&key, reader, source).await
-}
-
-pub(super) fn refuse((status, body): Failure) -> (StatusCode, Json<Value>) {
-    (status, Json(body))
 }
 
 #[cfg(test)]

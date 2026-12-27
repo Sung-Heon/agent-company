@@ -2,7 +2,6 @@ use super::{
     super::{landing::supervisor, store},
     App, Arc, Result,
 };
-use serde_json::{Value, json};
 use std::{
     path::Path,
     time::{Duration, SystemTime},
@@ -131,54 +130,6 @@ pub(super) fn delivery(app: &Arc<App>, overlord: Option<String>, endpoint: Strin
         every(name, PASS.as_secs(), app.clone(), work, move |store| {
             super::super::delivery::tick(store, base.as_deref(), &local, primary, &backlog)
         });
-    }
-}
-
-pub(super) fn monitor(root: &Path) -> Result<std::sync::Mutex<rusqlite::Connection>> {
-    let monitor = crate::storage::database(&root.join("journal.sqlite3"))?;
-    let mode: String = monitor.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
-    if mode != "wal" {
-        return Err("Workspace requires SQLite write-ahead logging on a local filesystem".into());
-    }
-    monitor.execute_batch("PRAGMA query_only=ON")?;
-    Ok(std::sync::Mutex::new(monitor))
-}
-impl App {
-    // data_version is comparable only on the same connection. Never write
-    // through this handle or keep a transaction open across observations.
-    pub(super) fn revision(&self) -> Option<i64> {
-        self.monitor
-            .lock()
-            .ok()?
-            .query_row("PRAGMA data_version", [], |r| r.get(0))
-            .ok()
-    }
-    pub(super) fn replies(
-        &self,
-        actor: String,
-        provider: String,
-        peer_replies: bool,
-    ) -> Result<Value> {
-        // Sample before the read. A concurrent commit can cause a miss,
-        // never stamp a previous empty list with a newer version.
-        let key = self
-            .revision()
-            .map(|v| (v, actor.clone(), provider.clone(), peer_replies));
-        if let Some(k) = &key
-            && self
-                .empty
-                .lock()
-                .is_ok_and(|saved| saved.as_ref() == Some(k))
-        {
-            return Ok(json!({"owed":[]}));
-        }
-        let answer = super::super::delivery::replies(&self.root, &actor, &provider, peer_replies)?;
-        if answer["owed"].as_array().is_some_and(Vec::is_empty)
-            && let Ok(mut saved) = self.empty.lock()
-        {
-            *saved = key;
-        }
-        Ok(answer)
     }
 }
 

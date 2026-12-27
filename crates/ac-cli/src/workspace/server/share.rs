@@ -1,13 +1,10 @@
-use super::state::{ScreenHeaders, Selection, Under, VARY, build};
-use super::views::{self, Failure, Ready, Views, broken, refuse, respond};
+use super::state::{ScreenHeaders, Selection, Under, build};
+use super::views::{self, Ready, Views, respond};
 use super::{
-    Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, blocking, blocking_value,
-    failure,
+    Actor, App, Arc, Failure, IntoResponse, Response, blocking, blocking_value, broken, failed,
+    leads,
 };
-use crate::workspace::{
-    lifecycle,
-    store::{self, WakeReads, WorkerRows},
-};
+use crate::workspace::store::{self, WakeReads, WorkerRows};
 use std::{
     collections::HashMap,
     sync::{Mutex, Weak},
@@ -171,7 +168,7 @@ pub(super) async fn workers(
     actor: Actor,
     loops: Loops,
     headers: &axum::http::HeaderMap,
-) -> Result<Response, (StatusCode, Json<Value>)> {
+) -> Result<Response, Failure> {
     let Some(rows) = loops.asked() else {
         return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
@@ -191,42 +188,33 @@ pub(super) async fn workers(
             return Ok(kept);
         }
         let view = store::worker_rows(&source.root, &actor.0, &rows)?;
-        let digest = crate::storage::digest(view.to_string().as_bytes());
-        let answer = Arc::new(Ready::new(format!("\"{digest}\""), &view)?);
+        let answer = Arc::new(Ready::whole(&view)?);
         if let Some(revision) = revision {
             loops().insert(key, (revision, now, answer.clone()));
         }
         Ok(answer)
     })
     .await?;
-    respond(answer, None, headers).await.map_err(refuse)
+    respond(answer, None, headers).await
 }
 
 pub(super) async fn wake(
     app: Arc<App>,
     actor: Actor,
     headers: &axum::http::HeaderMap,
-) -> Result<Response, (StatusCode, Json<Value>)> {
+) -> Result<Response, Failure> {
     let key = format!("wake {:?}", actor.0);
     let (opened, source) = (app.clone(), app.clone());
-    let open = move || WakeReads::open(&opened.root).map_err(|e| failure(e.as_ref()));
+    let open = move || WakeReads::open(&opened.root).map_err(failed);
     let build = move |reads: &WakeReads| {
         let view = reads.view(&source.root, &actor.0);
-        view.and_then(|view| {
-            let tag = format!(
-                "\"{}\"",
-                crate::storage::digest(view.to_string().as_bytes())
-            );
-            Ready::new(tag, &view)
-        })
-        .map(Arc::new)
-        .map_err(|e| failure(e.as_ref()))
+        view.and_then(|view| Ready::whole(&view))
+            .map(Arc::new)
+            .map_err(failed)
     };
     let asked = (key.as_str(), false, Instant::now());
     let answer = app.share.read_over(&app.share.wakes, asked, open, build);
-    respond(answer.await.map_err(refuse)?, None, headers)
-        .await
-        .map_err(refuse)
+    respond(answer.await?, None, headers).await
 }
 
 pub(super) async fn read(
@@ -237,7 +225,7 @@ pub(super) async fn read(
     known: Option<String>,
     screen: ScreenHeaders,
     headers: &axum::http::HeaderMap,
-) -> Result<Response, (StatusCode, Json<Value>)> {
+) -> Result<Response, Failure> {
     let arrived = Instant::now();
     let key = format!("{kind} {:?} {selection:?} {screen:?}", actor.0);
     let asked = (
@@ -249,11 +237,10 @@ pub(super) async fn read(
     let (lead, same) = blocking_value(move || {
         let (app, actor, selection, screen) = asked;
         let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
-        let lead = actor.0 == "commander"
-            || lifecycle::main_session(&db)?.as_deref() == Some(actor.0.as_str());
-        let Some(known) = known else {
+        let lead = leads(&db, &actor.0)?;
+        if known.is_none() {
             return Ok((lead, None));
-        };
+        }
         let (tag, _) = build(
             &app,
             &actor,
@@ -263,12 +250,11 @@ pub(super) async fn read(
             &screen,
             Under::Alone,
         )?;
-        Ok((lead, (known == "*" || known.contains(&tag)).then_some(tag)))
+        Ok((lead, views::holds(known.as_deref(), &tag).then_some(tag)))
     })
     .await?;
     if let Some(tag) = same {
-        let head = [("etag", tag), ("vary", VARY.into())];
-        return Ok((StatusCode::NOT_MODIFIED, head).into_response());
+        return Ok(views::unchanged(tag));
     }
     let source = app.clone();
     let make = move || {
@@ -283,12 +269,10 @@ pub(super) async fn read(
         )
         .and_then(|(tag, view)| Ready::new(tag, &view.ok_or("Missing view")?))
         .map(Arc::new)
-        .map_err(|e| failure(e.as_ref()))
+        .map_err(failed)
     };
-    let answer = app.share.read(&key, lead, arrived, make).await;
-    respond(answer.map_err(refuse)?, None, headers)
-        .await
-        .map_err(refuse)
+    let answer = app.share.read(&key, lead, arrived, make).await?;
+    respond(answer, None, headers).await
 }
 
 #[cfg(test)]

@@ -1,17 +1,19 @@
 //! Commander-only notification settings for the current browser device.
-use super::{Actor, ApiResult, App, blocking};
+use super::{Actor, ApiResult, App, blocking, commander};
 use crate::workspace::{
     Result,
-    push::devices::{self, Device, Route},
+    push::{
+        devices::{self, Device, Route},
+        dispatch::loopback,
+    },
 };
 use axum::{
     Json,
     extract::{Extension, Path, State},
-    http::StatusCode,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 impl App {
     fn direct(&self) -> Result<Arc<crate::workspace::push::direct::Direct>> {
@@ -33,8 +35,7 @@ impl App {
     }
 }
 
-mod schedule;
-pub(super) use schedule::start;
+pub(super) mod schedule;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -48,16 +49,7 @@ pub(super) struct Input {
     overlord_endpoint: Option<String>,
 }
 
-fn commander(actor: &Actor) -> std::result::Result<(), (StatusCode, Json<Value>)> {
-    if actor.0 == "commander" {
-        Ok(())
-    } else {
-        Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({"error":"Only the commander can change notification settings."})),
-        ))
-    }
-}
+const SETTINGS: &str = "Only the commander can change notification settings.";
 
 fn settings_view(device: &Device) -> Value {
     json!({"route":device.route,"decisions":device.decisions,"comments":device.comments})
@@ -67,7 +59,7 @@ pub(super) async fn vapid(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
 ) -> ApiResult {
-    commander(&actor)?;
+    commander(&actor, SETTINGS)?;
     blocking(move || {
         Ok(json!({"publicKey": app.direct()?.public_key().map_err(|e| e.to_string())?}))
     })
@@ -79,7 +71,7 @@ pub(super) async fn settings(
     Extension(actor): Extension<Actor>,
     Path(id): Path<String>,
 ) -> ApiResult {
-    commander(&actor)?;
+    commander(&actor, SETTINGS)?;
     blocking(move || {
         let stored = devices::get(&app.root, &id)?;
         let registered = stored.is_some();
@@ -125,7 +117,7 @@ async fn change_device(
     id: String,
     change: impl FnOnce(&App, &str, Option<Device>) -> Result<Value> + Send + 'static,
 ) -> ApiResult {
-    commander(&actor)?;
+    commander(&actor, SETTINGS)?;
     blocking(move || {
         let _guard = app
             .push_lock
@@ -175,23 +167,6 @@ pub(super) fn selected(root: &std::path::Path) -> Result<Vec<String>> {
                 .flatten()
         })
         .collect())
-}
-
-fn loopback(base: &str) -> bool {
-    let Ok(uri) = base.parse::<axum::http::Uri>() else {
-        return false;
-    };
-    uri.scheme_str() == Some("http")
-        && uri.path() == "/"
-        && uri.query().is_none()
-        && uri.authority().is_some_and(|a| !a.as_str().contains('@'))
-        && uri.host().is_some_and(|host| {
-            host == "localhost"
-                || host
-                    .trim_matches(['[', ']'])
-                    .parse::<IpAddr>()
-                    .is_ok_and(|ip| ip.is_loopback())
-        })
 }
 
 fn verify_overlord(base: &str, endpoint: &str, origin: &str) -> Result<()> {
@@ -288,11 +263,7 @@ pub(super) async fn save(
                             .and_then(|d| d.endpoint.clone())
                     })
                     .ok_or("Enroll this device with Overlord first")?;
-                let base = app
-                    .overlord
-                    .as_ref()
-                    .map(|(base, _)| base.as_str())
-                    .ok_or("Overlord is not configured")?;
+                let base = app.overlord().ok_or("Overlord is not configured")?;
                 verify_overlord(base, &endpoint, &app.origin)?;
                 Some(endpoint)
             }
@@ -336,9 +307,9 @@ mod tests {
     use super::*;
     #[test]
     fn notification_settings_are_commander_only() {
-        assert!(commander(&Actor("commander".into())).is_ok());
-        assert!(commander(&Actor("worker".into())).is_err());
-        assert!(commander(&Actor("administration".into())).is_err());
+        assert!(commander(&Actor("commander".into()), SETTINGS).is_ok());
+        assert!(commander(&Actor("worker".into()), SETTINGS).is_err());
+        assert!(commander(&Actor("administration".into()), SETTINGS).is_err());
     }
 
     #[test]
@@ -460,25 +431,7 @@ mod tests {
             }
             server.join().unwrap();
         }
-    }
-
-    #[test]
-    fn only_local_overlord_can_verify_subscriptions() {
-        for base in [
-            "http://localhost:1111",
-            "http://127.0.0.1:1111",
-            "http://[::1]:1111",
-        ] {
-            assert!(loopback(base), "{base}");
-        }
-        for base in [
-            "https://localhost:1111",
-            "http://127.0.0.1.evil:1111",
-            "http://example.test",
-            "http://localhost/x",
-            "http://user@localhost",
-        ] {
-            assert!(!loopback(base), "{base}");
-        }
+        let remote = verify_overlord("http://example.test", "", "").unwrap_err();
+        assert!(remote.to_string().contains("loopback"), "{remote}");
     }
 }

@@ -1,6 +1,7 @@
 use super::{
-    Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, first, json, reading, response_perf::BuildTime, share, store, views,
+    Actor, App, Arc, Extension, Failure, IntoResponse, Json, Query, Response, State, StatusCode,
+    Value, blocking, blocking_value, first, headers::text, json, reading, refused,
+    response_perf::BuildTime, share, store, views,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -43,7 +44,7 @@ pub(super) struct ScreenHeaders {
 
 impl ScreenHeaders {
     fn read(headers: &axum::http::HeaderMap) -> Self {
-        let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+        let text = |name| text(headers, name);
         Self {
             refresh: text("ac-refresh") == Some("1"),
             selected: text("ac-thread").map(str::to_owned),
@@ -75,9 +76,6 @@ impl ScreenHeaders {
         )
     }
 }
-
-pub(super) const VARY: &str =
-    "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope, AC-Base";
 
 #[derive(Clone, Copy)]
 pub(super) enum Under<'a> {
@@ -115,6 +113,12 @@ pub(super) fn build(
         let _ = app.host.set(host);
     }
     let overlord = app.overlord.as_ref().zip(app.host.get());
+    let link = |view: &mut Value| {
+        if let Some(((_, page), host)) = overlord {
+            view["files"] = json!(format!("{page}/f/{host}"));
+            view["overlord"] = json!(page);
+        }
+    };
     let session = if selection.task.is_some() {
         Some(actor.0.as_str())
     } else {
@@ -151,7 +155,7 @@ pub(super) fn build(
             amended_after,
         }),
     };
-    let same = |tag: &str| known.is_some_and(|known| known == "*" || known.contains(tag));
+    let same = |tag: &str| views::holds(known, tag);
     let (tag, shown) =
         store::conditional_snapshot(&app.root, selected_view, &view, app.revision(), same)?;
     let Some(mut shown) = shown else {
@@ -181,10 +185,7 @@ pub(super) fn build(
                 labels.unwrap_or_default(),
             );
         }
-        if let Some(((_, page), host)) = overlord {
-            value["files"] = json!(format!("{page}/f/{host}"));
-            value["overlord"] = json!(page);
-        }
+        link(&mut value);
         value["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         return Ok((tag, Some(value)));
     }
@@ -284,10 +285,7 @@ pub(super) fn build(
             ),
         );
     }
-    if let Some(((_, page), host)) = overlord {
-        view["files"] = json!(format!("{page}/f/{host}"));
-        view["overlord"] = json!(page);
-    }
+    link(&mut view);
     if let Some((tasks, comments)) = rows {
         return Ok((tag, Some(first::project(&view, &tasks, &comments)?)));
     }
@@ -313,7 +311,7 @@ pub(super) async fn snapshot(
     Extension(actor): Extension<Actor>,
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
-) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+) -> std::result::Result<Response, Failure> {
     if selection.select == Some(true) {
         return blocking(move || store::selection_view(&app.root, &actor.0))
             .await
@@ -332,11 +330,9 @@ pub(super) async fn snapshot(
                 && !matches!(name, "schema" | "actor" | "journal" | "omitted")
         };
         if !whole || !omit.split(',').all(named) {
-            return Err((
+            return Err(refused(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(
-                    json!({"error":"omit names top-level sections of the whole snapshot other than schema, actor and journal, and takes no other selection"}),
-                ),
+                "omit names top-level sections of the whole snapshot other than schema, actor and journal, and takes no other selection",
             ));
         }
     }
@@ -351,14 +347,11 @@ pub(super) async fn snapshot(
     if selection.wake == Some(true) {
         return share::wake(app, actor, &headers).await;
     }
-    if headers.get("ac-view").is_some_and(|view| view == "stats") {
-        return Err((StatusCode::GONE, Json(json!({"error":"reload the page"}))));
+    if text(&headers, "ac-view") == Some("stats") {
+        return Err(refused(StatusCode::GONE, "reload the page"));
     }
     // The first read is the board's rows cut down to what a phone draws first.
-    let kind = match (
-        selection.task.is_some(),
-        headers.get("ac-view").and_then(|v| v.to_str().ok()),
-    ) {
+    let kind = match (selection.task.is_some(), text(&headers, "ac-view")) {
         (true, _) => "full",
         (_, Some("look")) => "look",
         (_, Some("board")) => "board",
@@ -377,7 +370,7 @@ pub(super) async fn snapshot(
             .await
             .map(IntoResponse::into_response);
     }
-    let known = headers.get("if-none-match").and_then(|v| v.to_str().ok());
+    let known = text(&headers, "if-none-match");
     let screen = ScreenHeaders::read(&headers);
     let plain = selection.task.is_none()
         && selection.session.is_none()
@@ -392,16 +385,16 @@ pub(super) async fn snapshot(
         let refresh = kind == "board" && screen.refresh;
         let screen = if refresh { screen } else { Default::default() };
         let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {
-            Ok(read) => read,
-            Err((status, body)) if views::building(status, &body) => {
+            Err(failure) if views::building(&failure) => {
                 let later = [("retry-after", "1"), ("cache-control", "no-store")];
                 let spent = BuildTime::since(started);
-                return Ok((status, later, Extension(spent), Json(body)).into_response());
+                let (status, body) = failure;
+                return Ok((status, later, Extension(spent), body).into_response());
             }
-            Err(failure) => return Err(views::refuse(failure)),
+            read => read?,
         };
-        let answer = app.views.answer(&actor.0, ready, known, &headers).await;
-        let mut response = answer.map_err(views::refuse)?;
+        let answer = app.views.answer(&actor.0, ready, known, &headers);
+        let mut response = answer.await?;
         if stale {
             let one = axum::http::HeaderValue::from_static("1");
             response.headers_mut().insert("ac-stale", one);
@@ -413,20 +406,15 @@ pub(super) async fn snapshot(
     if matches!(kind, "full" | "look") {
         return share::read(app, actor, selection, kind, known, screen, &headers).await;
     }
-    let turn = match kind {
-        "first" | "board" => Some(app.views.turn(kind).await),
-        _ => None,
-    };
+    let turn = app.views.turn(kind).await;
     let (tag, view) = blocking_value(move || {
-        let under = turn.as_ref().map_or(Under::Alone, Under::Turn);
-        let known = known.as_deref();
+        let (known, under) = (known.as_deref(), Under::Turn(&turn));
         build(&app, &actor, &selection, kind, known, &screen, under)
     })
     .await?;
-    let tag = [("etag", tag), ("vary", VARY.into())];
     Ok(match view {
-        Some(view) => (tag, Json(view)).into_response(),
-        None => (StatusCode::NOT_MODIFIED, tag).into_response(),
+        Some(view) => ([("etag", tag), ("vary", views::VARY.into())], Json(view)).into_response(),
+        None => views::unchanged(tag),
     })
 }
 

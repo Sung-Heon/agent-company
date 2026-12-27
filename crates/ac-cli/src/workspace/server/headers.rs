@@ -1,6 +1,6 @@
 use super::{Body, HeaderValue, HttpRequest, Next, Path, Response, State, StatusCode};
 use crate::workspace::{credentials, generated};
-use axum::{http::HeaderMap, response::IntoResponse};
+use axum::http::HeaderMap;
 
 pub(super) fn policy_for(
     assets: &Path,
@@ -91,27 +91,12 @@ pub(super) async fn apply(
     response
 }
 
-pub(super) async fn page(
-    app: std::sync::Arc<super::App>,
-    index: Vec<u8>,
-    headers: axum::http::HeaderMap,
-) -> axum::response::Response {
-    let accept = headers
-        .get("accept")
-        .and_then(|accept| accept.to_str().ok());
-    if accept.is_some_and(|accept| accept.contains("text/html")) {
-        app.views.opened();
-        axum::response::Html(index).into_response()
-    } else {
-        axum::http::StatusCode::NOT_FOUND.into_response()
-    }
+pub(in crate::workspace) fn bearer(headers: &HeaderMap) -> Option<&str> {
+    text(headers, "authorization")?.strip_prefix("Bearer ")
 }
 
-pub(in crate::workspace) fn bearer(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
+pub(super) fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok()
 }
 
 pub(in crate::workspace) fn acting(
@@ -120,8 +105,7 @@ pub(in crate::workspace) fn acting(
     actor: &str,
     acting: Option<&str>,
 ) -> super::Result<()> {
-    let proof = headers.get("acting-authorization");
-    let proof = match proof.and_then(|value| value.to_str().ok()) {
+    let proof = match text(headers, "acting-authorization") {
         Some(value) => credentials::authenticate(root, value)?,
         None => None,
     };
