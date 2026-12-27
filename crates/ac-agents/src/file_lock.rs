@@ -51,13 +51,14 @@ impl Drop for FileLock {
 }
 
 #[test]
-fn readers_share_a_lock_that_keeps_a_writer_out_until_the_last_one_ends() {
+fn readers_keep_a_writer_out_until_the_last_ends_even_while_a_copy_stays_open() {
     let file = tempfile::NamedTempFile::new().unwrap();
     let open = || file.reopen().unwrap();
     let first = FileLock::shared(open()).unwrap();
     let second = FileLock::attempt_shared(open()).unwrap();
     drop(first);
     assert!(FileLock::attempt(open()).is_err());
+    let _copy = second.try_clone().unwrap();
     drop(second);
     FileLock::attempt(open()).unwrap();
 }

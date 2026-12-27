@@ -105,13 +105,18 @@ fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
 }
 
 #[test]
-fn a_reading_changes_the_tag_only_when_its_time_runs_out() -> Result<()> {
+fn a_tag_stands_until_a_reading_has_run_out() -> Result<()> {
     let Some(root) = store_in_child_environment()? else {
         return Ok(());
     };
     let db = storage::database(&root.path().join("journal.sqlite3"))?;
     db.execute_batch("PRAGMA foreign_keys=OFF")?;
-    let read = || -> Result<(String, bool)> {
+    db.execute(
+        "INSERT INTO workspace_readings(source,subject,level,summary,since,observed_at,valid_seconds) VALUES ('worker','build','ok','','2026-01-01T00:00:00.000Z',strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hours'),86400)",
+        [],
+    )?;
+    let read = |valid: i64| -> Result<(String, bool)> {
+        db.execute("UPDATE workspace_readings SET valid_seconds=?1", [valid])?;
         let selection = Selection {
             session: None,
             viewer: Some("commander"),
@@ -123,22 +128,9 @@ fn a_reading_changes_the_tag_only_when_its_time_runs_out() -> Result<()> {
         let (tag, view) = conditional_snapshot(root.path(), selection, "", Some(1), |_| false)?;
         Ok((tag, view.unwrap().conditions[0].stale))
     };
-    let fresh = loop {
-        db.execute(
-            "REPLACE INTO workspace_readings(source,subject,level,summary,since,observed_at,valid_seconds) VALUES ('worker','build','ok','','2026-01-01T00:00:00.000Z',strftime('%Y-%m-%dT%H:%M:%fZ','now'),1)",
-            [],
-        )?;
-        let (tag, stale) = read()?;
-        if !stale {
-            break tag;
-        }
-    };
-    loop {
-        let (tag, stale) = read()?;
-        assert_eq!(tag != fresh, stale);
-        if stale {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    let (fresh, _) = read(86400)?;
+    assert_eq!(read(86400)?, (fresh.clone(), false));
+    let (late, stale) = read(1)?;
+    assert!(stale && late != fresh);
+    Ok(())
 }
