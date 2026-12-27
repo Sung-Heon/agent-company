@@ -1,5 +1,6 @@
 //! The installation decision read from the landing decision view; the rules are in Landing.lean.
-use super::{Result, generated, rows, screens};
+use super::{Result, generated, screens};
+use crate::landing::fields::rows;
 use serde_json::{Value, json};
 
 /// Whether the commander's linked answer to `q` chose exactly `option`, directly or by recognition.
