@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, Extension, Query, State},
-    http::{HeaderValue, Request as HttpRequest, StatusCode},
+    http::{HeaderMap, HeaderValue, Request as HttpRequest, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -245,8 +245,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let files = ServeDir::new(assets).fallback(get(async move |fields: axum::http::HeaderMap| {
-        headers::page(&opened, index.clone(), &fields)
+    let files = ServeDir::new(assets).fallback(get(async move |fields: HeaderMap| {
+        if headers::text(&fields, "accept").is_none_or(|accept| !accept.contains("text/html")) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        opened.opened();
+        axum::response::Html(index).into_response()
     }));
     let app = Router::new()
         .nest("/agent-company/api", api)
@@ -333,7 +337,7 @@ async fn authenticate(
 async fn command(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     Json(input): Json<ClientRequest>,
 ) -> ApiResult {
     blocking(move || {

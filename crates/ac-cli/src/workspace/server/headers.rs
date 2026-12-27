@@ -1,6 +1,6 @@
 use super::{Body, HeaderValue, HttpRequest, Next, Path, Response, State, StatusCode};
 use crate::workspace::{credentials, generated};
-use axum::{http::HeaderMap, response::IntoResponse};
+use axum::http::HeaderMap;
 
 pub(super) fn policy_for(
     assets: &Path,
@@ -89,15 +89,6 @@ pub(super) async fn apply(
     }
     headers.insert("content-security-policy", policy);
     response
-}
-
-pub(super) fn page(views: &super::views::Views, index: Vec<u8>, headers: &HeaderMap) -> Response {
-    if text(headers, "accept").is_some_and(|accept| accept.contains("text/html")) {
-        views.opened();
-        axum::response::Html(index).into_response()
-    } else {
-        StatusCode::NOT_FOUND.into_response()
-    }
 }
 
 pub(in crate::workspace) fn bearer(headers: &HeaderMap) -> Option<&str> {
