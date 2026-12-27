@@ -1,5 +1,19 @@
+import type { ThreadsListing } from '../threads/threads.ts';
 import type { Session } from '../../../vendor/overlord/web/src/protocol';
-import type { Listing, Machine } from '../page/workspace.ts';
+
+export interface MachineWork { task: string; report: string; reported_at: string; seat_start: boolean | null }
+export interface Machine {
+  host: string; local: boolean; checked_at: number | null; fresh: boolean;
+  facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null; load_per_mille?: number; cpus?: number } | null;
+  agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; skipped?: boolean; last: MachineWork | null; test: MachineWork | null }[];
+  members?: MachineMember[];
+}
+export interface MachineMember {
+  slot: number; agent: string | null; name: string | null; task: string | null; sortie: string | null;
+  class: 'running' | 'unknown' | 'candidate' | 'recovered'; kinds: ('log' | 'cpu' | 'head' | 'turn')[]; advanced_at: number; sampled_at: number;
+}
+export interface Seat { machines?: Machine[]; enabled: boolean; skip: string[]; models?: Record<string, string[]>; unknown_skip?: string[]; version: number }
+export interface WorkerListing extends ThreadsListing { seat?: Seat; home?: { machines?: string[] }; scope?: string }
 
 type Agent = Machine['agents'][number];
 export type Verdict = [reason: string, explanation: string];
@@ -50,7 +64,7 @@ export function load(m: Machine): number | undefined {
   return value == null ? undefined : Math.round(value / 10);
 }
 
-export function overloaded(data: Listing, m: Machine): boolean {
+export function overloaded(data: WorkerListing, m: Machine): boolean {
   return !!data.home?.machines?.some(line => {
     const [host, ...parts] = line.split(' · ');
     return host === m.host && parts.includes('overloaded');

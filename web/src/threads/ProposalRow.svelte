@@ -2,8 +2,8 @@
   import ReviewEvidence from './ReviewEvidence.svelte';
   import Notice from '../shared/Notice.svelte';
   import Rest from './Rest.svelte';
-  import type { Proposal, Workspace } from '../page/workspace.ts';
-  let { root, token, proposal, data }: { root: string; token: string; proposal: Proposal; data: Workspace } = $props();
+  import type { Proposal, ThreadsState } from './threads.ts';
+  let { root, token, proposal, data }: { root: string; token: string; proposal: Proposal; data: ThreadsState } = $props();
   let open = $state(false), retry = $state(0);
   let loaded = $state<{ id: string; thread: string; digest: string; content: string; html: string } | null>(null);
   let error = $state(false), loading = $state(false);

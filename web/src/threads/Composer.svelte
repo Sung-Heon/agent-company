@@ -1,16 +1,18 @@
 <script lang="ts">
   import { type Snippet, onDestroy, tick, untrack } from 'svelte';
-  import AnswerInput from '../shared/AnswerInput.svelte';
+  import AnswerInput from './AnswerInput.svelte';
   import ComposerFrame from './ComposerFrame.svelte';
   import Message from './Message.svelte';
   import { boundary, keyboardDock, keyboardSurface, moveCaret } from '../shared/keyboard.svelte.ts';
-  import HideKeyboard from '../shared/HideKeyboard.svelte';
+  import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import Notice from '../shared/Notice.svelte';
-  import { noticeInput } from '../shared/noticeInput.ts';
+  import { noticeInput } from './noticeInput.ts';
   import { attach as arrive, composeKey, giveBack, keep as store, read, receive, record, recorded, uploads, words as wordsOf, type Held } from './drafts.svelte.ts';
   import { answerTarget, type AnswerTarget } from './answer-target.svelte.ts';
-  import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from '../page/workspace.ts';
+  import { attachments, contextOf, pressed, type Outbox } from './outbox.ts';
+  import type { ImageRef } from '../shared/basics.ts';
+  import type { Target, Draft } from './threads.ts';
   let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string } = $props();
   let body = $state('');
   import { browserTimings } from '../shared/browserTimings.svelte.ts';

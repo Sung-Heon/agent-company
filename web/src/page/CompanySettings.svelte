@@ -4,12 +4,14 @@
   import { loadLocalSettings, pushSettingsToHosts, saveLocalSettings, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import Notice from '../shared/Notice.svelte';
   import PushSettings from './PushSettings.svelte';
-  import SettingRow from '../shared/SettingRow.svelte';
-  import ViewportReading from '../shared/ViewportReading.svelte';
+  import SettingRow from './SettingRow.svelte';
+  import ViewportReading from './ViewportReading.svelte';
   import { verdict } from '../worker/readiness.ts';
   import type { SettingEdits } from './settingEdits.svelte.ts';
-  import { chooseTheme, storedTheme, themeKept, type Theme } from '../shared/theme.ts';
-  import { actorName, isFirst, type First, type Machine, type Workspace } from './workspace.ts';
+  import { chooseTheme, storedTheme, themeKept, type Theme } from './theme.ts';
+  import { actorName } from '../threads/threads.ts';
+  import { isFirst, type First, type Workspace } from './workspace.ts';
+  import type { Machine } from '../worker/readiness.ts';
 
   let { data, edits, settings = $bindable(), root, endpoint, token, wide, online, version, notice, whole, disconnect, onclose }: {
     data: First | Workspace; edits: SettingEdits; settings: AppSettings; root: string; endpoint: string; token: string; wide: boolean; online: boolean; version: string; notice: Snippet;

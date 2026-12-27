@@ -1,5 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { ImageRef, Outbox, Sent } from '../page/workspace.ts';
+import type { ImageRef } from '../shared/basics.ts';
+import type { Outbox, Sent } from './outbox.ts';
 
 export type Words = { body: string; images: ImageRef[] };
 export type Held = Words & { id: string };

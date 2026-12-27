@@ -2,8 +2,8 @@
   import { drawMessage, readMessage, type Link } from '../shared/messageText.ts';
   import { mentions } from './wikiLinks.ts';
   import type { readerLinks } from './readerLinks.ts';
-  import type { Listing } from '../page/workspace.ts';
-  let { text, links, data, root = '', repo, names = false }: { text: string; links?: ReturnType<typeof readerLinks>; data?: Listing; root?: string; repo?: string | null; names?: boolean } = $props();
+  import type { ThreadsListing } from './threads.ts';
+  let { text, links, data, root = '', repo, names = false }: { text: string; links?: ReturnType<typeof readerLinks>; data?: ThreadsListing; root?: string; repo?: string | null; names?: boolean } = $props();
   const blocks = $derived(readMessage(text));
   const base = $derived(repo ? { repo, path: '' } : undefined);
   function parts(value: string): { title: string; link?: Link }[] {

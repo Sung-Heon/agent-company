@@ -11,7 +11,7 @@
   import Plots from '../board/Plots.svelte'; import Products from '../board/Products.svelte';
   import Records from '../board/Records.svelte';
   import Zoom from '../board/Zoom.svelte';
-  import { restoreMenuFocus } from '../shared/menu-focus.ts';
+  import { restoreMenuFocus } from '../page/menu-focus.ts';
   import Notice from '../shared/Notice.svelte';
   import Sidebar from '../page/Sidebar.svelte';
   import RailPanel from '../worker/RailPanel.svelte';
@@ -23,16 +23,22 @@
   import Waiting from '../board/Waiting.svelte';
   import Links from '../page/Links.svelte'; import WorkSummary from '../board/WorkSummary.svelte'; import ResponsePerformance from '../page/ResponsePerformance.svelte';
   import RepositoryFiles from '../threads/RepositoryFiles.svelte';
-  import { rememberOverlord } from '../shared/theme.ts';
-  import { applyChange } from '../shared/screenMerge.ts'; import { bySilence } from '../shared/silence.ts'; import { updateFavicon } from '../shared/favicon.ts';
+  import { rememberOverlord } from '../page/theme.ts';
+  import { applyChange, carry, stillBuilding, workspaceAccessKey, isFirst, type First, type Listing, type Workspace } from '../page/workspace.ts';
+  import { asksOf, boardKeyOf, heldBy, nextThread, lacking, type Held, scopeOfPath, threadOfPath, type Intent } from '../threads/boardScope.ts';
+  import { actorName, addressOf, keyOfTarget, placeOf, repositoryAddress, repositoryOf, segmentOf, targetKey, type Question, type Target, type Draft } from '../threads/threads.ts';
+  import { isScreen, mergeScreen, screenHeaders } from '../threads/screenMerge.ts';
+  import { boardOf } from '../board/board.ts';
+  import { outgoingComments, pressed, type Departing, type Outbox, type Submission, type SavedSubmission, type Sent, draftStore } from '../threads/outbox.ts';
+  import { cachedRead, inside, narrow } from '../shared/basics.ts'; import { bySilence } from '../page/silence.ts'; import { updateFavicon } from '../page/favicon.ts';
   import { pushTargetMatches, pushTargetMessage } from '../page/pushTargets.ts';
-  import { loadOverlordFonts } from '../shared/fonts.ts';
+  import { loadOverlordFonts } from '../page/fonts.ts';
   import Reader, { readerRoute } from '../threads/Reader.svelte';
   import { downloadWiki, publication } from '../threads/wikiLinks.ts'; import { identityReader } from '../page/identity.ts';
   import Delivery from '../delivery/Delivery.svelte'; import InputStatus from '../delivery/InputStatus.svelte'; import { messageDelivery, written as notSent } from '../delivery/input-status.ts';
   import ThreadPane from '../threads/ThreadPane.svelte'; import TerminalPanel from '../terminal/TerminalPanel.svelte'; import { terminals } from '../terminal/terminal.svelte.ts';
-  import { asksOf, boardKeyOf, carry, heldBy, nextThread, lacking, type Held, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../threads/boardScope.ts';
-  import { wantedThreads } from '../threads/wants.svelte.ts'; import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, boardOf, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, targetKey, type Departing, type Draft, type First, type Listing, type Outbox, type Question, type Submission, type SavedSubmission, type Sent, type Target, type Workspace, cachedRead, draftStore, narrow } from '../page/workspace.ts';
+  
+  import { wantedThreads } from '../threads/wants.svelte.ts'; 
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide)); setContext('connected', () => connected);
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -467,7 +473,7 @@
       {:else if scope && zoomed !== scope}<h1>{zoomedBoard?.title}</h1><p class="muted">Loading this board…</p>{:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<button type="button" class="files" onclick={() => { drop(); filesRepo = repo; }}>Files</button>{/if}
         {#if !zoomedBoard}
-          {#if repo}<div class="repo-heading"><a href={root} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); company(); }}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
+          {#if repo}<div class="repo-heading"><a href={root} onclick={e => inside(e, company)}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
           <Decisions bind:this={fullDecisions} fresh={wholeNow} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={repo ? undefined : alerts} />
           <WorkSummary {data} {root} {open} zoom={zoomTo} {repo} settings={openSettings} /><Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {repo} />

@@ -3,8 +3,11 @@
   import InputStatus from '../delivery/InputStatus.svelte';
   import { oneLine } from '../shared/messageText.ts';
   import { inputStatus, written } from '../delivery/input-status.ts';
-  import { actorName, frameOf, isLandingRecord, lastWords, stamp, threadTitle, type Board, type Outbox, type SavedSubmission, type Workspace } from '../page/workspace.ts';
-  let { details, data, board, selected, open, outbox, connected, pending, busy }: { details?: Snippet; data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox } = $props();
+  import { actorName, frameOf, isLandingRecord, threadTitle } from '../threads/threads.ts';
+  import { lastWords, type Board, type BoardState } from './board.ts';
+  import { stamp } from '../shared/basics.ts';
+  import type { Outbox, SavedSubmission } from '../threads/outbox.ts';
+  let { details, data, board, selected, open, outbox, connected, pending, busy }: { details?: Snippet; data: BoardState; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox } = $props();
   let canvasWidth = $state(534);
   const columns = $derived(Math.max(1, Math.floor((canvasWidth + 8) / 246)));
   let positions = $state<Record<string, { x: number; y: number }>>({});

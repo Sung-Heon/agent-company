@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { enrollOverlord, forgetPushDevice, pushDevice, readPushSettings, savePushSettings, type PushRoute, type PushSettings, type PushStatus } from './push.ts';
   import Notice from '../shared/Notice.svelte';
-  import SettingRow from '../shared/SettingRow.svelte';
+  import SettingRow from './SettingRow.svelte';
   let { endpoint, root, token, overlord }: { endpoint: string; root: string; token: string; overlord?: string } = $props();
   let device = $state('');
   let settings = $state<PushSettings>({ route: 'off', decisions: true, comments: true });

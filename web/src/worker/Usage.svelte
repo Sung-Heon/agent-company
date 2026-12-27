@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { addressOf, placeOf, type Listing } from '../page/workspace.ts';
+  import { addressOf, placeOf } from '../threads/threads.ts';
+  import type { WorkerListing } from './readiness.ts';
   import Notice from '../shared/Notice.svelte';
-  let { root, token, data }: { root: string; token: string; data: Listing } = $props();
+  let { root, token, data }: { root: string; token: string; data: WorkerListing } = $props();
   type Group = {
     role: string; owner: string; cli: string; provider: string; model: string; at: number; partial: boolean;
     input: number | null; read: number | null; write: number | null; output: number | null; noncached: number | null;

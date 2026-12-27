@@ -7,9 +7,10 @@
   import { quotaColors, quotaWindow, resetIn, type QuotaWindow } from '../../../vendor/overlord/web/src/quotas';
   import { condition, creditError, creditLabel, iso, surveyState, usd, type Account, type Credit, type Limits } from './limits.ts';
   import { activity, load, overloaded, verdict } from './readiness.ts';
-  import { parentTitle, type Listing, type Machine, type MachineMember, type MachineWork } from '../page/workspace.ts';
+  import { parentTitle } from '../threads/threads.ts';
+  import type { WorkerListing, Machine, MachineMember, MachineWork } from './readiness.ts';
   import Notice from '../shared/Notice.svelte';
-  let { data, limits, sessions, now, failed = false, open, reach }: { data: Listing; limits?: Limits; sessions?: ReadonlyMap<string, readonly Session[] | null>; now: number; failed?: boolean; open: (thread: string) => void; reach?: Snippet<[Machine]> } = $props();
+  let { data, limits, sessions, now, failed = false, open, reach }: { data: WorkerListing; limits?: Limits; sessions?: ReadonlyMap<string, readonly Session[] | null>; now: number; failed?: boolean; open: (thread: string) => void; reach?: Snippet<[Machine]> } = $props();
   type Agent = Machine['agents'][number];
 
   const machines = $derived(data.seat?.machines ?? []);

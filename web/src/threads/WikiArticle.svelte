@@ -4,7 +4,7 @@
   import { repositoryRequest } from './repositoryRequest.ts';
   import Message from './Message.svelte';
   import { oneLine } from '../shared/messageText.ts';
-  import CopyMarkdown from '../shared/CopyMarkdown.svelte';
+  import CopyMarkdown from './CopyMarkdown.svelte';
   import ReaderRecord from './ReaderRecord.svelte';
   import WikiContents from './WikiContents.svelte';
   import { publicationLabel, rememberReading } from './publicationReading.ts';
@@ -12,11 +12,12 @@
   import Notice from '../shared/Notice.svelte';
   import Rest from './Rest.svelte';
   import { covers } from './boardScope.ts';
+  import type { ThreadsState } from './threads.ts';
   import { findMessages, heard, type FoundMessage } from './find.ts';
   import { conversation, publication, wikiAddress, wikiSource } from './wikiLinks.ts';
-  import type { Workspace } from '../page/workspace.ts';
+  
   let { root, data, id, download, disabled, reader }: {
-    root: string; data: Workspace | null; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
+    root: string; data: ThreadsState | null; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
       url: URL; origin?: 'Files' | 'Links' | 'Back'; depth: number; links: ReturnType<typeof readerLinks>; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; ready: (el: HTMLElement) => void | (() => void);
       back: boolean; forward: boolean;
     };

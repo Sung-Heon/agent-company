@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { latestReport, type Proposal, type Workspace } from '../page/workspace.ts';
-  let { proposal, data }: { proposal: Proposal | undefined; data: Workspace } = $props();
+  import { latestReport, type Proposal, type ThreadsState } from './threads.ts';
+  let { proposal, data }: { proposal: Proposal | undefined; data: ThreadsState } = $props();
   const target = $derived(data.threads.find(t => t.id === proposal?.thread)?.target);
   const head = $derived(target?.kind === 'task' ? latestReport(data, target.id)?.commit : null);
 </script>

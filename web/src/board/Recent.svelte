@@ -1,10 +1,13 @@
 <script lang="ts">
   import { boardKeyOf } from '../threads/boardScope.ts';
+  import { actorName, addressOf, inTerminal } from '../threads/threads.ts';
+  import { clock, inside, stamp } from '../shared/basics.ts';
+  import type { BoardListing, Said, BoardState } from './board.ts';
   import { STATES, taskState } from './goals.ts';
   import { oneLine } from '../shared/messageText.ts';
   import Notice from '../shared/Notice.svelte';
-  import { actorName, addressOf, clock, inside, inTerminal, stamp, type First, type Said, type Workspace } from '../page/workspace.ts';
-  let { data, root, open, failed }: { failed: boolean; data: First | Workspace; root: string; open: (thread: string, answer?: string) => void } = $props();
+  
+  let { data, root, open, failed }: { failed: boolean; data: BoardListing | BoardState; root: string; open: (thread: string, answer?: string) => void } = $props();
   const line = (text: string) => oneLine(text) || 'Attached image';
   const ENDS: Record<string, string> = { accepted: 'Accepted', cancelled: 'Cancelled' };
   function doing(work: NonNullable<Said['work']>) {

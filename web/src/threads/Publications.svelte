@@ -1,11 +1,11 @@
 <script lang="ts">
   import Notice from '../shared/Notice.svelte';
-  import type { Publication, Workspace } from '../page/workspace.ts';
+  import type { Publication, ThreadsState } from './threads.ts';
   import { wikiAddress } from './wikiLinks.ts';
   import { excerpt, publicationLabel } from './publicationReading.ts';
   import { wantShownPages } from './wants.svelte.ts';
 
-  let { data, root, links }: { data: Workspace; root: string; links: Workspace['links'] } = $props();
+  let { data, root, links }: { data: ThreadsState; root: string; links: ThreadsState['links'] } = $props();
   const drawn = wantShownPages(() => data);
   const pages = $derived.by(() => {
     const addresses = new Set(links.map(link => root + link.page));

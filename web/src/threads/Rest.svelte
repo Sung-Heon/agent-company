@@ -1,10 +1,11 @@
 <script lang="ts">
   import { getContext } from 'svelte';
   import { covers } from './boardScope.ts';
+  import type { ThreadsState } from './threads.ts';
   import Notice from '../shared/Notice.svelte';
   import { wantThreads } from './wants.svelte.ts';
-  import type { Workspace } from '../page/workspace.ts';
-  let { data, thread, tag = 'p' }: { data: Workspace; thread?: string; tag?: string } = $props();
+  
+  let { data, thread, tag = 'p' }: { data: ThreadsState; thread?: string; tag?: string } = $props();
   wantThreads(() => thread && !covers(data, thread) ? [thread] : []);
   const connected = getContext<(() => boolean) | undefined>('connected');
 </script>

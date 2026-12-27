@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import MessageImage from '../shared/MessageImage.svelte';
-  import { actorName, type Comment, type Workspace } from '../page/workspace.ts';
+  import MessageImage from './MessageImage.svelte';
+  import { actorName, type Comment, type ThreadsState } from './threads.ts';
   // Where the surrounding view draws message pictures, load draws this record's too.
-  let { data, record, load, controls, editing = false }: { data: Workspace; record: Comment; controls?: Snippet<[Comment]>; editing?: boolean; load?: (id: string) => Promise<string> } = $props();
+  let { data, record, load, controls, editing = false }: { data: ThreadsState; record: Comment; controls?: Snippet<[Comment]>; editing?: boolean; load?: (id: string) => Promise<string> } = $props();
   const at = $derived(new Date(record.recorded_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
 </script>
 <details class="landing-record" data-comment={record.id}>

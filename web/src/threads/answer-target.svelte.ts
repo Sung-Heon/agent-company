@@ -1,11 +1,12 @@
 import { getContext, tick } from 'svelte';
 import { covers } from './boardScope.ts';
+import { attachments, type Outbox, type SavedSubmission, type Submit } from './outbox.ts';
+import type { Question, ThreadsState } from './threads.ts';
 import { answerKey, composeKey, keep, lostImage, read, readable, recorded, recordsUnder, unsent, uploads, words as wordsOf, type Words } from './drafts.svelte.ts';
 import { oneLine } from '../shared/messageText.ts';
-import { attachments, type Outbox, type Question, type SavedSubmission, type Submit, type Workspace } from '../page/workspace.ts';
 
 type Input = { words: () => Words; spend: (sent: Words, done?: boolean) => void; stow: () => Promise<void>; focus: () => void };
-type Source = { data: Workspace; thread: string; send: Submit; outbox: Outbox; pending: SavedSubmission | null };
+type Source = { data: ThreadsState; thread: string; send: Submit; outbox: Outbox; pending: SavedSubmission | null };
 
 const report = 'report:', reports = '.report.';
 const unsaved = 'What you wrote here is still being saved. Choose again when that is done.';

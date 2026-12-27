@@ -1,7 +1,9 @@
 <script lang="ts">
   import Notice from '../shared/Notice.svelte';
-  import { addressOf, placeOf, threadTitle, inside, type Listing } from '../page/workspace.ts';
-  let { data, root, open, zoom, settings, repo = '' }: { repo?: string; settings: () => void; data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
+  import { addressOf, placeOf, threadTitle } from '../threads/threads.ts';
+  import { inside } from '../shared/basics.ts';
+  import type { BoardListing } from './board.ts';
+  let { data, root, open, zoom, settings, repo = '' }: { repo?: string; settings: () => void; data: BoardListing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
   const home = $derived(data.home), stalled = $derived(home?.stalled), receiver = $derived(stalled?.main_receiver);
   const requests = $derived((home?.requests ?? []).flatMap(id => data.threads.filter(t => t.id === id)));
   const asked = $derived(repo ? 0 : (home?.requests?.length ?? 0) + (home?.requests_more ?? 0));

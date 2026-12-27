@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Square } from '../page/workspace.ts';
+  import type { Square } from './board.ts';
   let { squares }: { squares: Square[] } = $props();
   const glyph: Record<Square, string> = { met: '■', unmet: '□', undecided: '■', dropped: '□' };
   const word: Record<Square, string> = { met: 'met', unmet: 'not met', undecided: 'undecided', dropped: 'dropped' };

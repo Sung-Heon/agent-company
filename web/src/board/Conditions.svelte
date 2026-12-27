@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { actorName, clock, type Workspace, type Condition } from '../page/workspace.ts';
-  let { data, subjects }: { data: Workspace; subjects?: string[] } = $props();
+  import { actorName } from '../threads/threads.ts';
+  import { clock } from '../shared/basics.ts';
+  import type { BoardState, Condition } from './board.ts';
+  let { data, subjects }: { data: BoardState; subjects?: string[] } = $props();
   const all = $derived((data.conditions ?? []).filter(c => !subjects || subjects.includes(c.subject)).sort((a, b) => {
     const order: Record<string, number> = { attention: 0, unknown: 1, ok: 2 };
     const d = (order[a.level] ?? 3) - (order[b.level] ?? 3);

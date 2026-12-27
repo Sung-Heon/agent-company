@@ -1,8 +1,10 @@
 <script lang="ts">
   import { inputStatus } from './input-status.ts';
-  import type { SavedSubmission, Thread, Workspace } from '../page/workspace.ts';
+  import type { SavedSubmission } from '../threads/outbox.ts';
+  import type { Thread } from '../threads/threads.ts';
+  import type { DeliveryState } from './input-status.ts';
   import Notice from '../shared/Notice.svelte';
-  let { data, thread, connected, pending, busy, compact = false }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; compact?: boolean } = $props();
+  let { data, thread, connected, pending, busy, compact = false }: { data: DeliveryState; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; compact?: boolean } = $props();
   const local = $derived(pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id);
   const status = $derived(inputStatus(data, thread, local ? pending?.previousComment ?? null : undefined));
 </script>

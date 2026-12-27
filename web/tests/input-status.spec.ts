@@ -2,7 +2,7 @@ import { test, expect, type Locator } from '@playwright/test';
 import { Fixture, wake } from './workspace-fixture.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { DeliveryAttempt } from '../src/page/workspace.ts';
+import type { DeliveryAttempt } from '../src/delivery/input-status.ts';
 
 async function expectUpdate(target: Locator, label: string) {
   await wake(target.page());

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { clock as stamped } from './workspace.ts';
+  import { clock as stamped } from '../shared/basics.ts';
   let { endpoint, token }: { endpoint: string; token: string } = $props();
   type Sample = { at: number; view: string; encoding: string; build_ms: number; first_ms: number; raw_bytes: number; encoded_bytes: number };
   type Report = { level: 'unknown' | 'ok' | 'warning' | 'attention'; stale: boolean; trend?: Sample[] };

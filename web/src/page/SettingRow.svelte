@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import Notice from './Notice.svelte';
+  import Notice from '../shared/Notice.svelte';
   let { title, said = '', saving = false, failed = '', children }: { title: string; said?: string; saving?: boolean; failed?: string; children?: Snippet } = $props();
 </script>
 

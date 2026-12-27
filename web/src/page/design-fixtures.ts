@@ -2,7 +2,11 @@
 import { AGENTS } from '../../../vendor/overlord/web/src/design-agents';
 import type { State } from '../board/goals.ts';
 import { written } from '../delivery/input-status.ts';
-import type { Comment, Condition, Draft, KnowledgeBasis, Machine, Outbox, Question, Square, Thread, Workspace } from './workspace.ts';
+import type { Comment, KnowledgeBasis, Question, Thread, Draft } from '../threads/threads.ts';
+import type { Condition, Square } from '../board/board.ts';
+import type { Outbox } from '../threads/outbox.ts';
+import type { Machine } from '../worker/readiness.ts';
+import type { Workspace } from './workspace.ts';
 
 const at = (minute: number) => `2026-12-09T09:${String(minute).padStart(2, '0')}:00.000Z`;
 const source = { session: 'atlas', event: 'atlas', snapshot: 'atlas' };

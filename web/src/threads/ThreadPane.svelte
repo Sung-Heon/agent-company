@@ -9,18 +9,20 @@
   import Composer from './Composer.svelte';
   import ConnectTerminal from './ConnectTerminal.svelte';
   import { AnswerTarget } from './answer-target.svelte.ts';
-  import MessageImage from '../shared/MessageImage.svelte';
+  import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from '../shared/Notice.svelte';
   import Rest from './Rest.svelte';
   import { covers } from './boardScope.ts';
+  import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, productOfThread, threadTitle, workOf, reviewLine, type Comment, type Target, type Thread, type ThreadsState } from './threads.ts';
+  import { inside, clock, type ImageRef } from '../shared/basics.ts';
+  import type { Outbox, SavedSubmission, Submit } from './outbox.ts';
   import type { Report, Task } from '../journal/journal.ts';
   import Message from './Message.svelte';
   import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
-  import { productOfThread } from '../board/products.ts';
-  import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, clock, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from '../page/workspace.ts';
-  let { delivery, delivered, status, recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { delivery: Snippet; delivered: (message: Comment) => string; status: Snippet; recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
+  
+  let { delivery, delivered, status, recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { delivery: Snippet; delivered: (message: Comment) => string; status: Snippet; recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: ThreadsState; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
   let mode = $state('conversation');
   const held = untrack(() => thread.id);
@@ -105,7 +107,7 @@
 
 {#snippet report(message: Comment)}{@const { one, card } = cards.get(`ws-${message.id}`)!}{@render reportCard(one, card)}{/snippet}
 {#snippet reportCard(one: Task, card: Report)}
-  {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
+  {@const taskRepo = workOf(data, one.id)?.repository ?? repo}
   {@const state = preview(card.commit)}
   {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
   <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
@@ -133,7 +135,7 @@
   {/each}
   {/each}
 {/snippet}
-{#snippet wholeTask(id: string, what: string)}{@const whole = conversation(data, root, id)}{#if whole && id !== thread.id}<p class="muted">Shortened here. <a href={whole.href} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); open(id); }}>Read the whole {what} ↗</a></p>{/if}{/snippet}{#snippet referenceLink(text: string, repository: string | null | undefined)}
+{#snippet wholeTask(id: string, what: string)}{@const whole = conversation(data, root, id)}{#if whole && id !== thread.id}<p class="muted">Shortened here. <a href={whole.href} onclick={e => inside(e, () => open(id))}>Read the whole {what} ↗</a></p>{/if}{/snippet}{#snippet referenceLink(text: string, repository: string | null | undefined)}
   {#if !text.startsWith('/') && references.prose(text, repository).some(part => part.link)}
     <code>{#each references.prose(text, repository) as part}{#if part.link}<a data-sveltekit-reload data-reader href={part.link.href} title={part.link.title}>{part.title}</a>{:else}{part.title}{/if}{/each}</code>
   {:else if fileLink(data, text, here)}
@@ -157,7 +159,7 @@
     {#if mode === 'conversation'}
       <div use:track={reading}>
       {#each tasks as one (one.id)}
-        <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
+        <section class="reports" aria-label="Work reports"><p class="work-head">Work · {workOf(data, one.id)?.label}</p>
           {#if thread.target.kind === 'task' && thread.target.id === one.id && one.revisions.at(-1)?.requirements}<details><summary>What was asked</summary><div class="prose"><Message text={one.revisions.at(-1)!.requirements} links={references} {data} {root} {repo} /></div></details>{/if}
           {#if !one.reports.length}<p class="muted" class:unsaid={filling}>No report yet.</p>{/if}
           {#each filling ? [] : one.reports.filter(r => !told.has(r.id)).reverse() as card (card.id)}{@render reportCard(one, card)}{/each}</section>

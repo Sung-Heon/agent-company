@@ -3,7 +3,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { covers, heldBy, lacking } from '../src/threads/boardScope.ts';
-import { mergeScreen, screenHeaders, workspaceAccessKey, type Workspace } from '../src/page/workspace.ts';
+import { mergeScreen, screenHeaders } from '../src/threads/screenMerge.ts';
+import { workspaceAccessKey, type Workspace } from '../src/page/workspace.ts';
+
 import { join } from 'node:path';
 import { stood } from './comment-fixture.ts';
 import { Fixture, wake } from './workspace-fixture.ts';

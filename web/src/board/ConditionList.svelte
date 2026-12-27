@@ -1,6 +1,6 @@
 <script lang="ts">
   import Squares from './Squares.svelte';
-  import type { Goal } from '../page/workspace.ts';
+  import type { Goal } from './board.ts';
   let { conditions }: { conditions: Goal['work'][number]['conditions'] } = $props();
 </script>
 

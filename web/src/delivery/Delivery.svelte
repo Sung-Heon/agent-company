@@ -1,7 +1,8 @@
 <script lang="ts">
   import { sent, waiting } from './input-status.ts';
-  import { actorName, type Workspace, type Thread } from '../page/workspace.ts';
-  let { data, thread }: { data: Workspace; thread: Thread } = $props();
+  import { actorName, type Thread } from '../threads/threads.ts';
+  import type { DeliveryState } from './input-status.ts';
+  let { data, thread }: { data: DeliveryState; thread: Thread } = $props();
   const attempts = $derived(data.delivery.attempts.filter(a => a.thread === thread.id).slice().reverse());
   const recipients = $derived(data.delivery.pending.filter(p => p.thread === thread.id));
   const any = $derived(attempts.length || recipients.length);

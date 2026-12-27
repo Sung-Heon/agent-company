@@ -3,11 +3,12 @@
   import Message from '../threads/Message.svelte';
   import { firstLine, oneLine } from '../shared/messageText.ts';
   import DecisionSubject from '../threads/DecisionSubject.svelte';
-  import { productOfThread } from './products.ts';
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { actorName, addressOf, elapsed, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, inside, type Listing, type Question, type Target, type Workspace } from '../page/workspace.ts';
+  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, productOfThread, repositoryAddress, threadTitle, type Question, type Target } from '../threads/threads.ts';
+  import { elapsed, inside } from '../shared/basics.ts';
+  import type { BoardListing, BoardState } from './board.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
-  let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: Snippet<[Listing, boolean]>; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => void; follow?: (question: Question, open: boolean) => void; archive?: BoardState; loadHistory?: () => void; data: BoardListing; push?: Snippet<[BoardListing, boolean]>; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
   export function showHistory() { expanded = true; }
   const reviewing = $derived(expanded && !!archive);

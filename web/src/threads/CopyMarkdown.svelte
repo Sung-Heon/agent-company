@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Notice from './Notice.svelte';
+  import Notice from '../shared/Notice.svelte';
   let { source }: { source: string | ((signal: AbortSignal) => Promise<string>) } = $props();
   const leaving = new AbortController();
   $effect(() => () => leaving.abort());

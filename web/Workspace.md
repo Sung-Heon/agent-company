@@ -492,7 +492,7 @@ Opening the page refreshes on reconnect or return from suspension.
 Every board read asks for narrow screen data and merges changed rows.
 The controller sends [only differences](src/shared/screenMerge.ts) from the last received answer.
 A board change on a 1 MB/s link does not wait behind a board-sized response or raise the reconnect notice.
-A read is lost only after [ten seconds without a byte](src/shared/silence.ts), however long the answer takes.
+A read is lost only after [ten seconds without a byte](src/page/silence.ts), however long the answer takes.
 Background pages count none and restart on return, and an answer still building is waited without notice.
 
 The open conversation receives full new messages and corrections in bounded contiguous cursor order, saying the rest is loading while more remain.

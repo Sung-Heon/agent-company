@@ -4,10 +4,11 @@
   import Notice from '../shared/Notice.svelte';
   import Rest from './Rest.svelte';
   import { covers } from './boardScope.ts';
+  import type { Thread, ThreadsState } from './threads.ts';
   import ProposalRow from './ProposalRow.svelte';
   import { wikiAddress } from './wikiLinks.ts';
-  import type { Thread, Workspace } from '../page/workspace.ts';
-  let { root, token, data, thread, download, disabled }: { root: string; token: string; data: Workspace; thread: Thread; download: (id: string, title: string) => Promise<void>; disabled: boolean } = $props();
+  
+  let { root, token, data, thread, download, disabled }: { root: string; token: string; data: ThreadsState; thread: Thread; download: (id: string, title: string) => Promise<void>; disabled: boolean } = $props();
   let oldDraft = $state('');
   const proposals = $derived(data.wiki.proposals.filter(p => p.thread === thread.id));
   const publications = $derived(data.wiki.publications.filter(p => p.thread === thread.id));

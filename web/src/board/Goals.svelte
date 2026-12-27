@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Cells from '../shared/Cells.svelte';
+  import Cells from './Cells.svelte';
   import { goalOutcomeLabel } from '../journal/outcome.ts';
   import { oneLine } from '../shared/messageText.ts';
   import { cardsOf, homeOf, rowsOf, STATES, tallyOf, week, type Card, type Row, type Tally } from './goals.ts';
-  import { actorName, addressOf, elapsed, repositoryAddress, inside, parentTitle, type CheckHold, type CheckItem, type GoalCheck, type Listing } from '../page/workspace.ts';
-  let { data, root, zoom, enter, open, repo = '' }: { data: Listing; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
+  import { actorName, addressOf, repositoryAddress, parentTitle } from '../threads/threads.ts';
+  import { elapsed, inside } from '../shared/basics.ts';
+  import type { CheckHold, CheckItem, GoalCheck, BoardListing } from './board.ts';
+  let { data, root, zoom, enter, open, repo = '' }: { data: BoardListing; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
   let width = $state(0), clock = $state(Date.now()), opened = $state<string[]>([]);
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const cards = $derived(cardsOf(data, repo).map(goal => ({ goal, tally: tallyOf(data, goal), days: week(goal, clock) })));

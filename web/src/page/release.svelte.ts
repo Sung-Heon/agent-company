@@ -1,7 +1,7 @@
 import { version } from '$app/env';
 import { position, restore } from '../shared/reading.ts';
-import { smallerPicture } from '../shared/shrink.ts';
-import type { ImageRef } from './workspace.ts';
+import { smallerPicture } from './shrink.ts';
+import type { ImageRef } from '../shared/basics.ts';
 
 const attemptKey = 'ac.release.attempt';
 const positionKey = 'ac.release.position';

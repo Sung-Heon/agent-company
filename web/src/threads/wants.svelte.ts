@@ -2,7 +2,7 @@ import { getContext, setContext, untrack } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 import { SvelteSet } from 'svelte/reactivity';
 import { unsent } from './publicationReading.ts';
-import type { Workspace } from '../page/workspace.ts';
+import type { ThreadsState } from './threads.ts';
 
 type Want = (thread: string) => () => void;
 
@@ -26,7 +26,7 @@ export function wantThreads(threads: () => string[]) {
     return () => { for (const drop of undo) drop?.(); };
   });
 }
-export function wantShownPages(data: () => Workspace) {
+export function wantShownPages(data: () => ThreadsState) {
   const shown = new SvelteSet<string>();
   wantThreads(() => data().wiki.publications.filter(page => shown.has(page.id) && unsent(page)).map(page => page.thread));
   return (id: string): Attachment => node => {

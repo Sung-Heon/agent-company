@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import { boundary, keyboardDock, keyboardSurface, moveCaret } from './keyboard.svelte.ts';
+  import { boundary, keyboardDock, keyboardSurface, moveCaret } from '../shared/keyboard.svelte.ts';
   import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../../vendor/overlord/web/src/VirtualKeyboard.svelte';
-  import Notice from './Notice.svelte';
+  import Notice from '../shared/Notice.svelte';
   import { noticeInput } from './noticeInput.ts';
   let { value = $bindable(''), composing = $bindable(''), label, placeholder, rows = 2, onkeydown }: { value: string; composing?: string; label: string; placeholder: string; rows?: number; onkeydown?: (event: KeyboardEvent) => void } = $props();
   const id = $props.id();

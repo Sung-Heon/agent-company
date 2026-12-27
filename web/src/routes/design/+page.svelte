@@ -6,7 +6,7 @@
   import Zoom from '../../board/Zoom.svelte';
   import Decisions from '../../board/Decisions.svelte';
   import Goals from '../../board/Goals.svelte';
-  import Cells from '../../shared/Cells.svelte';
+  import Cells from '../../board/Cells.svelte';
   import Squares from '../../board/Squares.svelte';
   import Waiting from '../../board/Waiting.svelte';
   import WorkSummary from '../../board/WorkSummary.svelte';
@@ -20,8 +20,9 @@
   import { parseSessions } from '../../../../vendor/overlord/web/src/protocol';
   import Composer from '../../threads/Composer.svelte';
   import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_HOSTS, ATLAS_LIMITS, ATLAS_MACHINES, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_SIGNS, ATLAS_SQUARES, ATLAS_STACK, ATLAS_STATES, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../page/design-fixtures.ts';
-  import { boardOf, type ImageRef } from '../../page/workspace.ts';
-  import { applyTheme, rememberedOverlord, type Theme } from '../../shared/theme.ts';
+  import { boardOf } from '../../board/board.ts';
+  import type { ImageRef } from '../../shared/basics.ts';
+  import { applyTheme, rememberedOverlord, type Theme } from '../../page/theme.ts';
 
   const AREAS = [['signs', 'Signs & Colours'], ['stack', 'First screen'], ['capacity', 'Capacity'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Whiteboards'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input']] as const;
   const params = new URLSearchParams(location.search);

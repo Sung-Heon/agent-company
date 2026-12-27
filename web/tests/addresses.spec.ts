@@ -1,5 +1,5 @@
 import { mock } from 'node:test';
-import { bySilence } from '../src/shared/silence.ts';
+import { bySilence } from '../src/page/silence.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page, type Response } from '@playwright/test';

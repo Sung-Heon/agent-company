@@ -1,7 +1,7 @@
-import type { Workspace } from '../page/workspace.ts';
+import type { ThreadsState } from './threads.ts';
 
 export interface FoundMessage { thread: string; id?: string; page?: string; text: string }
-export const heard = (data: Workspace) => data.threads.map(t => `${t.coverage.digest}:${t.latest_sequence}`).join();
+export const heard = (data: ThreadsState) => data.threads.map(t => `${t.coverage.digest}:${t.latest_sequence}`).join();
 
 export async function findMessages(root: string, token: string, text: string, signal: AbortSignal, links?: 'pages' | 'all'): Promise<FoundMessage[]> {
   const response = await fetch(`${root.replace(/\/$/, '')}/api/find?${new URLSearchParams({ text, ...links && { links } })}`, {

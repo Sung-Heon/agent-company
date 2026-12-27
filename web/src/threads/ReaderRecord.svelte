@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { productOfThread } from '../board/products.ts';
   import { conversation } from './wikiLinks.ts';
-  import { actorName, askedOf, isLandingRecord, type Workspace } from '../page/workspace.ts';
+  import { actorName, askedOf, isLandingRecord, productOfThread, type ThreadsState } from './threads.ts';
+  import { covers } from './boardScope.ts';
   import LandingRecord from './LandingRecord.svelte';
   import Message from './Message.svelte';
   import { oneLine } from '../shared/messageText.ts';
   import { readDecision, type readerLinks } from './readerLinks.ts';
   import Notice from '../shared/Notice.svelte';
   import Rest from './Rest.svelte';
-  import { covers } from './boardScope.ts';
-  let { data, root, url, links, loadImage }: { loadImage: (id: string) => Promise<string>; links: ReturnType<typeof readerLinks>; data: Workspace; root: string; url: URL } = $props();
+  
+  let { data, root, url, links, loadImage }: { loadImage: (id: string) => Promise<string>; links: ReturnType<typeof readerLinks>; data: ThreadsState; root: string; url: URL } = $props();
   const id = $derived(url.searchParams.get('id'));
   const question = $derived(data.questions.find(q => q.id === id));
   const decision = $derived(url.searchParams.get('read') === 'decision');

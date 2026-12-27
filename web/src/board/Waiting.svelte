@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { productOfThread, productOfWait } from './products.ts';
-  import { actorName, addressOf, elapsed, isSettled, placeOf, threadTitle, inside, type Workspace } from '../page/workspace.ts';
-  let { data, root, open, zoom, repo = '' }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; repo?: string } = $props();
+  import { productOfWait } from './products.ts';
+  import { actorName, addressOf, placeOf, productOfThread, threadTitle } from '../threads/threads.ts';
+  import { elapsed, inside } from '../shared/basics.ts';
+  import { isSettled, type BoardState } from './board.ts';
+  let { data, root, open, zoom, repo = '' }: { data: BoardState; root: string; open: (thread: string) => void; zoom: (key: string) => void; repo?: string } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const waited = (since: string) => elapsed(since, clock);

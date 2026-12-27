@@ -1,12 +1,12 @@
 import { inferPage } from '../repository.generated.ts';
 import { oneLine } from '../shared/messageText.ts';
 import { labelOf } from './boardScope.ts';
-import { addressOf, placeOf, threadTitle, type Listing, type Question } from '../page/workspace.ts';
+import { addressOf, placeOf, threadTitle, type ThreadsListing, type Question } from './threads.ts';
 
 export const wikiAddress = (root: string, id: string) => `${root}?wiki=${encodeURIComponent(id)}`;
-export const publication = <D extends Listing>(data: D, id: string): D['wiki']['publications'][number] | undefined => data.wiki.publications.find(p => p.state === 'published' && p.id === id);
+export const publication = <D extends ThreadsListing>(data: D, id: string): D['wiki']['publications'][number] | undefined => data.wiki.publications.find(p => p.state === 'published' && p.id === id);
 
-export function conversation(data: Listing, root: string, id: string, question?: string) {
+export function conversation(data: ThreadsListing, root: string, id: string, question?: string) {
   const thread = data.threads.find(t => t.id === id);
   const label = thread ? undefined : labelOf(data, id);
   if (!thread && !label) return;
@@ -14,7 +14,7 @@ export function conversation(data: Listing, root: string, id: string, question?:
   return { title: thread ? threadTitle(data, thread) : oneLine(label!.title), href: addressOf(data, root, thread ? placeOf(data, thread) : label!.board, id) + query };
 }
 
-export function mentions(data: Listing, root: string, text: string, explicit = false) {
+export function mentions(data: ThreadsListing, root: string, text: string, explicit = false) {
   const titles = new Map<string, string | null>();
   for (const page of data.wiki.publications) {
     if (page.state !== 'published' || !page.title || !text.includes(page.title)) continue;
@@ -39,7 +39,7 @@ export function mentions(data: Listing, root: string, text: string, explicit = f
   return parts;
 }
 
-export function subjects(data: Listing, root: string, question: Question) {
+export function subjects(data: ThreadsListing, root: string, question: Question) {
   const about = question.about;
   if (about?.kind === 'issue') return [{ title: about.id, href: about.id }];
   const links = mentions(data, root, question.body + '\n' + (question.grounds ?? ''), !!about).filter(p => p.href);

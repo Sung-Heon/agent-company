@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { actorName, addressOf, inside, placeOf, stamp, type HomePromise, type Listing, type PromiseRecord, type Workspace } from '../page/workspace.ts';
-  let { data, root, open }: { data: Listing & Partial<Pick<Workspace, 'promises' | 'retro'>>; root: string; open: (thread: string) => void } = $props();
+  import { actorName, addressOf, placeOf, type PromiseRecord } from '../threads/threads.ts';
+  import { inside, stamp } from '../shared/basics.ts';
+  import type { HomePromise, BoardListing, BoardState } from './board.ts';
+  let { data, root, open }: { data: BoardListing & Partial<Pick<BoardState, 'promises' | 'retro'>>; root: string; open: (thread: string) => void } = $props();
   type Promised = HomePromise & Partial<PromiseRecord>;
   const every = $derived<Promised[]>(data.promises ?? data.home?.promises ?? []);
   const outstanding = $derived(every.filter(p => !p.status || p.status === 'open').toSorted((a, b) => a.deadline.localeCompare(b.deadline)));

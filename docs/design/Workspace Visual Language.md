@@ -18,7 +18,7 @@ Labels, buttons and records use `--mono` as overlord's lists and dialogs do, and
 A button is a borderless `--surface` shape, the send action is `--accent-bg`, an input has a `--line-strong` border on `--bg`, and a post-it is a `--row` card with a hairline.
 A board's heading is a `--row` band, as a machine's heading is in overlord's list.
 
-Overlord's Inconsolata is not copied here: when the server is told overlord's address (`AC_OVERLORD_PAGE`) the page loads `/vendor/inconsolata-3.5.1/Regular.woff2` and `Bold.woff2` from it by `FontFace` (`web/src/shared/fonts.ts`), and the server's `font-src` is `'self'` and that one origin.
+Overlord's Inconsolata is not copied here: when the server is told overlord's address (`AC_OVERLORD_PAGE`) the page loads `/vendor/inconsolata-3.5.1/Regular.woff2` and `Bold.woff2` from it by `FontFace` (`web/src/page/fonts.ts`), and the server's `font-src` is `'self'` and that one origin.
 Overlord answers with a cross-origin header to the origin of its configured board (`OVERLORD_BOARD`) for those two files only.
 When the font does not arrive, the text shows in the device's own monospace face of `--mono`.
 

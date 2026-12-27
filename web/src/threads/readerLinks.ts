@@ -3,7 +3,7 @@ import { oneLine } from '../shared/messageText.ts';
 import { excerpt } from './publicationReading.ts';
 import { conversation, mentions, subjects, wikiAddress } from './wikiLinks.ts';
 import type { FoundMessage } from './find.ts';
-import type { Question, Workspace } from '../page/workspace.ts';
+import type { Question, ThreadsState } from './threads.ts';
 
 export const readThread = (root: string, id: string) => root + '?read=thread&id=' + encodeURIComponent(id);
 export const readDecision = (root: string, id: string) => root + '?read=decision&id=' + encodeURIComponent(id);
@@ -12,12 +12,12 @@ const target = (href = '') => href.split(/&(?:source|section)=/)[0];
 type File = { repo: string; path: string };
 const documentPath = /\.(?:md|markdown|ya?ml)$/i;
 
-export function documentPathOf(row: Workspace['links'][number]) {
+export function documentPathOf(row: ThreadsState['links'][number]) {
   if (row.group === 'Prompts') return;
   return row.path?.match(/(?:^|.*\/)(docs\/.+)$/)?.[1];
 }
 
-export function documentAddress(data: Workspace | null, root: string, repo: string, path: string) {
+export function documentAddress(data: ThreadsState | null, root: string, repo: string, path: string) {
   // Before the board arrives, repo-file enforces commander and registered checkout access.
   if (data && (data.actor !== 'commander' || !data.repositories.some(r => r.slug === repo && r.checkout))) return;
   if (!repo || !documentPath.test(path) || path.includes('\\') || path.split('/').some(p => !p || p.startsWith('.'))) return;
@@ -32,7 +32,7 @@ function github(remote: string | null) {
   return remote?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+?)\/?$/i)?.[1].replace(/\.git$/, '').toLowerCase();
 }
 
-export function readerLinks(data: Workspace | null, root: string) {
+export function readerLinks(data: ThreadsState | null, root: string) {
   const repositories = data?.actor === 'commander' ? data.repositories.filter(r => r.checkout) : [];
   const files = new Map<string, Link>();
   const titles = new Map<string, Link | null>();

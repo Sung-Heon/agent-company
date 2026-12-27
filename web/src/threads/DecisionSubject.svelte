@@ -1,8 +1,8 @@
 <script lang="ts">
   import { subjects } from './wikiLinks.ts';
-  import type { Listing, Question } from '../page/workspace.ts';
+  import type { ThreadsListing, Question } from './threads.ts';
   import Notice from '../shared/Notice.svelte';
-  let { root, data, question }: { root: string; data: Listing; question: Question } = $props();
+  let { root, data, question }: { root: string; data: ThreadsListing; question: Question } = $props();
   const links = $derived(subjects(data, root, question));
 </script>
 {#each links as link}

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { beforeNavigate, snapshot } from '$app/navigation';
-  import { addressOf, fileLink, type Schedule, type Workspace } from './workspace.ts';
+  import { addressOf, fileLink } from '../threads/threads.ts';
+  import type { Schedule } from '../board/board.ts';
+  import type { Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from '../threads/readerLinks.ts';
   import Publications from '../threads/Publications.svelte';
   import { browserTimings } from '../shared/browserTimings.svelte.ts';

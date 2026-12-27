@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { isLandingRecord, type Thread, type Workspace } from '../page/workspace.ts';
+  import { isLandingRecord, type Thread, type ThreadsState } from './threads.ts';
   import Notice from '../shared/Notice.svelte';
-  let { data, thread }: { data: Workspace; thread: Thread } = $props();
+  let { data, thread }: { data: ThreadsState; thread: Thread } = $props();
   let error = $state('');
   let copiedCommand = $state('');
   let copiedRevision = $state(0);

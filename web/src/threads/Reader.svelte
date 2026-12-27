@@ -67,9 +67,9 @@
   import WikiArticle from './WikiArticle.svelte';
   import { position, restore } from '../shared/reading.ts';
   import { readerLinks } from './readerLinks.ts';
-  import type { Workspace } from '../page/workspace.ts';
+  import type { ThreadsState } from './threads.ts';
   let { route, root, data, token, origin, boardFailed, download, disabled, loadImage }: {
-    route: ReturnType<typeof readerRoute>; origin?: 'Files' | 'Links' | 'Back'; root: string; data: Workspace | null; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; download: (id: string, title: string) => Promise<void>; disabled: boolean;
+    route: ReturnType<typeof readerRoute>; origin?: 'Files' | 'Links' | 'Back'; root: string; data: ThreadsState | null; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; download: (id: string, title: string) => Promise<void>; disabled: boolean;
   } = $props();
 
   const links = $derived(readerLinks(data, root));

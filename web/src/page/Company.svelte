@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { actorName, addressOf, placeOf, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, placeOf } from '../threads/threads.ts';
+  import type { Workspace } from './workspace.ts';
   let { data, root, vocabulary }: { data: Workspace; root: string; vocabulary?: string } = $props();
   type Work = { task: string; title: string; thread: string | null };
   type Holder = { who: string; now: string; tasks?: Work[]; none?: boolean };

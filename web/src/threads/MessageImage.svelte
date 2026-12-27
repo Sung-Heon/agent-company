@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { ImageRef } from '../page/workspace.ts';
-  import Notice from './Notice.svelte';
+  import type { ImageRef } from '../shared/basics.ts';
+  import Notice from '../shared/Notice.svelte';
   let { image, load }: { image: ImageRef; load: (id: string) => Promise<string> } = $props();
   let requested = $state('');
   // The browser cannot defer the authenticated fetch behind a blob URL.

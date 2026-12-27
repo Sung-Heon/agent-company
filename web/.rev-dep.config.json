@@ -18,7 +18,15 @@
           "name": "Plain modules cannot depend on components",
           "pattern": "src/**/*.ts",
           "deny": ["src/**/*.svelte"]
-        }
+        },
+        { "name": "Shared imports only itself", "pattern": "src/shared/**", "allow": ["src/shared/**", "../vendor/overlord/web/src/**", "src/notices.json"] },
+        { "name": "Journal imports only shared, itself", "pattern": "src/journal/**", "allow": ["src/shared/**", "src/journal/**", "../vendor/overlord/web/src/**"] },
+        { "name": "Threads imports only shared, journal, itself", "pattern": "src/threads/**", "allow": ["src/shared/**", "src/journal/**", "src/threads/**", "../vendor/overlord/web/src/**", "src/repository.generated.ts", "src/compose.generated.ts"] },
+        { "name": "Delivery imports only shared, journal, threads, itself", "pattern": "src/delivery/**", "allow": ["src/shared/**", "src/journal/**", "src/threads/**", "src/delivery/**", "../vendor/overlord/web/src/**", "src/input-status.generated.ts"] },
+        { "name": "Board imports only shared, journal, threads, delivery, itself", "pattern": "src/board/**", "allow": ["src/shared/**", "src/journal/**", "src/threads/**", "src/delivery/**", "src/board/**", "../vendor/overlord/web/src/**", "src/board.generated.ts"] },
+        { "name": "Worker imports only shared, journal, threads, itself", "pattern": "src/worker/**", "allow": ["src/shared/**", "src/journal/**", "src/threads/**", "src/worker/**", "../vendor/overlord/web/src/**"] },
+        { "name": "Terminal imports only shared, itself", "pattern": "src/terminal/**", "allow": ["src/shared/**", "src/terminal/**", "../vendor/overlord/web/src/**"] },
+        { "name": "Every source file belongs to a domain", "pattern": "src/**", "allow": ["src/shared/**", "src/journal/**", "src/threads/**", "src/delivery/**", "src/board/**", "src/worker/**", "src/terminal/**", "src/page/**", "src/routes/**", "../vendor/overlord/web/src/**", "static/**", "src/*.generated.ts", "src/notices.json"] }
       ]
     }
   ]

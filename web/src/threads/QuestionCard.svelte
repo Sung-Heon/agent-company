@@ -4,12 +4,12 @@
   import { landOn, shiftConversation, syncConversationLayout } from '../shared/reading.ts';
   import { answerTarget } from './answer-target.svelte.ts';
   import { answerKey, lostImage, unsent, uploads } from './drafts.svelte.ts';
-  import { SteadyChoices } from '../shared/steady.svelte.ts';
+  import { SteadyChoices } from './steady.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
   import Message from './Message.svelte';
   import Notice from '../shared/Notice.svelte';
-  import { actorName, hasGrounds, type Listing, type Question, type Target } from '../page/workspace.ts';
-  let { root, reading, data, question, disabled, visit, loadImage, loadEvidence, choose, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; choose?: (option: string) => Promise<boolean>; question: Question; disabled: boolean; visit: (target: Target) => void; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
+  import { actorName, hasGrounds, type ThreadsListing, type Question, type Target } from './threads.ts';
+  let { root, reading, data, question, disabled, visit, loadImage, loadEvidence, choose, answer: elsewhere }: { reading?: { id: string }; root: string; data: ThreadsListing; answer?: () => void; choose?: (option: string) => Promise<boolean>; question: Question; disabled: boolean; visit: (target: Target) => void; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   const answers = answerTarget();
   let problem = $state(''), looked = $state(0);
   const id = $derived(question.id), choices = new SteadyChoices(() => id);

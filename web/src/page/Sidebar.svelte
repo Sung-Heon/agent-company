@@ -4,7 +4,9 @@
   import Notice from '../shared/Notice.svelte';
   import Recent from '../board/Recent.svelte';
   import { findMessages, heard as heardIn, type FoundMessage } from '../threads/find.ts';
-  import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, inside, type First, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, isLandingRecord, threadTitle, placeOf, type Whiteboard } from '../threads/threads.ts';
+  import { isFirst, type First, type Workspace } from './workspace.ts';
+  import { inside } from '../shared/basics.ts';
   let { recentFailed, whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { recentFailed: boolean; whole?: () => void; disclosure?: { active: boolean; toggle: () => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string, answer?: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());

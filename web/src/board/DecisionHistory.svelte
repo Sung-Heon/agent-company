@@ -4,11 +4,13 @@
   import Message from '../threads/Message.svelte';
   import { oneLine } from '../shared/messageText.ts';
   import { covers } from '../threads/boardScope.ts';
+  import { actorName, askedOf, placeOf, repositoryOf, type Question } from '../threads/threads.ts';
+  import type { BoardState } from './board.ts';
   import { conversation } from '../threads/wikiLinks.ts';
-  import { actorName, askedOf, placeOf, repositoryOf, type Question, type Workspace } from '../page/workspace.ts';
+  
 
   let { data, root, repository, navigate }: {
-    data: Workspace; root: string; repository: string;
+    data: BoardState; root: string; repository: string;
     navigate: (event: MouseEvent, href: string, question: Question) => void;
   } = $props();
   let filter = $state('All'), opened = $state<Record<string, boolean>>({});

@@ -1,5 +1,5 @@
 import { oneLine } from '../shared/messageText.ts';
-import type { Publication } from '../page/workspace.ts';
+import type { Publication } from './threads.ts';
 
 export function rememberReading(root: string, token: string, id: string, digest: string) {
   let saving = false;

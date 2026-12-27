@@ -1,8 +1,9 @@
 import { oneLine } from '../shared/messageText.ts';
-import { holderName, isSettled, type Goal, type HomeBlock, type Listing, type Pulse } from '../page/workspace.ts';
+import { holderName } from '../threads/threads.ts';
+import { isSettled, type Goal, type HomeBlock, type BoardListing, type Pulse } from './board.ts';
 
 export type State = 'stopped' | 'undecided' | 'waiting' | 'progress' | 'ready';
-export type Card = Listing['goals'][number] & Partial<Pick<Goal, 'work' | 'met' | 'dropped'>>;
+export type Card = BoardListing['goals'][number] & Partial<Pick<Goal, 'work' | 'met' | 'dropped'>>;
 export type Tally = Record<State | 'accepted' | 'left', number>;
 export interface Row { task: string; title: string; repository: string; thread: string | null; state: State; word: string; reason: string; who: string; holder: string | null; former: boolean; since: string | null; dated: string }
 
@@ -12,9 +13,9 @@ export const STATES: [State, string][] = [['stopped', 'Stopped'], ['undecided', 
 const ORDER: State[] = ['stopped', 'undecided', 'waiting', 'progress', 'ready'];
 const DATED: Record<string, [string, string[]]> = { report: ['reported ', ['Waiting', 'In queue', 'Not verified']], sortie: ['taken ', ['Taken']], reopened: ['ready ', ['Ready']] };
 
-export const homeOf = (data: Listing, goal: Card) => data.home?.goals.find(g => g.mission === goal.mission);
+export const homeOf = (data: BoardListing, goal: Card) => data.home?.goals.find(g => g.mission === goal.mission);
 
-export function cardsOf(data: Listing, repo: string): Card[] {
+export function cardsOf(data: BoardListing, repo: string): Card[] {
   const known = new Set(data.repositories.map(r => r.slug)), areas = data.boards.list.filter(b => b.kind === 'area');
   const place = (goal: Card) => { const at = areas.findIndex(a => a.goals.includes(goal.mission)); return at < 0 ? areas.length : at; };
   return data.goals.filter((goal: Card) => (!repo || goal.repository === repo) && (goal.work ? !isSettled(goal as Goal) || !known.has(goal.repository) : goal.pulse))
@@ -29,9 +30,9 @@ export function stateOf(block?: HomeBlock, work?: Pick<Work, 'undecided' | 'phas
   return work?.phase === 'running' || turn?.next === 'work' ? ['progress', 'Taken'] : ['ready', 'Ready'];
 }
 
-export const taskState = (data: Listing, work: Pick<Work, 'undecided' | 'phase'> & { task: string }) => stateOf(data.home?.blocked.find(b => b.task === work.task), work, data.goals.flatMap(g => g.pulse?.turns ?? []).find(t => t.task === work.task));
+export const taskState = (data: BoardListing, work: Pick<Work, 'undecided' | 'phase'> & { task: string }) => stateOf(data.home?.blocked.find(b => b.task === work.task), work, data.goals.flatMap(g => g.pulse?.turns ?? []).find(t => t.task === work.task));
 
-export function rowsOf(data: Listing, goal: Card, repo = ''): Row[] {
+export function rowsOf(data: BoardListing, goal: Card, repo = ''): Row[] {
   const byTask = <T extends { task: string }>(rows: T[] = []) => new Map(rows.map(row => [row.task, row]));
   const blocks = byTask(data.home?.blocked.filter(b => b.mission === goal.mission)), turns = byTask(goal.pulse?.turns);
   const works = byTask(goal.work?.filter(w => w.phase !== 'accepted' && w.phase !== 'cancelled'));
@@ -52,7 +53,7 @@ export function rowsOf(data: Listing, goal: Card, repo = ''): Row[] {
   }).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || Number(!!a.dated) - Number(!!b.dated) || Date.parse(a.since ?? '') - Date.parse(b.since ?? '') || Number(!a.since) - Number(!b.since));
 }
 
-export function tallyOf(data: Listing, goal: Card): Tally {
+export function tallyOf(data: BoardListing, goal: Card): Tally {
   const rows = rowsOf(data, goal), home = homeOf(data, goal), left = goal.work ? rows.length : home?.open ?? rows.length;
   const count = (state: State) => rows.filter(r => r.state === state).length;
   const stopped = count('stopped'), broken = rows.filter(r => r.word === BLOCKS.verify_failed[1] || r.word === BLOCKS.queue_blocked[1]).length, waiting = goal.work || !home ? count('waiting') : home.waiting + home.held + home.queued + home.reported - broken, undecided = goal.work ? count('undecided') : home?.undecided ?? 0;

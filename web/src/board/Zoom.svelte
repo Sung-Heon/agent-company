@@ -4,9 +4,12 @@
   import ConditionList from './ConditionList.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, inside, type Draft, type Goal, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from '../page/workspace.ts';
+  import { actorName, addressOf, repositoryAddress, type Whiteboard, type Draft } from '../threads/threads.ts';
+  import { areaGoals, isSettled, boardOf, type Goal, type BoardState } from './board.ts';
+  import { inside } from '../shared/basics.ts';
+  import type { Outbox, SavedSubmission } from '../threads/outbox.ts';
   import { goalOutcomeLabel } from '../journal/outcome.ts';
-  let { data, root, board, up, selected, open, outbox, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
+  let { data, root, board, up, selected, open, outbox, connected, pending, busy }: { data: BoardState; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const above = $derived(data.scope ? '' : board.repository);
   const drawn = $derived(boardOf(data, board.key));
