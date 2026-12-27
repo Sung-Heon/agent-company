@@ -85,7 +85,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     }
     Ok(())
 }
-pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+pub(crate) fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     match &request.command {
         Command::Propose {
             thread,

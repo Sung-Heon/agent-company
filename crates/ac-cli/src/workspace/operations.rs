@@ -45,11 +45,8 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: &'a Opening) -> Result
         Command::Work {
             mission,
             requirements,
-            consumer,
-            repository,
             ..
         } if commands::continues_goal(&request.key) => {
-            commands::placed(db, &request.actor, mission, repository, consumer)?;
             super::worker::next::open_once(db, mission, requirements)?;
             conversation::execute(db, root, request, at)
         }

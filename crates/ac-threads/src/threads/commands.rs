@@ -126,40 +126,17 @@ pub fn continues_goal(key: &str) -> bool {
     })
 }
 
-pub fn placed(
-    db: &Connection,
-    actor: &str,
-    mission: &str,
-    repository: &Option<String>,
-    consumer: &str,
-) -> Result<()> {
-    conversation::require_destination(db, actor, mission, Capability::Create)?;
-    repositories::require(db, repository)?;
-    messages::validate_consumer(db, consumer)
-}
-
 pub fn execute(db: &Connection, root: &Path, admitted: &Admitted) -> Result<Value> {
     let Opening { request, at, .. } = admitted.0;
     match &request.command {
         Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
             lifecycle::execute(db, root, request, at)
         }
-        Command::Work {
-            mission,
-            consumer,
-            repository,
-            ..
-        } if !continues_goal(&request.key) => {
-            placed(db, &request.actor, mission, repository, consumer)?;
+        Command::Work { .. } if !continues_goal(&request.key) => {
             conversation::execute(db, root, request, at)
         }
-        Command::Interpret { mission, .. } => {
-            if mission.is_none() {
-                wip::require_room(db)?;
-            }
-            conversation::execute(db, root, request, at)
-        }
-        Command::Frame { .. }
+        Command::Interpret { .. }
+        | Command::Frame { .. }
         | Command::WithdrawQuestion { .. }
         | Command::Reconcile { .. }
         | Command::ConcludeGoal { .. } => conversation::execute(db, root, request, at),

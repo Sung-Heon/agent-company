@@ -186,7 +186,7 @@ pub fn require(db: &Connection, named: &Option<String>) -> Result<()> {
 }
 
 /// Registers a repository: its slug and, if it has one, its Git remote.
-pub fn register(
+pub(crate) fn register(
     db: &Connection,
     request: &Request,
     slug: &str,

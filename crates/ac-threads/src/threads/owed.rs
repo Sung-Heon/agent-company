@@ -284,7 +284,7 @@ pub(crate) fn answer(
     Ok(())
 }
 
-pub fn resolve(
+pub(crate) fn resolve(
     db: &Connection,
     request: &Request,
     thread: &str,

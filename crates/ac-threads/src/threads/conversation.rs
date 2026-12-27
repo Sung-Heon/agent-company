@@ -186,6 +186,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
             repository,
         } => {
+            if mission.is_none() {
+                super::wip::require_room(db)?;
+            }
             nonblank(reason, "Interpretation rationale")?;
             super::repositories::require(db, repository)?;
             journal::intent::preserved(db, root, source)?;
@@ -236,6 +239,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             repository,
             in_reply_to,
         } => {
+            require_destination(db, &request.actor, mission, Capability::Create)?;
+            super::repositories::require(db, repository)?;
+            messages::validate_consumer(db, consumer)?;
             let receipt = run(JournalCommand::Task {
                 mission: mission.clone(),
                 mission_revision: *mission_revision,
@@ -469,7 +475,7 @@ fn record_interpretation(
     Ok(())
 }
 
-pub fn require_destination(
+fn require_destination(
     db: &Connection,
     actor: &str,
     mission: &str,

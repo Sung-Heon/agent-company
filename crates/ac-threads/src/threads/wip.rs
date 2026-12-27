@@ -105,7 +105,7 @@ pub fn view(db: &Connection, open: u64) -> Result<Wip> {
 }
 
 /// Set the limit; the commander alone may call this, with a reason.
-pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<serde_json::Value> {
+pub(crate) fn execute(db: &Connection, request: &Request, at: &str) -> Result<serde_json::Value> {
     let Command::Wip { limit, reason } = &request.command else {
         return Err("A WIP operation is required".into());
     };

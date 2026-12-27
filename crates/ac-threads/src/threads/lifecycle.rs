@@ -254,7 +254,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut generated::Fact
     Ok(())
 }
 
-pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
+pub(crate) fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
     match &request.command {
         Command::Commission {
             role,

@@ -63,7 +63,7 @@ pub fn current(db: &Connection) -> Result<HashMap<String, Placement>> {
     Ok(placements)
 }
 
-pub fn place(db: &Connection, request: &Request) -> Result<Value> {
+pub(crate) fn place(db: &Connection, request: &Request) -> Result<Value> {
     let Command::PlaceGoal {
         mission,
         area,
