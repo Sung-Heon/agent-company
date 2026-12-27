@@ -248,7 +248,7 @@ Each page reports up to ten recent such gaps in scope.
 Missing hook calls, unavailable storage, disconnected clients and history before activation remain unknown.
 The index reads only the local prompt log, which can include automated input.
 It neither retrieves assistant replies nor attests to authorship, approval, delivery, reading or execution.
-The [process tests](command_test/recent.rs) exercise the hook and reader with separate sessions, a late replay, an incomplete submission and a new correction during pagination.
+The [process tests](../../../ac-cli/src/conversations/command_test/recent.rs) exercise the hook and reader with separate sessions, a late replay, an incomplete submission and a new correction during pagination.
 
 ## Context hook recovery
 
