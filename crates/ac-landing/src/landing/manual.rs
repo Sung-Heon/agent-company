@@ -1,25 +1,16 @@
 use super::{
     Result,
-    checkout::PENDING,
-    external, generated,
+    checkout::{PENDING, reserve},
+    external::{self, Blocker},
+    fields::{field, rows},
+    generated,
     github::GitHub,
-    github_publish::{self, REPO, ours},
+    github_publish::{self, REPO, get, ours},
     oid, screens,
 };
 use crate::{client, worker};
 use serde_json::{Value, json};
-use std::{fs, io::Write, path::Path};
-
-fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
-    Ok(v[key]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("Missing {key}"))?)
-}
-
-fn rows<'a>(v: &'a Value, key: &str) -> Result<&'a [Value]> {
-    Ok(v[key].as_array().ok_or_else(|| format!("Missing {key}"))?)
-}
+use std::{fs, path::Path};
 
 fn pull(gh: &GitHub, number: u64, head: &str) -> Result<Value> {
     let pr = gh.pull(number)?;
@@ -38,22 +29,10 @@ fn pull(gh: &GitHub, number: u64, head: &str) -> Result<Value> {
     Ok(pr)
 }
 
-#[derive(Debug)]
-pub(super) struct Blocker(String);
-impl std::fmt::Display for Blocker {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for Blocker {}
 pub fn review(number: u64, head: &str) -> Result<Value> {
     let gh = ours();
     let pr = pull(&gh, number, head)?;
     Ok(external::collect(&gh, number, head, field(&pr["base"], "sha")?)?.evidence)
-}
-
-fn get(gh: &GitHub, path: &str) -> Result<Value> {
-    gh.request("GET", &format!("repos/{REPO}/{path}"), None)
 }
 
 fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
@@ -93,31 +72,11 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
     Ok(web)
 }
 
-fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
-    let mut file = fs::File::create_new(path)?;
-    writeln!(file, "{value}")?;
-    file.sync_all()?;
-    fs::File::open(path.parent().ok_or("Missing reservation directory")?)?.sync_all()?;
-    Ok(())
-}
-
 #[path = "verify.rs"]
 mod verification;
 pub use verification::Ci;
 use verification::verify;
-pub(in crate::landing) use verification::{Stop, stop};
-
-/// A pending external review is in-flight work: the queue keeps the publication lane for it.
-pub(super) fn review_pending(error: &(dyn std::error::Error + 'static)) -> bool {
-    error.downcast_ref::<external::ReviewPending>().is_some()
-}
-
-/// Structured Verify facts for a failure the queue can act on without reading prose.
-pub(super) fn ci_facts(error: &(dyn std::error::Error + 'static)) -> Option<Value> {
-    error
-        .downcast_ref::<verification::CiHold>()
-        .map(verification::CiHold::facts)
-}
+pub(in crate::landing) use verification::{Stop, ci_facts, stop};
 
 pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
     let actor = field(view, "actor")?;

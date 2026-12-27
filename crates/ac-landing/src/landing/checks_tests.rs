@@ -11,7 +11,7 @@ fn select(
     guarded: bool,
     priority: impl FnMut(&Work, &Value) -> Priority,
 ) -> Result<Vec<String>> {
-    super::select(db, candidates, guarded, true, priority)
+    crate::landing::lanes::select(db, candidates, guarded, true, priority)
 }
 
 pub(super) fn queue(names: &[&str]) -> Vec<(String, Work)> {
@@ -326,7 +326,7 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
         let holds = select(&db, &mut other, false, ordinary).unwrap();
         assert!(other.is_empty() && holds[0].contains("first-report"));
         let mut other = queue(&["second", "third"]);
-        super::select(&db, &mut other, false, false, ordinary).unwrap();
+        crate::landing::lanes::select(&db, &mut other, false, false, ordinary).unwrap();
         assert_eq!(other.len(), 1);
         yield_lane(&db, &other[0].1).unwrap();
         for outcome in [

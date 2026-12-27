@@ -48,14 +48,14 @@ fn two_callers_share_one_remaining_place() {
 #[test]
 fn unavailable_publication_waits_for_the_merge_capture_owner() {
     let root = tempfile::tempdir().unwrap();
-    let expected = super::super::fixture(root.path(), &pair(), false).unwrap();
-    let held = super::super::lock(root.path(), &pair()).unwrap();
+    let expected = super::super::measure::fixture(root.path(), &pair(), false).unwrap();
+    let held = evidence::lock(root.path(), &pair()).unwrap();
     let second = fs::File::open(root.path().join("ac-screen-locks").join(MERGE)).unwrap();
     assert!(second.try_lock_shared().is_err());
     let path = root.path().to_owned();
     let (tx, rx) = std::sync::mpsc::channel();
     let caller = std::thread::spawn(move || {
-        let kept = super::super::unavailable_for(&path, &pair(), "browser unavailable");
+        let kept = evidence::unavailable_for(&path, &pair(), "browser unavailable");
         tx.send(kept.map_err(|error| error.to_string())).unwrap();
     });
     assert!(

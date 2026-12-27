@@ -211,9 +211,7 @@ fn handoff_moves_the_judging_seat_of_a_former_main_to_its_successor() {
     let source = w.show()["comments"][0]["source"].clone();
     for id in ["worker-c", "worker-d"] {
         w.apply(&format!("register-{id}"),"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
-        let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
-        key.args(["workspace", "key"]).arg(&w.store).arg(id);
-        assert!(key.status().unwrap().success());
+        w.issue_key(id);
     }
     for id in ["worker-a", "worker-b", "worker-c", "worker-d"] {
         w.apply(&format!("grant-{id}"),"commander",json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work","assess"],"source":source,"reason":"Fixture authority outside the main role"}));

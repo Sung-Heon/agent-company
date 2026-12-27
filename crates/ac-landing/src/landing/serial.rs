@@ -1,6 +1,7 @@
 use super::{
     Application, Result, Work,
     checkout::{self, PENDING, ancestor, clean, ensure_commit, fetch, integrate},
+    external,
     generated::{self, Action},
     github::GitHub,
     github_publish::{self, REPO, identity, ours},
@@ -126,7 +127,7 @@ fn publish(
         || initial.take().map_or_else(state, Ok),
     );
     let mut facts = match result {
-        Err(error) if error.is::<manual::Blocker>() => {
+        Err(error) if error.is::<external::Blocker>() => {
             super::stale::blocked(gh, work, (&base, &head), format!("{label}. {error}"))?
         }
         Err(error) => {
@@ -266,7 +267,7 @@ fn note_ci(facts: &mut Value, error: &(dyn std::error::Error + 'static)) {
             facts[key] = value.clone();
         }
     }
-    if manual::review_pending(error) {
+    if external::review_pending(error) {
         facts["flight"] = json!(true);
     }
 }
@@ -288,7 +289,7 @@ pub(super) fn advance(
     let observe = |result: Result<Value>| match result {
         Ok(value) => value,
         Err(error) => {
-            let mut facts = if error.is::<manual::Blocker>() {
+            let mut facts = if error.is::<external::Blocker>() {
                 json!({"review":"blocker","review_detail":error.to_string()})
             } else {
                 json!({})

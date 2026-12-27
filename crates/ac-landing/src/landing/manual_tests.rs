@@ -1,4 +1,5 @@
 use super::*;
+use external::review_pending;
 use std::os::unix::fs::symlink;
 
 const HEAD: &str = "1111111111111111111111111111111111111111";

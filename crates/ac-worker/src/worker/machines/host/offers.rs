@@ -1,5 +1,5 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
-use super::{Controller, on_roster};
+use super::controller::Controller;
 use crate::journal::generated::Phase;
 use crate::worker::machines::survey::Survey;
 use crate::worker::rotation_generated as rules;
@@ -20,6 +20,18 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 const TRIGGER: &str = "peer";
+
+/// A peer the controller's current Overlord roster lists as another machine.
+fn on_roster(view: &Value, host: &str) -> Result<()> {
+    let machines = &view["seat"]["machines"];
+    if host.trim().is_empty()
+        || machines[0]["fresh"] != true
+        || !named(machines, "host", &json!(host)).is_some_and(|m| m["local"] == false)
+    {
+        return Err("Peer absent from the current controller roster".into());
+    }
+    Ok(())
+}
 
 impl Controller<'_> {
     fn recall(&self, db: &Connection, row: &Reservation) -> Result<()> {

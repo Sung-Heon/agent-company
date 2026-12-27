@@ -44,27 +44,10 @@ pub(crate) fn fixture(root: &Path) -> Command {
         root.join("worker-link"),
     )
     .unwrap();
-    let git = |args: &[&str]| {
-        assert!(
-            Command::new("git")
-                .current_dir(&repo)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    };
+    let git = |args: &[&str]| crate::fixture::git(&repo, args);
     git(&["init", "-q"]);
     git(&["add", "."]);
-    git(&[
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@localhost",
-        "commit",
-        "-qm",
-        "fixture",
-    ]);
+    git(&["commit", "-qm", "fixture"]);
     for path in ["bin/cargo", "bin/pnpm", "target/release/ac"] {
         fixture_link(&repo.join(path));
     }

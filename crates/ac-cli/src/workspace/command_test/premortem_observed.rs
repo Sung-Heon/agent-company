@@ -1,4 +1,3 @@
-use super::pickup::goal_check;
 use super::*;
 use rusqlite::params;
 #[test]
@@ -248,24 +247,4 @@ fn a_failed_or_unfinished_sample_leaves_the_goal_uncertain_until_a_sample_comple
         .unwrap();
     assert_eq!(runs, (4, 1));
     assert_eq!(goal_check(&w, &mission)["state"], "uncertain");
-}
-
-pub(super) fn connected_status(w: &Workspace, thread: &str, read: &str) -> Value {
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let answer: Value = ureq::get(format!("{}/api/state?status={thread}{read}", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("ac-view", "look")
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_json()
-        .unwrap();
-    answer["status"].clone()
-}
-
-pub(super) fn connected_read_matches_full_status(w: &Workspace) {
-    let show = w.show();
-    let main = show["main_conversation"].as_str().unwrap();
-    let narrow = connected_status(w, main, "&read=summary");
-    assert_eq!(narrow["thread"], connected_status(w, main, "")["thread"]);
 }

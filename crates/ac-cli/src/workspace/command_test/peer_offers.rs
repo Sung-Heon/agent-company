@@ -1,42 +1,6 @@
 //! The two requests of a peer tick, including competing snapshots.
 use super::*;
 
-pub(super) fn discover(host: &str) -> Value {
-    let at = time();
-    json!({"op":"discover","free_slots":1,"survey":{"host":host,"checked_at":at,
-        "agents":{"codex":{"profile":"recognized","observer":true,"configured":true,
-        "quota":{"updated_at":at,"positive":true,"reset_at":null}}}}})
-}
-
-pub(super) fn nominate(mut query: Value, row: &Value) -> Value {
-    query["op"] = json!("reserve");
-    query["choice"] = row.clone();
-    query["repositories"] = json!(["ac"]);
-    query
-}
-
-pub(super) fn ledger(w: &Workspace) -> Vec<(String, String, String)> {
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    let mut statement = db
-        .prepare("SELECT name,host,state FROM peer_starts ORDER BY reserved_at,name")
-        .unwrap();
-    statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
-}
-
-pub(super) fn thread(view: &Value, task: &str) -> Value {
-    view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()
-        .clone()
-}
-
 fn hold_slot(peer: &Peer, slots: &Path) {
     let claim = success(Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["slot", "claim"]).arg(peer.root.join("project")).arg("local-worker")
