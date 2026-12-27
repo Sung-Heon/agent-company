@@ -143,7 +143,7 @@ test('a reply on a report above a long conversation opens from its row, and each
     await page.close();
     const comment = async (actor: string, body: string, more = {}) => (await f.apply(actor, { operation: 'comment', thread: task, body, ...more })).key as string;
     const asked = await comment('commander', 'Is the report right?');
-    for (const body of ['I will read it.', 'I will read it twice.']) await f.apply('fixture-codex', { operation: 'promise', thread: task, source: asked, body, deadline: '2099-12-20T00:00:00Z' });
+    const vows: string[] = []; for (const body of ['I will read it.', 'I will read it twice.']) vows.push((await f.apply('fixture-codex', { operation: 'promise', thread: task, source: asked, body, deadline: '2099-12-20T00:00:00Z' })).key);
     const reply = await comment('fixture-codex', 'It is right at this commit.', { in_reply_to: asked, report: (await f.state()).journal.tasks.find(t => t.id === task)!.latest_report! });
     for (let n = 0; n < 12; n++) await comment('fixture-claude', `Note ${n} ${'word '.repeat(300)}`);
     await comment('commander', 'And the next one?');
@@ -164,6 +164,15 @@ test('a reply on a report above a long conversation opens from its row, and each
     await phone.unrouteAll({ behavior: 'ignoreErrors' });
     await expect(phone.locator(`[data-entry="message:${reply}"]`)).toBeInViewport();
     await expect.poll(async () => (await f.said(task, 'Is the report right?')).answer!.unseen).toBe(false);
+    // A promise repeats no words: its text is a message here, a kept one says no more, and only the bookkeeping of a kept one is left out.
+    await expect(phone.locator('p.promise')).toHaveCount(2);
+    await expect(phone.locator('p.promise').first()).not.toContainText('I will read it.');
+    const resolve = async (n: number, how: object) => (await f.apply('fixture-codex', { operation: 'resolve_promise', thread: task, promise: vows[n], evidence: null, reason: null, ...how })).key as string;
+    const kept = await resolve(0, { evidence: await comment('fixture-codex', 'Read.') }), left = await resolve(1, { reason: 'No need.' });
+    await expect(phone.locator(`[data-entry="message:${left}"]`)).toHaveCount(1);
+    await expect(phone.locator(`[data-entry="message:${kept}"]`)).toHaveCount(0);
+    await expect(phone.locator('p.promise')).toHaveText(/Withdrawn/);
+    await expect(phone.locator('p.outcome')).toContainText('It is right at this commit.');
   } finally { await context.close(); await f.close(); }
 });
 
