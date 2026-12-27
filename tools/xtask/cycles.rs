@@ -1,5 +1,5 @@
 //! No product file may depend on a file that depends on it.
-use super::{Result, command, run};
+use super::process::{Result, command, run};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,

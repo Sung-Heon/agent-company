@@ -1,7 +1,8 @@
-use super::{Path, Result, command, env, fs, output, prepare, run};
+use super::prepare;
+use super::process::{Result, cargo, command, output, run};
 use rustix::fs::{Access, AtFlags, CWD, accessat};
 use sha2::{Digest, Sha256};
-use std::{io::Write, os::unix::fs::PermissionsExt, time::Duration};
+use std::{env, fs, io::Write, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 use tempfile::NamedTempFile;
 
 pub const AWIKI: &str = "0.8.0";
@@ -233,7 +234,7 @@ fn tool(name: &str, program: &str, version: &str, expected: &str) -> Result {
     }
     if name == "DENY" && target == "x86_64-apple-darwin" {
         if !version_ok(&path, expected) {
-            super::cargo(&[
+            cargo(&[
                 "install",
                 "--locked",
                 "--version",

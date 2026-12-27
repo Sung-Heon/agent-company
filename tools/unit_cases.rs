@@ -1,3 +1,4 @@
+use super::fixture_log::append;
 use serde_json::Value;
 use std::{fs, io, io::Write, path::Path, process::exit};
 
@@ -6,11 +7,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         return;
     }
     if let Some(name) = kind.strip_prefix("unit-replay-") {
-        let mut log = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join(format!("{name}.args")))
-            .unwrap();
+        let mut log = append(&dir.join(format!("{name}.args")));
         writeln!(log, "{}", args.join(" ")).unwrap();
         if args.contains(&"start") && dir.join(format!("{name}.reject")).exists() {
             exit(1);
@@ -61,7 +58,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         }
         ("unit-git", args) if args.contains(&"push") => {
             assert!(args.contains(&format!("--force-with-lease={reference}:").as_str()));
-            writeln!(super::append(&pushed), "push").unwrap();
+            writeln!(append(&pushed), "push").unwrap();
             exit(1);
         }
         ("unit-gh", args) if args.contains(&"GET") => {
@@ -82,7 +79,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                     "body":format!("Automated integration of report report-1 at {commit}.\n\n{prompt}")
                 })
             );
-            writeln!(super::append(&created), "POST").unwrap();
+            writeln!(append(&created), "POST").unwrap();
             exit(1);
         }
         _ => panic!("unexpected {kind} arguments {args:?}"),
@@ -97,7 +94,7 @@ pub fn retire(dir: &Path, args: &[&str]) {
     let number = |path: &str| -> u64 { path.rsplit('/').next().unwrap().parse().unwrap() };
     match args {
         [_, _, _, _, "GET", path, "--jq", _] if path.contains("pulls?state=open&base=main&") => {
-            writeln!(super::append(&dir.join("listed")), "{path}").unwrap();
+            writeln!(append(&dir.join("listed")), "{path}").unwrap();
             let rows = if path.ends_with("&page=1") {
                 open()
             } else {
@@ -121,7 +118,7 @@ pub fn retire(dir: &Path, args: &[&str]) {
         [_, _, _, _, "PATCH", path, "--input", "-"] => {
             let request: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
             let sent = serde_json::json!({"path":path,"request":request});
-            writeln!(super::append(&dir.join("closed")), "{sent}").unwrap();
+            writeln!(append(&dir.join("closed")), "{sent}").unwrap();
             if dir.join("lose").exists() {
                 exit(1);
             }

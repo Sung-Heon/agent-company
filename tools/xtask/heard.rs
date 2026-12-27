@@ -1,4 +1,4 @@
-use super::Result;
+use super::process::{Result, stopped};
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write as _},
@@ -18,7 +18,7 @@ pub struct Heard {
 
 impl Heard {
     pub fn listen(&self, cmd: &mut Command, aloud: bool) -> Result<ExitStatus> {
-        if super::overlap::stopped() {
+        if stopped() {
             return Err("Stopped".into());
         }
         let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;

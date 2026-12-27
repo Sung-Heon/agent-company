@@ -1,4 +1,4 @@
-use super::{Result, command, output};
+use super::process::{Result, command, git, output};
 use std::path::Path;
 
 pub(super) const DOCS_SCOPE: &str = "documentation-only scope: documentation and structural checks";
@@ -9,7 +9,7 @@ pub(super) struct Documents {
     pub files: Vec<String>,
 }
 
-fn oid(text: &str) -> bool {
+pub(super) fn oid(text: &str) -> bool {
     text.len() == 40
         && text.bytes().all(|b| b.is_ascii_hexdigit())
         && text.bytes().any(|b| b != b'0')
@@ -107,13 +107,75 @@ pub(super) fn local(dir: &Path, clean: bool) -> Result<Option<Documents>> {
     }
 }
 
-pub(super) fn verify_docs_only() -> Result {
-    if super::slot()? {
-        super::prepare::own_tools()?;
-        super::prepare::tools_share()?;
+fn review_prose_only(paths: &[String]) -> bool {
+    paths.iter().all(|path| {
+        let path = Path::new(path);
+        path.starts_with("docs/design/reviews") && path.extension().is_some_and(|ext| ext == "md")
+    })
+}
+
+pub(super) fn lean(path: &str) -> bool {
+    path == "lean-toolchain"
+        || (path.starts_with("crates/")
+            && path.contains("/spec/")
+            && (path.ends_with(".lean")
+                || path.ends_with("/lakefile.toml")
+                || path.ends_with("/lake-manifest.json")))
+}
+
+fn spec(path: &str) -> bool {
+    path.strip_prefix("web/tests/").is_some_and(|n| {
+        n.ends_with(".spec.ts")
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    })
+}
+
+pub(super) fn playwright_scope(dir: &Path, files: &[String]) -> String {
+    let mut specs = Vec::new();
+    for path in files {
+        if lean(path) || review_prose_only(std::slice::from_ref(path)) {
+            continue;
+        }
+        if spec(path) && dir.join(path).is_file() {
+            specs.push(path.trim_start_matches("web/").to_string());
+        } else {
+            return "all".into();
+        }
     }
-    super::pins::docs_versions()?;
-    super::verify_run::verify_docs(false)
+    if files.is_empty() {
+        "all".into()
+    } else if specs.is_empty() {
+        "none".into()
+    } else {
+        specs.sort();
+        specs.join(" ")
+    }
+}
+
+pub(super) fn local_playwright_scope() -> String {
+    let go = || -> Result<String> {
+        let dir = Path::new(".");
+        let base = git(&["merge-base", "HEAD", "origin/main"])?;
+        let mut files: Vec<String> = output(command("git").args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "--",
+        ]))?
+        .split_terminator('\0')
+        .map(String::from)
+        .collect();
+        files.extend(
+            output(command("git").args(["ls-files", "-z", "--others", "--exclude-standard"]))?
+                .split_terminator('\0')
+                .map(String::from),
+        );
+        Ok(playwright_scope(dir, &files))
+    };
+    go().unwrap_or_else(|_| "all".into())
 }
 
 pub(super) fn cases() -> Result {
@@ -121,6 +183,9 @@ pub(super) fn cases() -> Result {
     let dir = temp.path();
     let git = |args: &[&str]| git_in(dir, args);
     git(&["init", "-q"])?;
+    git(&["config", "user.name", "Fixture"])?;
+    git(&["config", "user.email", "docscope@localhost"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
     let commit = |paths: &[(&str, &str)]| -> Result<String> {
         for (path, content) in paths {
             let file = dir.join(path);
@@ -128,17 +193,7 @@ pub(super) fn cases() -> Result {
             std::fs::write(file, content)?;
         }
         git(&["add", "."])?;
-        git(&[
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=docscope@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "change",
-        ])?;
+        git(&["commit", "-qm", "change"])?;
         git(&["rev-parse", "HEAD"])
     };
     let base = commit(&[
@@ -241,5 +296,97 @@ pub(super) fn cases() -> Result {
     assert_eq!(documents(dir, &base, &base)?, None);
     assert!(documents(dir, &base, "bad").is_err());
     assert!(documents(dir, "bad", &docs).is_err());
+    let scope = |files: &[&str]| {
+        let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+        playwright_scope(dir, &files)
+    };
+    commit(&["web/tests/a.spec.ts", "web/tests/b.spec.ts"].map(|path| (path, "spec")))?;
+    assert_eq!(scope(&["docs/design/reviews/Plain Notes.md"]), "none");
+    assert_eq!(
+        scope(&["crates/ac-docs/src/docs/spec/Rules.lean", "lean-toolchain"]),
+        "none"
+    );
+    assert_eq!(
+        scope(&["web/tests/b.spec.ts", "web/tests/a.spec.ts"]),
+        "tests/a.spec.ts tests/b.spec.ts"
+    );
+    assert_eq!(
+        scope(&["web/tests/a.spec.ts", "docs/design/reviews/Plain Notes.md"]),
+        "tests/a.spec.ts"
+    );
+    for boundary in [
+        "web/src/Composer.svelte",
+        "web/src/tokens.css",
+        "web/static/x.png",
+        "web/tests/workspace-fixture.ts",
+        "web/tests/comment-fixture.ts",
+        "web/playwright.config.ts",
+        "web/package.json",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "web/Workspace.md",
+        "crates/ac-board/src/board/view.rs",
+        "crates/ac-docs/src/docs/mod.rs",
+        "Cargo.lock",
+        "tools/xtask/ci.rs",
+        ".github/workflows/verify.yml",
+        "web/tests/gone.spec.ts",
+        "web/tests/sub/deep.spec.ts",
+        "docs/input.md",
+        "docs/adr/.review-note.md",
+        "unknown/file",
+    ] {
+        assert_eq!(
+            scope(&["docs/design/reviews/Plain Notes.md", boundary]),
+            "all",
+            "{boundary}"
+        );
+    }
+    assert_eq!(scope(&[]), "all");
+    commit(&[("web/tests/two words.spec.ts", "spec")])?;
+    assert_eq!(scope(&["web/tests/two words.spec.ts"]), "all");
+    spec_import_cases();
+    for entry in std::fs::read_dir("web/tests")? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "ts") {
+            let text = std::fs::read_to_string(&path)?;
+            assert!(
+                !imports_spec(&text),
+                "spec dependency in {}",
+                path.display()
+            );
+        }
+    }
     Ok(())
+}
+
+fn imports_spec(text: &str) -> bool {
+    let quote = |c: char| matches!(c, '\'' | '"' | '`');
+    text.match_indices(".spec").any(|(at, found)| {
+        let before = text[..at].rsplit(quote).next().unwrap_or("");
+        let after = text[at + found.len()..].split(quote).next().unwrap_or("");
+        let end = after
+            .chars()
+            .next()
+            .is_none_or(|c| matches!(c, '.' | '?' | '#'));
+        let plain = |part: &str| !part.contains(char::is_whitespace) && !part.contains(['\n', ';']);
+        end && plain(before)
+            && plain(after)
+            && text[at + found.len()..].len() > after.len()
+            && !before.is_empty()
+    })
+}
+
+fn spec_import_cases() {
+    assert!(imports_spec("import { a } from './b.spec.ts';"));
+    assert!(imports_spec("it's\nimport(\"../tests/b.spec\")"));
+    assert!(!imports_spec(
+        "import { a } from './special-fixture.ts'; // a.spec.ts note"
+    ));
+    assert!(!imports_spec("import { a } from './a.special.ts';"));
+    assert!(!imports_spec("import { a } from '@playwright/test';"));
+    assert!(imports_spec("import { a } from './b.spec.mts';"));
+    assert!(imports_spec("import { a } from '@/tests/b.spec';"));
+    assert!(imports_spec("import { a } from './b.spec.ts?x';"));
 }

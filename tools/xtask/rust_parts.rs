@@ -1,9 +1,13 @@
-use super::{
-    Command, Result, command, env, hook, isolation, main_receiver, output, overlord, phase, run,
-    rust_suite,
-    suites::{Check, SHARES, Suite},
+use super::launch::{fixture, isolation, rust_suite, test_command};
+use super::phase::phase;
+use super::process::{Result, command, output, run};
+use super::suites::{Check, SHARES, Suite};
+use super::{ci, hook, main_receiver, overlord, pins, suites, web};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
 };
-use std::path::{Path, PathBuf};
 
 fn tests(hosted: bool, parts: &str) -> Result<Command> {
     let helper = env::current_dir()?.join("target/test-output");
@@ -52,10 +56,8 @@ pub struct Built {
 }
 
 pub fn built() -> Result<Vec<Built>> {
-    phase("Landing test fixture build", || {
-        super::tools("build", &["--bin", "landing-fixture"])
-    })?;
-    let mut cargo = super::test_command(false, &[])?;
+    fixture()?;
+    let mut cargo = test_command(false, &[])?;
     let list = phase("Rust test build", || {
         output(cargo.args(["--no-run", "--message-format=json-render-diagnostics"]))
     })?;
@@ -136,7 +138,7 @@ pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
     let mut skipped = Vec::new();
     let mut suites = Vec::new();
     let mut all = checks(built, &mut suites, &mut skipped)?;
-    all.extend(super::web::spec_checks(&mut suites, &mut skipped)?);
+    all.extend(web::spec_checks(&mut suites, &mut skipped)?);
     if !named.is_empty() {
         let holds = |name: &str| named.iter().any(|text| name.contains(text));
         let whole = |suite: &Suite| {
@@ -151,19 +153,17 @@ pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
         }
     }
     phase("Rust and browser tests", || {
-        super::suites::run(all, &suites, budget, skipped)
+        suites::run(all, &suites, budget, skipped)
     })?;
     if !named.is_empty() {
         return Ok(());
     }
-    phase("Doc tests", || {
-        run(super::test_command(false, &[])?.arg("--doc"))
-    })
+    phase("Doc tests", || run(test_command(false, &[])?.arg("--doc")))
 }
 
 pub fn verify() -> Result {
-    let (part, parts) = super::ci::part("rust")?;
-    phase("Tracer", super::pins::strace)?;
+    let (part, parts) = ci::part("rust")?;
+    phase("Tracer", pins::strace)?;
     if part < parts {
         return phase("Rust tests", || {
             run(&mut tests(true, &format!("{part}/{}", parts - 1))?)

@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-use crate::{Result, git, together, web::pnpm};
+use crate::process::{Result, command, git};
 use std::io::Write;
 #[path = "diagnostic.rs"]
 mod diagnostic;
@@ -15,7 +15,22 @@ use diagnostic::{Collector, DRAIN};
 use std::process::{Command, Stdio};
 
 fn run(program: &str, args: &[&str]) -> Result {
-    crate::run(crate::command(program).args(args))
+    crate::process::run(command(program).args(args))
+}
+
+const MISSING: &str = "pnpm is not on PATH. Install it from https://pnpm.io/installation; package.json pins its version";
+
+pub fn pnpm(dir: &str, args: &[&str]) -> Result<Command> {
+    let mut cmd = command("pnpm");
+    cmd.current_dir(dir).args(args);
+    let path = cmd.get_envs().find(|(key, _)| *key == "PATH");
+    if !path
+        .and_then(|(_, value)| value)
+        .is_some_and(|dirs| env::split_paths(dirs).any(|dir| dir.join("pnpm").is_file()))
+    {
+        return Err(MISSING.into());
+    }
+    Ok(cmd)
 }
 
 fn closed_failure_kind(detail: &str) -> &'static str {
@@ -118,7 +133,7 @@ fn diagnosed(cmd: &mut Command, step: &str, store: &Path) -> Result {
 }
 
 fn install_run(store: &Path, step: &str, program: &str, args: &[&str]) -> Result {
-    diagnosed(crate::command(program).args(args), step, store)
+    diagnosed(command(program).args(args), step, store)
 }
 
 fn install_pnpm(store: &Path, dir: &str, args: &[&str]) -> Result {
@@ -213,7 +228,7 @@ pub fn packages(projects: &[&str]) -> Result {
         .filter(|dir| foreign(dir))
         .collect();
     if !foreign.is_empty() {
-        crate::run(&mut pnpm(".", &["fetch"])?)?;
+        crate::process::run(&mut pnpm(".", &["fetch"])?)?;
     }
     for dir in foreign {
         fs::remove_dir_all(dir)?;
@@ -221,7 +236,7 @@ pub fn packages(projects: &[&str]) -> Result {
     let filters = projects
         .iter()
         .map(|project| format!("--filter=./{project}"));
-    crate::run(pnpm(".", &INSTALL)?.args(filters))
+    crate::process::run(pnpm(".", &INSTALL)?.args(filters))
 }
 
 pub fn web() -> Result {
@@ -248,6 +263,13 @@ fn clean(revision: &str) -> Result {
 
 const STAGE: &str = ".tools/upgrade-stage";
 const WEB: &str = ".tools/upgrade-stage/web";
+
+fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Send) -> Result {
+    std::thread::scope(|scope| {
+        let other = scope.spawn(second);
+        first().and(other.join().expect("Verification worker"))
+    })
+}
 
 fn install(store: &Path, revision: &str) -> Result {
     install_run(
@@ -282,7 +304,7 @@ fn install(store: &Path, revision: &str) -> Result {
         || install_pnpm(store, STAGE, &INSTALL),
         || {
             diagnosed(
-                crate::command("cargo").args(["xtask", "formal"]),
+                command("cargo").args(["xtask", "formal"]),
                 "formal verification",
                 store,
             )
@@ -297,7 +319,7 @@ fn install(store: &Path, revision: &str) -> Result {
     together(
         || {
             diagnosed(
-                crate::command("cargo").args(["build", "--release", "--locked", "-p", "ac-cli"]),
+                command("cargo").args(["build", "--release", "--locked", "-p", "ac-cli"]),
                 "cargo build",
                 store,
             )
