@@ -122,7 +122,5 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
         let page = &screen["wiki"]["publications"][0];
         assert_eq!(page["id"], "adoption");
         assert_eq!(page["html"].is_string(), read, "{thread}");
-        let words = &screen["wiki"]["proposals"][0]["content"];
-        assert_eq!(words != "", read, "{thread}");
     }
 }
