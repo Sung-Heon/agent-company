@@ -6,7 +6,7 @@
   import { limits, type Limits } from './limits.ts';
   import type { WorkerListing } from './readiness.ts';
   let { data, full, root, token, open, active, whole }: {
-    data: WorkerListing | WorkerListing; full?: WorkerListing; root: string; token: string;
+    data: WorkerListing; full?: WorkerListing; root: string; token: string;
     open: (thread: string) => void; active: boolean; whole?: () => void;
   } = $props();
   let quotas = $state<Limits>();
