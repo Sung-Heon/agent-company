@@ -244,7 +244,7 @@ fn terminate_child(child: &mut Child) {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{BoundedTail, key_text_for, stop_child};
+    use super::{BoundedTail, key_text_for, stop_child, stop_child_now};
     use std::{
         fs,
         os::unix::process::CommandExt,
@@ -264,13 +264,15 @@ mod tests {
 
     #[test]
     fn hanging_capture_child_is_killed_and_reaped() {
-        let mut child = Command::new("sleep")
-            .arg("10")
-            .process_group(0)
-            .spawn()
-            .unwrap();
-        stop_child(&mut child);
-        assert!(child.try_wait().unwrap().is_some());
+        for stop in [stop_child, stop_child_now] {
+            let mut child = Command::new("sleep")
+                .arg("10")
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            stop(&mut child);
+            assert!(child.try_wait().unwrap().is_some());
+        }
     }
 
     #[test]
