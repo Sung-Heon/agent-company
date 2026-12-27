@@ -213,7 +213,7 @@ fn timings(revision: &str) -> Option<(Option<u64>, Option<Ci>)> {
     if !crate::journal::oid(revision) {
         return None;
     }
-    let output = std::process::Command::new("git")
+    let output = ac_sessions::slots::git::command(Path::new("."))
         .args(["show", "-s", "--format=%T %P", revision])
         .output()
         .ok()?;
