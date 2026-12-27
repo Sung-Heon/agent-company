@@ -69,3 +69,8 @@ fn lock(store: &Path) -> Result<FileLock> {
     Ok(FileLock::attempt(lock_file(store)?)
         .map_err(|_| "another landing pass holds the store lock")?)
 }
+
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare("landing", &[("landing", generated::rule)]);
+}

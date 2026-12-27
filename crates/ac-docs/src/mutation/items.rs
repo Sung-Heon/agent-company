@@ -53,9 +53,14 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         let spec = spec.trim_end_matches("/spec");
         let domain = spec.replace('/', "::");
         let name = spec.rsplit('/').next().unwrap().trim_end_matches('s');
+        let compared = "every_translated_rule_matches_its_lean_definition_on_every_sample";
+        let module = home.replace("/spec", "/mod.rs");
         let exe = format!("{home}/.lake/build/bin/{name}spec");
         let cases: Vec<(String, serde::de::IgnoredAny)> =
             serde_json::from_slice(&output(Command::new(&exe).arg("cases"))?)?;
+        if !cases.is_empty() && !fs::read_to_string(&module)?.contains(compared) {
+            return Err(format!("{module} has no test {compared}").into());
+        }
         for (key, _) in cases {
             let (module, rule) = key.split_once("::").ok_or("malformed rule")?;
             rules.push(Rule {
@@ -63,9 +68,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
                 module: module.into(),
                 rule: rule.into(),
                 file: file(&generated, module)?,
-                test: format!(
-                    "{domain}::every_translated_rule_matches_its_lean_definition_on_every_sample"
-                ),
+                test: format!("{domain}::{compared}"),
             });
         }
     }
