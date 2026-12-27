@@ -230,8 +230,8 @@ impl<'a> Tree<'a> {
 }
 
 fn git(cwd: &Path, args: &[&str]) -> Result<String> {
-    let mut git = Command::new("git");
-    git.args(args).current_dir(cwd);
+    let mut git = ac_sessions::slots::git::command(cwd);
+    git.args(args);
     String::from_utf8(output(git, &format!("git {}", args[0]))?).map_err(|error| error.to_string())
 }
 
