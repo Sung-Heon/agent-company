@@ -15,8 +15,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub fn execute<'a>(db: &Connection, root: &Path, opening: &'a Opening) -> Result<Settled<'a>> {
-    let Opening { request, at, .. } = opening;
+pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result<Settled<'a>> {
+    let (request, at) = (opening.request, &opening.at.clone());
     let mut asked = commands::ask(db, opening)?;
     let assigned = asked.assigned.clone();
     let main_pickup = take::company_main_pickup(db, request, assigned.as_deref())?;
@@ -35,7 +35,7 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: &'a Opening) -> Result
             db, root, &request,
         )?)?)
     };
-    let dispatched = match &request.command {
+    let above = || match &request.command {
         Command::Question { .. } => super::tailscale::ask(db, request, at),
         Command::Answer { question, .. } | Command::RecognizeAnswer { question, .. } => {
             let answered = conversation::execute(db, root, request, at)?;
@@ -352,7 +352,7 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: &'a Opening) -> Result
             }
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
-        _ => commands::execute(db, root, &admitted),
+        _ => commands::needs_above(),
     };
-    admitted.settle(db, dispatched?)
+    admitted.run(db, root, above)
 }

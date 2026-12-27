@@ -103,7 +103,8 @@ A pass on the second run does not explain the first.
 ### Source rules
 
 - Product code has ten layers: base, docs, sessions, journal, threads, delivery, board, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base, `crates/ac-docs` is docs, `crates/ac-sessions` is sessions, `crates/ac-journal` is journal, `crates/ac-threads` is threads, `crates/ac-delivery` is delivery, `crates/ac-board` is board, `crates/ac-worker` is worker, `crates/ac-landing` is landing and `crates/ac-cli` is application, so the compiler refuses a wrong reference.
-- `crates/ac-threads/src/threads/commands.rs` holds the steps of every request: replay, open, ask, admit, execute, settle, record. Its types make the order compile only one way, and only a settled request can be recorded.
+- `crates/ac-threads/src/threads/commands.rs` holds the steps of every request: replay, open, ask, admit, run, record. Each step from ask takes what the step before made, so an opened request runs and is recorded at most once, and only after admission.
+  `run` carries out the command and settles it. It calls the function the application hands it only for the commands threads names as needing something above, so the application cannot replace the result of any other command.
   A command whose guard or part lives above threads is refused there by name and carried out by the application. A new command does not compile until it is placed in one of the two lists.
   A test that needs only conversations uses the store in `commands/tests.rs`, without a server.
 - A handwritten Rust, Lean or web source file has at most 500 lines, or no more than it had at the merge base.

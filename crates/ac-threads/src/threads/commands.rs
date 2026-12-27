@@ -23,15 +23,15 @@ pub struct Opening<'a> {
 
 pub struct Asked<'a> {
     pub assigned: Option<String>,
-    opening: &'a Opening<'a>,
+    opening: Opening<'a>,
     facts: Facts,
 }
 
-pub struct Admitted<'a>(&'a Opening<'a>);
+pub struct Admitted<'a>(Opening<'a>);
 
 pub struct Settled<'a> {
     pub result: Value,
-    opening: &'a Opening<'a>,
+    opening: Opening<'a>,
 }
 
 pub fn open<'a>(db: &Connection, request: &'a Request, encoded: &'a str) -> Result<Opening<'a>> {
@@ -48,7 +48,7 @@ pub fn open<'a>(db: &Connection, request: &'a Request, encoded: &'a str) -> Resu
     })
 }
 
-pub fn ask<'a>(db: &Connection, opening: &'a Opening) -> Result<Asked<'a>> {
+pub fn ask<'a>(db: &Connection, opening: Opening<'a>) -> Result<Asked<'a>> {
     let request = opening.request;
     if request.key.len() > 96 {
         return Err("Workspace request keys must be at most 96 bytes".into());
@@ -65,15 +65,10 @@ pub fn ask<'a>(db: &Connection, opening: &'a Opening) -> Result<Asked<'a>> {
     let commander = request.actor == "commander";
     let administrator = commander || request.actor == "administration";
     authority::acting(request, &registered)?;
-    let assigned: Option<String> = if let Some(thread) = request.command.thread() {
-        db.query_row(
-            "SELECT session FROM workspace_threads WHERE id=?1",
-            [thread],
-            |row| row.get(0),
-        )?
-    } else {
-        None
-    };
+    let route = "SELECT session FROM workspace_threads WHERE id=?1";
+    let thread = request.command.thread();
+    let assigned = thread.map(|id| db.query_row(route, [id], |row| row.get(0)));
+    let assigned: Option<String> = assigned.transpose()?.flatten();
     let has = |capability| -> Result<bool> {
         let found = find(db, &request.actor, target.as_deref(), capability)?;
         Ok((commander || session) && found.is_some())
@@ -126,8 +121,17 @@ pub fn continues_goal(key: &str) -> bool {
     })
 }
 
-pub fn execute(db: &Connection, root: &Path, admitted: &Admitted) -> Result<Value> {
-    let Opening { request, at, .. } = admitted.0;
+pub fn needs_above() -> Result<Value> {
+    Err("This command needs a check or a record above the conversations".into())
+}
+
+fn execute(
+    db: &Connection,
+    root: &Path,
+    request: &Request,
+    at: &str,
+    above: impl FnOnce() -> Result<Value>,
+) -> Result<Value> {
     match &request.command {
         Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
             lifecycle::execute(db, root, request, at)
@@ -220,17 +224,19 @@ pub fn execute(db: &Connection, root: &Path, admitted: &Admitted) -> Result<Valu
         | Command::Revise { .. }
         | Command::Assign { .. }
         | Command::Retro { .. }
-        | Command::SeatLoop { .. } => Err(format!(
-            "{:?} needs a check or a record above the conversations",
-            request.command.action()
-        )
-        .into()),
+        | Command::SeatLoop { .. } => above(),
     }
 }
 
 impl<'a> Admitted<'a> {
-    pub fn settle(self, db: &Connection, result: Value) -> Result<Settled<'a>> {
-        let Opening { request, at, .. } = self.0;
+    pub fn run(
+        self,
+        db: &Connection,
+        root: &Path,
+        above: impl FnOnce() -> Result<Value>,
+    ) -> Result<Settled<'a>> {
+        let Opening { request, at, .. } = &self.0;
+        let result = execute(db, root, request, at, above)?;
         promises::mark_overdue(db, at)?;
         let skip = match &request.command {
             Command::Promise { .. } => Some(request.key.as_str()),

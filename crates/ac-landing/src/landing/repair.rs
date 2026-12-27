@@ -17,7 +17,7 @@ pub(super) fn submit(db: &Connection, app: Application, request: &Request) -> Re
 
 fn record(db: &Connection, app: Application, request: &Request, encoded: &str) -> Result<()> {
     let opening = commands::open(db, request, encoded)?;
-    let settled = (app.execute)(db, app.root, &opening)?;
+    let settled = (app.execute)(db, app.root, opening)?;
     settled.record(db, "authenticated_workspace", Some("landing"))?;
     Ok(())
 }
