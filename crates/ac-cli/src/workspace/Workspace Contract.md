@@ -416,7 +416,7 @@ Task and look reads retry twice for 30 seconds with jitter on timeout or undecod
 
 `GET /api/state` carries an ETag and answers `304` on match.
 The tag follows stored changes, reader, selected session, view, cursors, file size/time and controller restart.
-A conversation is drawn only when `covers` in [boardScope.ts](../../../../web/src/boardScope.ts) confirms all of it; otherwise [Rest.svelte](../../../../web/src/Rest.svelte) says loading or could not load, never that text is absent.
+A conversation is drawn only when `covers` in [boardScope.ts](../../../../web/src/threads/boardScope.ts) confirms all of it; otherwise [Rest.svelte](../../../../web/src/threads/Rest.svelte) says loading or could not load, never that text is absent.
 Only unsettled summaries carry their own words (`text_preview`, `body_preview`, `cut`, `content_omitted`, `html_omitted`), while `labels` names left-out items by ID and title only.
 
 `ac workspace look STORE [OUTDIR]` runs a disposable server with private HOME and runtime directory so the live controller keeps routes and markers.

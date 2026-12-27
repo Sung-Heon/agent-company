@@ -1,37 +1,41 @@
 <script lang="ts">
-  import { PageRelease } from '../release.svelte.ts';
+  import { PageRelease } from '../page/release.svelte.ts';
   import './page.css';
-  import { trackBrowserTimings } from '../browserTimings.svelte.ts';
-  import { KeyboardDock } from '../keyboard.svelte.ts';
+  import { trackBrowserTimings } from '../shared/browserTimings.svelte.ts';
+  import { KeyboardDock } from '../shared/keyboard.svelte.ts';
   import { setContext, onMount, tick, untrack } from 'svelte';
-  import CompanySettings from '../CompanySettings.svelte'; import { EARLIER, SettingEdits } from '../settingEdits.svelte.ts'; import { loadLocalSettings, type AppSettings } from '../../../vendor/overlord/web/src/settings';
+  import CompanySettings from '../page/CompanySettings.svelte'; import { EARLIER, SettingEdits } from '../page/settingEdits.svelte.ts'; import { loadLocalSettings, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { snapshot } from '$app/navigation';
   import { attachViewportFit } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
-  import Plots from '../Plots.svelte'; import Products from '../Products.svelte';
-  import Records from '../Records.svelte';
-  import Zoom from '../Zoom.svelte';
-  import { restoreMenuFocus } from '../menu-focus';
-  import Notice from '../Notice.svelte';
-  import Sidebar from '../Sidebar.svelte';
-  import RailPanel from '../RailPanel.svelte';
-  import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
-  import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts'; import { composing, forgetHeld, spend } from '../drafts.svelte.ts';
-  import Composer from '../Composer.svelte';
-  import Decisions from '../Decisions.svelte';
-  import Goals from '../Goals.svelte';
-  import Waiting from '../Waiting.svelte';
-  import Links from '../Links.svelte'; import WorkSummary from '../WorkSummary.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
-  import RepositoryFiles from '../RepositoryFiles.svelte';
-  import { rememberOverlord } from '../theme';
-  import { applyChange } from '../screenMerge.ts'; import { bySilence } from '../silence.ts'; import { updateFavicon } from '../favicon';
-  import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
-  import { loadOverlordFonts } from '../fonts';
-  import Reader, { readerRoute } from '../Reader.svelte';
-  import { downloadWiki, publication } from '../wikiLinks.ts'; import { identityReader } from '../identity.ts';
-  import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { asksOf, boardKeyOf, carry, heldBy, nextThread, lacking, type Held, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../boardScope.ts';
-  import { wantedThreads } from '../wants.svelte.ts'; import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, boardOf, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, targetKey, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Sent, type Target, type Workspace, cachedRead, draftStore, narrow } from '../workspace.ts';
+  import Plots from '../board/Plots.svelte'; import Products from '../board/Products.svelte'; import { boardOf } from '../board/board.ts';
+  import Records from '../board/Records.svelte';
+  import Zoom from '../board/Zoom.svelte';
+  import { restoreMenuFocus } from '../page/menu-focus.ts';
+  import Notice from '../shared/Notice.svelte';
+  import Sidebar from '../page/Sidebar.svelte';
+  import RailPanel from '../worker/RailPanel.svelte';
+  import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated.ts';
+  import QuestionCard from '../threads/QuestionCard.svelte'; import { chosen } from '../threads/answer-target.svelte.ts'; import { composing, forgetHeld, spend } from '../threads/drafts.svelte.ts';
+  import Composer from '../threads/Composer.svelte';
+  import Decisions from '../board/Decisions.svelte'; import DecisionPush from '../page/DecisionPush.svelte';
+  import Goals from '../board/Goals.svelte';
+  import Waiting from '../board/Waiting.svelte';
+  import Links from '../page/Links.svelte'; import WorkSummary from '../board/WorkSummary.svelte'; import ResponsePerformance from '../page/ResponsePerformance.svelte';
+  import RepositoryFiles from '../threads/RepositoryFiles.svelte';
+  import { rememberOverlord } from '../page/theme.ts';
+  import { applyChange, carry, stillBuilding, workspaceAccessKey, isFirst, type First, type Listing, type Workspace } from '../page/workspace.ts';
+  import { asksOf, boardKeyOf, heldBy, nextThread, lacking, type Held, scopeOfPath, threadOfPath, type Intent } from '../threads/boardScope.ts'; import { wantedThreads } from '../threads/wants.svelte.ts';
+  import { actorName, addressOf, keyOfTarget, placeOf, repositoryAddress, repositoryOf, segmentOf, targetKey, type Question, type Target, type Draft } from '../threads/threads.ts';
+  import { isScreen, mergeScreen, screenHeaders } from '../threads/screenMerge.ts';
+  import { outgoingComments, pressed, type Departing, type Outbox, type Submission, type SavedSubmission, type Sent, draftStore } from '../threads/outbox.ts';
+  import { cachedRead, inside, narrow } from '../shared/basics.ts'; import { bySilence } from '../page/silence.ts'; import { updateFavicon } from '../page/favicon.ts';
+  import { pushTargetMatches, pushTargetMessage } from '../page/pushTargets.ts';
+  import { loadOverlordFonts } from '../page/fonts.ts';
+  import Reader, { readerRoute } from '../threads/Reader.svelte';
+  import { downloadWiki, publication } from '../threads/wikiLinks.ts'; import { identityReader } from '../page/identity.ts';
+  import Delivery from '../delivery/Delivery.svelte'; import InputStatus from '../delivery/InputStatus.svelte'; import { messageDelivery, written as notSent } from '../delivery/input-status.ts';
+  import ThreadPane from '../threads/ThreadPane.svelte'; import TerminalPanel from '../terminal/TerminalPanel.svelte'; import { terminals } from '../terminal/terminal.svelte.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide)); setContext('connected', () => connected);
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -82,7 +86,7 @@
   const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed)), repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
-  const outbox: Outbox = {
+  const outbox: Outbox = { written: notSent,
     get actor() { return shown!.actor; }, get connection() { return connection; },
     writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
     get outgoing() { return outgoing; }, get failures() { return failures; },
@@ -442,10 +446,11 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell" class:withPanel={inlinePanel}>
-  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !keying && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !keying}<RailPanel data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
+  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !keying && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !keying}<RailPanel data={shown} full={data?.scope ? undefined : data ?? undefined} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
   {#if keying}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">{needsLogin ? 'Enter your access key to open the shared workspace.' : 'The workspace has not answered yet. It still opens by itself once it recognizes you.'}</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
+  {#snippet alerts(list: Listing, pending: boolean)}{#if connected && !showCompany && list.actor === 'commander'}<DecisionPush {endpoint} {token} {root} data={list} {pending} />{/if}{/snippet}
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} disabled={blocked} choose={body => answerHere({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body })} visit={visitThere} {loadImage} {loadEvidence} answer={() => { openThere(question.thread, question.id); if (queued) queued.from = question.id; }} />{/snippet}
   {#if opening || (targetLoading && !readingPage && !keying)}{@render targetSkeleton()}{/if}
   {#if readingPage}
@@ -459,14 +464,14 @@
     <div class="board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}><main class="workspace stage">
       {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => { lost = false; if (scope) company(); }}>Go to the boards</button></Notice>{/if}
       {#if !data || !home}{#if first}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (!connected ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span class="receipt"><span>{receipt.said}</span> <button type="button" onclick={() => openThere(receipt!.thread)}>Open it ↗</button></span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button>{#if unsure && clockNow - unsure >= 1000 && !asked}<span class="updating" aria-live="off">Updating…</span>{/if}</Notice>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={connected && !showCompany && first.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><WorkSummary data={first} {root} open={openThere} zoom={zoomThere} settings={openSettings} /><Goals data={first} {root} open={openThere} zoom={zoomThere} enter={gate(enter)} /><Records data={first} {root} open={openThere} />{/if}
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={alerts} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><WorkSummary data={first} {root} open={openThere} zoom={zoomThere} settings={openSettings} /><Goals data={first} {root} open={openThere} zoom={zoomThere} enter={gate(enter)} /><Records data={first} {root} open={openThere} />{/if}
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} zoom={zoomTo} />
       {:else if scope && zoomed !== scope}<h1>{zoomedBoard?.title}</h1><p class="muted">Loading this board…</p>{:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<button type="button" class="files" onclick={() => { drop(); filesRepo = repo; }}>Files</button>{/if}
         {#if !zoomedBoard}
-          {#if repo}<div class="repo-heading"><a href={root} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); company(); }}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
-          <Decisions bind:this={fullDecisions} fresh={wholeNow} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
+          {#if repo}<div class="repo-heading"><a href={root} onclick={e => inside(e, company)}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
+          <Decisions bind:this={fullDecisions} fresh={wholeNow} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={repo ? undefined : alerts} />
           <WorkSummary {data} {root} {open} zoom={zoomTo} {repo} settings={openSettings} /><Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {repo} />
           {#if !repo || repository}<Products {repo} {data} {root} {open} zoom={zoomTo} {enter} />{/if}
@@ -482,7 +487,8 @@
         {#key board ? targetKey(board.target) : 'main'}<Composer context={board ? `board.${targetKey(board.target)}` : 'board.main'} thread={null} target={board?.target ?? { kind: 'main' }} {outbox} {upload} {loadImage} label={board ? 'New post-it' : 'New request'} placeholder={board ? 'New post-it…' : 'Request…'} />{/key}
       {/if}</div>
     {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles read={readerNav.open} {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
-    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={(speculative) => { refreshAfterCommit = true; return refresh(speculative ? 'speculative' : 'confirm'); }} {data} available={conversationAvailable} observedSpeculatively={observedSpeculatively} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} /></div>{/key}{/if}
+    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane delivered={message => messageDelivery(data!, selectedThread!, message)} recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={(speculative) => { refreshAfterCommit = true; return refresh(speculative ? 'speculative' : 'confirm'); }} {data} available={conversationAvailable} observedSpeculatively={observedSpeculatively} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit}>
+      {#snippet delivery()}<Delivery data={data!} thread={selectedThread!} />{/snippet}{#snippet status()}<InputStatus data={data!} thread={selectedThread!} {connected} {pending} {busy} />{/snippet}</ThreadPane></div>{/key}{/if}
     {#if showCompany}<CompanySettings bind:settings={appSettings} edits={editsOf(shown.actor)} data={shown} {root} {endpoint} {token} {wide} online={connected && !unsettled} version={release.version} whole={wholeNow} {disconnect} onclose={() => showCompany = false}>{#snippet notice()}{#if showNotice}{@render statusNotice()}{/if}{/snippet}</CompanySettings>{/if}
     </div>
     {/key}

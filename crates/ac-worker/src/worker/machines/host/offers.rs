@@ -260,3 +260,19 @@ impl Controller<'_> {
         Ok(json!({"act":"offers","offers":offers,"held":holdings}))
     }
 }
+
+#[test]
+fn only_another_machine_on_a_fresh_roster_is_a_peer() {
+    let on = |fresh: bool, host: &str| {
+        let machines = json!([
+            {"host":"home","local":true,"fresh":fresh},
+            {"host":"laptop","local":false,"fresh":true}
+        ]);
+        on_roster(&json!({"seat":{"machines":machines}}), host).is_ok()
+    };
+    assert!(on(true, "laptop"));
+    assert!(!on(false, "laptop"));
+    for host in ["home", "removed", " "] {
+        assert!(!on(true, host), "{host}");
+    }
+}

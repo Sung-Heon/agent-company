@@ -89,11 +89,18 @@ fn an_inconsistent_or_failed_credit_reading_is_shown_as_that_failure_beside_a_go
         "error": null,
         "snapshot": {
             "currency":"USD","balance_micros":12340000,"credit_limit_micros":null,
-            "available_balance_micros":12340000,
+            "available_balance_micros":0,
             "model_credits":[{"models":["deepseek/*"],"remaining_micros":5000000,"expires_at":at + 60000}],
             "key_status":"active","suspension_reason":null,"spending_limit":null
         }
     });
+    rusqlite::Connection::open(dir.path().join("journal.sqlite3"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE workspace_settings(key TEXT PRIMARY KEY, value);
+             INSERT INTO workspace_settings VALUES('seat_loop_model/pi/deepseek/x', 1);",
+        )
+        .unwrap();
     let survey = |host: &str, credits: &Value| {
         json!({"host":host,"checked_at":at,"agents":{"pi":{
             "profile":"recognized","observer":true,"configured":true,"quota":null,
@@ -125,9 +132,9 @@ fn an_inconsistent_or_failed_credit_reading_is_shown_as_that_failure_beside_a_go
         .unwrap();
         let view = super::panel(dir.path(), &json!({"updated_at":at}));
         let shown = json!({"host":"peer","cli":"pi","checked_at":at,"observed_at":at,
-            "fresh":true,"error":error,"snapshot":null});
+            "fresh":true,"error":error,"snapshot":null,"state":null});
         let good = json!({"host":"local","cli":"pi","checked_at":at,"observed_at":at,
-            "fresh":true,"error":null,"snapshot":credit["snapshot"]});
+            "fresh":true,"error":null,"snapshot":credit["snapshot"],"state":"Active"});
         assert_eq!(view["credits"], json!([good, shown]));
     }
 }
@@ -160,6 +167,7 @@ fn credit_freshness_requires_both_survey_and_observation_and_old_surveys_have_no
         .unwrap();
         let view = super::panel(dir.path(), &json!({"updated_at":at}));
         assert_eq!(view["credits"][0]["fresh"], fresh, "{checked} {observed}");
+        assert_eq!(view["credits"][0]["state"], Value::Null, "unread settings");
     }
     let old = json!({"host":"local","checked_at":at,"agents":{"pi":{
         "profile":"recognized","observer":true,"configured":true,"quota":null,

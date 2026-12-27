@@ -1,4 +1,4 @@
-import type { Journal } from '../src/journal.ts';
+import type { Journal } from '../src/journal/journal.ts';
 import { test as base, expect, type Page, type Request, type Route } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,9 @@ import { join, resolve } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { workspaceAccessKey, type Comment, type Draft, type Said, type Workspace } from '../src/workspace.ts';
+import { workspaceAccessKey, type Workspace } from '../src/page/workspace.ts';
+import type { Comment, Draft } from '../src/threads/threads.ts';
+import type { Said } from '../src/board/board.ts';
 
 const binary = resolve('../target/debug/ac');
 const assets = resolve('dist/workspace');

@@ -29,7 +29,7 @@ pub fn document_checks(binary: &str) -> Result {
         "check --profile adr",
         "check --profile design docs/design",
         "check --profile files --lengths docs",
-        "graph docs .github AGENTS.md README.md crates",
+        "graph docs .github .agents AGENTS.md README.md crates tools web",
     ] {
         run(command(binary).arg("docs").args(args.split_whitespace()))?;
     }
