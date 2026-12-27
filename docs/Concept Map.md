@@ -4,7 +4,7 @@ In the synchronization map, green concepts cite Lean definitions whose names the
 An arrow there is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake conditions with its route and resume phases from Worker/Observation.lean, the receipt examples from Delivery.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.
+Computed from Lean: the task phases, actions, transitions and mission closure examples, which come from Contract.lean, the terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake conditions with its route and resume phases from Worker/Observation.lean, the receipt examples from Delivery.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.
 Written by hand: the needs and their reasons, how the wake observes processes, locks and routes, the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.
 Not covered yet: the product apps, and vocabulary entries for Area, Landing, Cron wake, Correction across channels, Request replay.
 
@@ -136,7 +136,7 @@ Rules open from many phases are not drawn:
 
 | Name | When | Then | Meaning | Evidence | Status |
 |---|---|---|---|---|---|
-| accepted-work | task.accept | mission.check | Accepted work contributes to closure alongside any dropped work. | Lean `AcBoard.goalClosed` | Lean name resolves |
+| accepted-work | task.accept | mission.check | Accepted work contributes to closure alongside any dropped work. | Lean `AcJournal.goalClosed` | Lean name resolves |
 | dropped-work | task.cancel | mission.check | A cancellation can close the mission when it finishes the last outstanding task. | Lean `AcJournal.finished` | Lean name resolves |
 | goal-placement | mission.group | area.lookup | A task inherits its goal’s recorded area. Missing placement stays visible. | Lean `AcBoard.areaOf` | Lean name resolves |
 | lasting-area | mission.check | area.place | Closing a mission leaves its area available for future goals. | Design [docs/design/Areas.md](<../docs/design/Areas.md>) | cited, unchecked |
@@ -188,7 +188,7 @@ Finished work alone leaves the mission open. It is closed while a recorded outco
 
 ### Evidence
 
-- Lean `AcBoard.goalClosed`
+- Lean `AcJournal.goalClosed`
 - Lean `AcBoard.finishedPhases`
 - Lean `AcBoard.a_goal_closes_exactly_when_an_outcome_is_recorded_and_met_and_dropped_account_for_all_its_work`
 - Code [crates/ac-board/src/board/mod.rs](<../crates/ac-board/src/board/mod.rs>)

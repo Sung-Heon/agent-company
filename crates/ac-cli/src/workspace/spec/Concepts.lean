@@ -92,7 +92,7 @@ def allowing (rule : Bool → Bool → Bool) (a b : String) : String :=
     (rule false true, "only " ++ b), (rule true true, "both " ++ a ++ " and " ++ b)]
 
 def missionClosure : String :=
-  let status := fun outcome work => if AcBoard.goalClosed outcome work then "closed" else "open"
+  let status := fun outcome work => if AcJournal.goalClosed outcome work then "closed" else "open"
   "Finished work alone leaves the mission " ++ status none [.accepted, .cancelled] ++ ". It is " ++ status (some .achieved) [.accepted, .cancelled] ++
     " while a recorded outcome applies and every task is in one of these phases: " ++
     phaseNames AcBoard.finishedPhases ++
@@ -118,7 +118,7 @@ def concepts : List Concept := [
     actions := [⟨"group", "Keep contributions to the same outcome under one goal."⟩,
       ⟨"conclude", "Record achieved or stopped with evidence against the exact finished work."⟩, ⟨"check", "Recompute closure from the recorded outcome and all current task phases."⟩]
     principle := missionClosure ++ " The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule."
-    evidence := [.lean ``AcBoard.goalClosed, .lean ``AcBoard.finishedPhases,
+    evidence := [.lean ``AcJournal.goalClosed, .lean ``AcBoard.finishedPhases,
       .lean ``AcBoard.a_goal_closes_exactly_when_an_outcome_is_recorded_and_met_and_dropped_account_for_all_its_work,
       .code "crates/ac-board/src/board/mod.rs"] },
   { id := "area", name := "Area", alias := "area, goal placement", vocabulary := none,
@@ -276,7 +276,7 @@ def concepts : List Concept := [
 
 def syncs : List Sync := [
   ⟨"accepted-work", "task.accept", "mission.check",
-    "Accepted work contributes to closure alongside any dropped work.", .lean ``AcBoard.goalClosed⟩,
+    "Accepted work contributes to closure alongside any dropped work.", .lean ``AcJournal.goalClosed⟩,
   ⟨"dropped-work", "task.cancel", "mission.check",
     "A cancellation can close the mission when it finishes the last outstanding task.", .lean ``AcJournal.finished⟩,
   ⟨"goal-placement", "mission.group", "area.lookup",

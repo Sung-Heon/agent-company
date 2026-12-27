@@ -26,6 +26,7 @@ pub mod types;
 pub mod uncertain;
 pub mod verdict_delivery;
 pub mod wiki;
+pub mod wip;
 pub mod work_sources;
 
 use crate::{
