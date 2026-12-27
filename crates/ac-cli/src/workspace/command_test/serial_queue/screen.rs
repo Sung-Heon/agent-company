@@ -122,9 +122,10 @@ fn a_comparison_tells_a_broken_candidate_from_a_capture_that_could_not_run() {
         assert_eq!(record["outcome"], outcome, "{mode}");
         assert_eq!(record["retained"] == "before", mode == "launch-error");
         let reason = record["reason"].as_str().unwrap();
+        let shown = format!("{said}{reason}");
         assert!(
-            !said.contains(PRIVATE) && !reason.contains(PRIVATE),
-            "{mode}: {said}"
+            PRIVATE.lines().all(|line| !shown.contains(line)),
+            "{mode}: {shown}"
         );
         let mut told = reason.to_owned();
         if reason.contains("raw output stays on this host") {
