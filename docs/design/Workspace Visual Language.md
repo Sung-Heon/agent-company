@@ -8,7 +8,7 @@ That replaces the white background of the dashboard he asked for on 2026-12-08, 
 On 2026-12-09 he asked for a light mode beside the dark one, for fewer colours, and for overlord's font by its URL; the board and overlord then both have the two modes, and this section records how the board does.
 The [end picture](<End Picture.md>) places this as its step 5.
 
-Every colour, type size, radius and control height of the page comes from `web/src/shared/tokens.css`, and no component writes a colour of its own.
+Every colour, type size, radius and control height of the page comes from `web/src/tokens.css`, and no component writes a colour of its own.
 The file holds overlord's ladder of cool-slate greys (hue 250) in its dark values, and the light mode inverts that ladder.
 The mode follows the device's `prefers-color-scheme` until a person chooses one with the button beside the connection line, which cycles Auto, Light and Dark and keeps the choice in this browser; a script in the page head applies it before the first paint, so a chosen mode does not flash.
 The second block of the file names values that overlord writes as literals in its sheets, such as the selected row, the prose ink and the type sizes, each with the rule it was read from.
