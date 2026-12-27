@@ -4,8 +4,6 @@ use super::{
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{collections::HashMap, path::Path};
 
-pub(super) const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-
 pub fn recorded(root: &Path, named: &[String]) -> Result<Option<HashMap<String, Option<String>>>> {
     let path = root.join("journal.sqlite3");
     if !path.is_file() {
@@ -68,7 +66,7 @@ pub(super) fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec
 
 pub fn started(db: &Connection) -> Result<&'static str> {
     static STARTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let now: String = db.query_row(NOW, [], |r| r.get(0))?;
+    let now = journal::store::now(db)?;
     Ok(STARTED.get_or_init(|| now))
 }
 
@@ -104,7 +102,7 @@ pub(super) fn note(
         blocked: false,
         refused,
         refusal,
-        observed_at: db.query_row(NOW, [], |r| r.get(0))?,
+        observed_at: journal::store::now(db)?,
     };
     db.execute("INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![session,serde_json::to_string(&observation)?])?;
     let messages = &observation.refused;

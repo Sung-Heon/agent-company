@@ -29,7 +29,7 @@ use selection::{ENGINE, UNREAD};
 pub mod hosts;
 mod observation;
 mod only;
-use observation::{NOW, receivers_of};
+use observation::receivers_of;
 pub use observation::{given, held, recorded, started};
 pub use only::Only;
 pub mod tick;
@@ -179,7 +179,7 @@ pub(super) fn claim(
     if connected && (limit.is_some() || typing.is_none()) {
         return Ok(None);
     }
-    let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
+    let at = journal::store::now(&tx)?;
     let mut due = vec![];
     for pending in pending(&tx, Some(&session.id), View::Count, &checks.notices)? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
