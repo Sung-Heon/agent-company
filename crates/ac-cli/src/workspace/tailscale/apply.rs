@@ -3,34 +3,11 @@ use super::{
     tick::{Action, Candidate, key},
 };
 use crate::workspace::{
-    messages::append_comment,
-    threads,
+    messages, threads,
     types::{Command, Request},
 };
 use rusqlite::params;
 use std::path::Path;
-
-fn comment_request(thread: &str, body: String, request_key: String) -> Request {
-    Request {
-        key: request_key,
-        actor: "controller".into(),
-        acting: None,
-        command: Command::Comment {
-            thread: thread.to_owned(),
-            opinion_only: None,
-            landing_review: None,
-            request_reply: None,
-            reply_digest: None,
-            body,
-            images: None,
-            image_releases: None,
-            in_reply_to: None,
-            outcome: None,
-            reason: None,
-            report: None,
-        },
-    }
-}
 
 pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -> Result<bool> {
     let path = root.join("journal.sqlite3");
@@ -61,8 +38,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
             )?;
             if let Some(body) = comment {
                 let result_key = key("ts-comment", &[&candidate.question, &format!("{status:?}")]);
-                let request = comment_request(&candidate.thread, body.clone(), result_key);
-                append_comment(&tx, &request, &candidate.thread, &body, &at)?;
+                messages::post(&tx, &result_key, &candidate.thread, &body, &at)?;
             }
         }
         Action::Retry { attempts } => {
@@ -89,8 +65,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 "ts-comment",
                 &[&candidate.question, &format!("{status:?}"), &question.key],
             );
-            let result = comment_request(&candidate.thread, comment.clone(), result_key);
-            append_comment(&tx, &result, &candidate.thread, &comment, &at)?;
+            messages::post(&tx, &result_key, &candidate.thread, &comment, &at)?;
             let basis = threads::basis(&tx, &candidate.thread)?;
             let command = Command::Question {
                 thread: candidate.thread.clone(),

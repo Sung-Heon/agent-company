@@ -18,13 +18,30 @@ pub fn markdown(body: &str) -> String {
     sanitized_markdown(body, false)
 }
 
-fn sanitized_markdown(body: &str, published: bool) -> String {
-    let parser = pulldown_cmark::Parser::new_ext(
+fn parse(body: &str) -> pulldown_cmark::Parser<'_> {
+    pulldown_cmark::Parser::new_ext(
         body,
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
-    );
+    )
+}
+
+fn clean<'a>(
+    sanitizer: &mut ammonia::Builder<'_>,
+    events: impl Iterator<Item = pulldown_cmark::Event<'a>>,
+) -> String {
     let mut html = String::new();
-    let references = parser.map(|event| {
+    pulldown_cmark::html::push_html(&mut html, events);
+    sanitizer
+        .rm_tags(&["img"])
+        .url_relative(ammonia::UrlRelative::Deny)
+        .url_schemes(HashSet::from(["http", "https"]))
+        .link_rel(Some("noopener noreferrer"))
+        .clean(&html)
+        .to_string()
+}
+
+fn sanitized_markdown(body: &str, published: bool) -> String {
+    let references = parse(body).map(|event| {
         use pulldown_cmark::{Event, Tag};
         if let Event::Start(Tag::Link { dest_url, .. }) = &event
             && !dest_url.starts_with("//")
@@ -42,7 +59,6 @@ fn sanitized_markdown(body: &str, published: bool) -> String {
         }
         event
     });
-    pulldown_cmark::html::push_html(&mut html, references);
     let mut sanitizer = ammonia::Builder::default();
     sanitizer.add_tag_attributes("a", &["data-reference"]);
     if published {
@@ -52,13 +68,7 @@ fn sanitized_markdown(body: &str, published: bool) -> String {
                 (attr != "class" || value == "language-mermaid").then(|| value.into())
             });
     }
-    sanitizer
-        .rm_tags(&["img"])
-        .url_relative(ammonia::UrlRelative::Deny)
-        .url_schemes(HashSet::from(["http", "https"]))
-        .link_rel(Some("noopener noreferrer"))
-        .clean(&html)
-        .to_string()
+    clean(&mut sanitizer, references)
 }
 
 /// Grounds Markdown: raw HTML in prose stays literal, code stays original.
@@ -78,25 +88,13 @@ pub fn markdown_grounds(body: &str) -> String {
         }
         escaped
     }
-    let parser = pulldown_cmark::Parser::new_ext(
-        body,
-        pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
-    );
-    let mapped = parser.map(|event| match event {
+    let mapped = parse(body).map(|event| match event {
         pulldown_cmark::Event::Html(value) | pulldown_cmark::Event::InlineHtml(value) => {
             pulldown_cmark::Event::Html(escape_html(&value).into())
         }
         other => other,
     });
-    let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, mapped);
-    ammonia::Builder::default()
-        .rm_tags(&["img"])
-        .url_relative(ammonia::UrlRelative::Deny)
-        .url_schemes(HashSet::from(["http", "https"]))
-        .link_rel(Some("noopener noreferrer"))
-        .clean(&html)
-        .to_string()
+    clean(&mut ammonia::Builder::default(), mapped)
 }
 
 pub fn render(content: &str, published: bool) -> Result<String> {
@@ -129,6 +127,48 @@ pub fn task_for<'a, T: Borrow<Task>>(
     thread: &Thread,
 ) -> Option<&'a Task> {
     task_id(thread).map(|id| tasks[id].borrow())
+}
+
+pub fn shown(
+    thread: &Thread,
+    task: Option<&Task>,
+    mut proposal: Proposal,
+    whole: Option<Vec<DecisionMade>>,
+) -> Result<ProposalView> {
+    let basis = proposal.basis.as_ref();
+    let current = current_and_covered(task, thread, basis, super::standing(proposal.progress))
+        && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
+    let html = match whole {
+        Some(_) => render(&proposal.content, false)?,
+        None => {
+            proposal.content.clear();
+            String::new()
+        }
+    };
+    Ok(ProposalView {
+        current,
+        html,
+        review_ready: false,
+        status: String::new(),
+        critique_status: String::new(),
+        reviews_digest: String::new(),
+        reviews: Vec::new(),
+        decisions: whole.unwrap_or_default(),
+        proposal,
+    })
+}
+
+pub fn assess(db: &Connection, view: &mut ProposalView, task: Option<&Task>) -> Result<()> {
+    let (ready, reviews) = super::reviews::assessed(db, &view.proposal, task)?;
+    let standing = super::standing(view.proposal.progress);
+    view.review_ready = ready;
+    view.status = generated::proposal_label(standing, view.current, ready);
+    let required = view.proposal.critique.as_ref();
+    view.critique_status =
+        generated::critique_label(required.map(|c| u64::from(c.required)), ready);
+    view.reviews_digest = super::reviews::digest(&reviews)?;
+    view.reviews = reviews;
+    Ok(())
 }
 
 pub fn publications<T: Borrow<Task>>(
@@ -285,26 +325,11 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         [],
     )? {
         if let Some((thread, _)) = visible.get(proposal.thread.as_str()) {
-            let standing = super::standing(proposal.progress);
-            let basis = proposal.basis.as_ref();
             let task = task_for(&tasks, thread);
-            let current = current_and_covered(task, thread, basis, standing)
-                && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
-            let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
-            proposals.push(ProposalView {
-                current,
-                html: render(&proposal.content, false)?,
-                review_ready,
-                status: generated::proposal_label(standing, current, review_ready),
-                critique_status: generated::critique_label(
-                    proposal.critique.as_ref().map(|c| u64::from(c.required)),
-                    review_ready,
-                ),
-                reviews_digest: super::reviews::digest(&reviews)?,
-                reviews,
-                decisions: decisions_made[made[thread.id.as_str()].clone()].to_vec(),
-                proposal,
-            });
+            let decisions = decisions_made[made[thread.id.as_str()].clone()].to_vec();
+            let mut view = shown(thread, task, proposal, Some(decisions))?;
+            assess(db, &mut view, task)?;
+            proposals.push(view);
         }
     }
     let publications = publications(db, root, &visible, &tasks, &proposals)?;

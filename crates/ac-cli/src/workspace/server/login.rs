@@ -146,10 +146,7 @@ fn open(
     let question_id = format!("{prefix}{attempt}");
     let thread = format!("{question_id}-thread");
     let main = super::super::lifecycle::main_session(db)?;
-    db.execute(
-        "INSERT INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
-        params![thread, main],
-    )?;
+    threads::open_main(db, &thread, main.as_deref())?;
     let basis = threads::basis(db, &thread)?;
     let url = host_url(&watch.host, roster, page);
     let (body, grounds) = text(&watch.host, url.as_deref());

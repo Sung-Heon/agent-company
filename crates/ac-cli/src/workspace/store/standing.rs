@@ -12,7 +12,7 @@ pub(super) fn reported(
     db: &Connection,
     keep: impl Fn(&Condition) -> bool,
 ) -> Result<Vec<Condition>> {
-    let mut conditions = readings::all(db)?;
+    let mut conditions = super::super::duty::all(db)?;
     conditions.retain(keep);
     for rows in conditions.chunk_by_mut(|a, b| a.session == b.session) {
         let sequence = readings::report_sequence(db, &rows[0].session)?;

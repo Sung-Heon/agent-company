@@ -137,7 +137,7 @@ fn a_new_word_from_anyone_else_continues_an_unheld_prose_wait() {
             landing_review: false,
             report: None,
             report_commit: None,
-            amended: amended.map(|at| ac_threads::threads::amendments::Amended {
+            amended: amended.map(|at| ac_threads::threads::types::Amended {
                 id: "a".into(),
                 at: at.into(),
                 digest: String::new(),

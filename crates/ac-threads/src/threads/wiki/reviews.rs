@@ -1,7 +1,10 @@
 use super::{Result, generated as rules, types::*};
 use crate::{
     journal::{self, types::Task},
-    threads::{generated, messages::nonblank, types::Request},
+    threads::{
+        self, generated,
+        types::{Request, nonblank},
+    },
 };
 use rusqlite::{Connection, params};
 use std::collections::{BTreeMap, HashSet};
@@ -19,25 +22,10 @@ pub fn selection(critique: &Critique) -> Result<()> {
     }
     Ok(())
 }
-fn evidence(items: &[journal::Evidence]) -> bool {
-    !items.is_empty()
-        && items
-            .iter()
-            .all(|e| !e.reference.trim().is_empty() && !e.observation.trim().is_empty())
-}
-use crate::journal::oid;
 /// The head a review must name: the task's latest report commit, when the proposal's
 /// conversation is about a task whose latest report carries one. `None` means no head is
 /// expected (document-only work or a report without a commit). A new head therefore
 /// retires the old review even when the proposal itself is unchanged.
-fn task_of(db: &Connection, proposal: &Proposal) -> Result<Option<Task>> {
-    let target = crate::threads::target(db, &proposal.thread)?;
-    let crate::threads::types::Target::Task { id } = target else {
-        return Ok(None);
-    };
-    Ok(super::task(db, &id).ok())
-}
-
 fn expected_commit<'a>(proposal: &Proposal, task: Option<&'a Task>) -> Option<&'a String> {
     let task = task?;
     let commit = |id: &String| task.reports.iter().find(|r| &r.id == id)?.commit.as_ref();
@@ -55,7 +43,7 @@ fn unresolved(entry: &RecordedReview) -> bool {
             settled.is_some_and(|d| {
                 matches!(d.decision, Decision::ActBeforeShip | Decision::BundleAnyway)
             }),
-            settled.is_some_and(|d| evidence(&d.resolution)),
+            settled.is_some_and(|d| journal::evidence(&d.resolution)),
         )
     })
 }
@@ -75,7 +63,7 @@ fn eligible(proposal: &Proposal, entry: &RecordedReview, want: Option<&String>) 
         subject: proposal.digest == review.digest && proposal.basis.as_ref() == Some(&review.basis),
         independent: !proposal.author_context.is_empty()
             && proposal.author_context != review.context,
-        complete: review.complete && evidence(&review.evidence),
+        complete: review.complete && journal::evidence(&review.evidence),
         available: review.available && review.verdict != Verdict::Defer,
         disposed: review
             .findings
@@ -142,7 +130,12 @@ pub(crate) fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
     if proposal.critique.is_none() {
         return Ok(false);
     }
-    Ok(assessed(db, proposal, task_of(db, proposal)?.as_ref())?.0)
+    Ok(assessed(
+        db,
+        proposal,
+        threads::subject_task(db, &proposal.thread)?.as_ref(),
+    )?
+    .0)
 }
 
 /// Read the history once so the proposal and its status use the same rows.
@@ -242,7 +235,7 @@ pub(crate) fn record(
         return Err("The review must identify a context independent of its author, without surrounding whitespace".into());
     }
     if let Some(commit) = review.commit.as_ref()
-        && !oid(commit)
+        && !journal::oid(commit)
     {
         return Err("Review commit must be a full lowercase Git object ID".into());
     }
@@ -257,7 +250,7 @@ pub(crate) fn record(
             return Err("A review receipt must point to this review's own saved result, which no other review of the proposal cites".into());
         }
     }
-    let task = task_of(db, proposal)?;
+    let task = threads::subject_task(db, &proposal.thread)?;
     let want = expected_commit(proposal, task.as_ref());
     let named = match (&review.commit, &task) {
         (Some(commit), Some(task)) => task
@@ -281,7 +274,7 @@ pub(crate) fn record(
     for finding in &review.findings {
         nonblank(&finding.id, "Finding identity")?;
         nonblank(&finding.description, "Finding")?;
-        if !findings.insert(&finding.id) || !evidence(&finding.evidence) {
+        if !findings.insert(&finding.id) || !journal::evidence(&finding.evidence) {
             return Err("Findings require distinct identities and source evidence".into());
         }
     }

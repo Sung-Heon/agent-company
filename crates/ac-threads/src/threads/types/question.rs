@@ -1,4 +1,4 @@
-use super::super::wiki::Basis;
+use super::super::wiki::types::Basis;
 use super::{Question, Target};
 use serde::{Deserialize, Serialize};
 

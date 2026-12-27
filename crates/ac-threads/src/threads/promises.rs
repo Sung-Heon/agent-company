@@ -84,7 +84,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             nonblank_outcome(outcome_kind, "outcome kind")?;
             nonblank_outcome(outcome_reference, "outcome reference")?;
             nonblank_outcome(outcome_phase, "outcome phase")?;
-            messages::nonblank(body, "Promise")?;
+            nonblank(body, "Promise")?;
             let (is_human, same_thread): (bool, bool) = db
                 .query_row(
                     "SELECT actor='commander',thread=?2 FROM workspace_comments WHERE id=?1",

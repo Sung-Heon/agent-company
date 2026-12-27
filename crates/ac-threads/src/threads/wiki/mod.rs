@@ -8,8 +8,7 @@ pub mod view;
 use super::{
     self as threads, Result, authority,
     generated::Facts,
-    messages::nonblank,
-    types::{Capability, Command, Request, Target},
+    types::{Capability, Command, Request, nonblank},
 };
 use crate::{
     journal::{self, generated::Phase, types::Task},
@@ -18,19 +17,12 @@ use crate::{
 pub use generated::RULES;
 use generated::Standing;
 pub use publication::{finish, reconcile};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
 pub use view::{download, markdown, markdown_grounds, project};
 pub use view::{published, render};
-
-pub(crate) fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
-    Ok(db
-        .prepare_cached("SELECT publication FROM workspace_wiki_heads WHERE thread=?1")?
-        .query_row([thread], |row| row.get(0))
-        .optional()?)
-}
 
 pub fn decisions_for(db: &Connection, thread: &str) -> Result<Vec<types::DecisionMade>> {
     decisions_before(db, thread, None)
@@ -146,13 +138,6 @@ fn task(db: &Connection, id: &str) -> Result<Task> {
     journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", id)
 }
 
-fn target_task(db: &Connection, thread: &str) -> Result<Option<Task>> {
-    match threads::target(db, thread)? {
-        Target::Task { id } => task(db, &id).map(Some),
-        _ => Ok(None),
-    }
-}
-
 pub fn standing(progress: bool) -> Standing {
     if progress {
         Standing::Progress
@@ -162,7 +147,7 @@ pub fn standing(progress: bool) -> Standing {
 }
 /// What a conclusion proposed on this thread now stands on: a task that is not yet accepted gives progress.
 fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {
-    Ok(match target_task(db, thread)? {
+    Ok(match threads::subject_task(db, thread)? {
         Some(task) => generated::standing_of(task.state.phase == Phase::Accepted),
         None => Standing::Settled,
     })
@@ -179,7 +164,7 @@ pub(crate) fn current(
     };
     let observed = threads::basis(db, thread)?;
     Ok(current_at(
-        target_task(db, thread)?.as_ref(),
+        threads::subject_task(db, thread)?.as_ref(),
         basis,
         standing,
         &observed,
@@ -218,12 +203,37 @@ pub fn load(db: &Connection, id: &str) -> Result<Proposal> {
         id,
     )
 }
+struct Adoption {
+    basis: bool,
+    covered: bool,
+    previous: bool,
+    reviewed: bool,
+    decisions: bool,
+}
+
+impl Adoption {
+    fn read(
+        db: &Connection,
+        (thread, basis, progress): (&str, Option<&Basis>, bool),
+        proposal: &Proposal,
+    ) -> Result<Self> {
+        Ok(Self {
+            basis: current(db, thread, basis, standing(progress))?,
+            covered: covered(db, thread, basis)?,
+            previous: basis
+                .is_some_and(|b| threads::head(db, thread).is_ok_and(|h| h == b.previous)),
+            reviewed: reviews::ready(db, proposal)?,
+            decisions: decisions_complete(&proposal.content, &decisions_for(db, thread)?),
+        })
+    }
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
         Command::Propose { thread, basis, .. } => {
             facts.basis = current(db, thread, Some(basis), proposed_standing(db, thread)?)?;
             facts.covered = covered(db, thread, Some(basis))?;
-            facts.previous = head(db, thread)? == basis.previous;
+            facts.previous = threads::head(db, thread)? == basis.previous;
         }
         Command::Review {
             thread,
@@ -254,14 +264,13 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
             facts.proposal = p.thread == *thread
                 && p.digest == *digest
                 && storage::digest(p.content.as_bytes()) == p.digest;
-            facts.basis = current(db, thread, p.basis.as_ref(), standing(p.progress))?;
-            facts.covered = covered(db, thread, p.basis.as_ref())?;
-            facts.previous = p
-                .basis
-                .as_ref()
-                .is_some_and(|b| head(db, thread).is_ok_and(|h| h == b.previous));
-            facts.reviewed = reviews::ready(db, &p)?;
-            facts.decisions = decisions_complete(&p.content, &decisions_for(db, thread)?);
+            let of = (thread.as_str(), p.basis.as_ref(), p.progress);
+            let now = Adoption::read(db, of, &p)?;
+            facts.basis = now.basis;
+            facts.covered = now.covered;
+            facts.previous = now.previous;
+            facts.reviewed = now.reviewed;
+            facts.decisions = now.decisions;
         }
         _ => (),
     }
@@ -292,13 +301,8 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             } else {
                 super::session_list::load_session(db, &request.actor)?.provider_session
             };
-            let assessment = if let Target::Task { id } = threads::target(db, thread)? {
-                let task: Task =
-                    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-                serde_json::to_value(task.assessments.last())?
-            } else {
-                Value::Null
-            };
+            let task = threads::subject_task(db, thread)?;
+            let assessment = task.as_ref().and_then(|task| task.assessments.last());
             let progress = proposed_standing(db, thread)? == Standing::Progress;
             let metadata = json!({"thread":thread,"basis":basis,"proposal":request.key,"author":request.actor,"assessment":assessment,"standing":if progress {"progress"} else {"settled"}});
             let canonical_markdown =

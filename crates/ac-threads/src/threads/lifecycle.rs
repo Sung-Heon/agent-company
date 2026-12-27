@@ -1,4 +1,4 @@
-use super::{Result, generated, messages::nonblank, types::*};
+use super::{Result, generated, types::*};
 use crate::journal;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -23,7 +23,7 @@ pub fn matches(
 ) -> bool {
     generated::commissioned(
         c.session.as_deref() == Some(actor),
-        super::authority::scope_matches(&c.commission.scope, target),
+        c.commission.scope.covers(target),
         c.commission.capabilities.contains(&capability),
         c.revoked_at.is_some(),
         c.generation == generation,
@@ -187,6 +187,51 @@ pub fn record(
     journal::store::apply_seated(db, root, request, judges)
 }
 
+pub(super) fn refuse_stand_in(capabilities: &[Capability]) -> Result<()> {
+    if capabilities.contains(&Capability::StandIn) {
+        return Err("This build has no officer stand-in and cannot grant `stand_in`".into());
+    }
+    Ok(())
+}
+
+pub(super) fn validate_scope(db: &Connection, scope: &Scope) -> Result<()> {
+    if let Scope::Target { key } = scope {
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE target_key=?1)",
+            [key],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err("Authority scope must identify an existing stable target".into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn retire_if_ended(db: &Connection, session: &str) -> Result<()> {
+    let holds: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_grants WHERE session=?1 AND revoked_at IS NULL)
+         OR EXISTS(SELECT 1 FROM workspace_commissions WHERE session=?1 AND revoked_at IS NULL)",
+        [session],
+        |row| row.get(0),
+    )?;
+    if holds {
+        return Ok(());
+    }
+    if let Ok(record) = super::session_list::load_session(db, session) {
+        let session = &record.provider_session;
+        if journal::store::validate_key(session).is_ok() {
+            for name in ["reply-fault", "reply-error", "reply-stop", "reply-hint"] {
+                if let Some(dir) = ac_sessions::fault::folder(name) {
+                    let _ = std::fs::remove_file(dir.join(session));
+                }
+            }
+        }
+        crate::conversations::retire_session_state(session);
+    }
+    Ok(())
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut generated::Facts) -> Result<()> {
     if let Command::Bind {
         commission,
@@ -232,8 +277,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Enrollment must not repeat a session".into());
                 }
             }
-            super::authority::refuse_stand_in(capabilities)?;
-            super::authority::validate_scope(db, scope)?;
+            refuse_stand_in(capabilities)?;
+            validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let c = Commission {
                 id: request.key.clone(),
@@ -294,7 +339,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 |row| row.get(0),
             )?;
             if let Some(session) = session {
-                super::authority::retire_if_ended(db, &session)?;
+                retire_if_ended(db, &session)?;
             }
             Ok(json!({"commission":commission,"revoked_at":at,"reason":reason}))
         }

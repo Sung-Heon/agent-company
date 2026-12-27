@@ -10,9 +10,27 @@ pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<A
     find(
         db,
         &request.actor,
-        super::messages::target_key(db, request)?.as_deref(),
+        target_key(db, request)?.as_deref(),
         capability,
     )
+}
+
+pub fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
+    match &request.command {
+        Command::Discuss { target, .. } => Ok(Some(target.key())),
+        Command::ConcludeGoal { mission, .. } => Ok(Some(format!("mission:{mission}"))),
+        _ => request
+            .command
+            .thread()
+            .map(|id| Ok(super::target(db, id)?.key()))
+            .transpose(),
+    }
+}
+pub fn authority_text(db: &Connection, request: &Request) -> Result<String> {
+    Ok(format!(
+        "Authenticated workspace authority {}; the named consumer's assessment is recorded separately from independent critique and human acceptance.",
+        serde_json::to_string(&decision_authority(db, request)?)?
+    ))
 }
 
 pub fn grants(db: &Connection) -> Result<Vec<GrantView>> {
@@ -49,7 +67,7 @@ fn views(db: &Connection, wanted: &str, named: impl rusqlite::Params) -> Result<
 fn matches(grant: &GrantView, actor: &str, target: Option<&str>, capability: Capability) -> bool {
     generated::granted(
         grant.grant.session == actor,
-        scope_matches(&grant.grant.scope, target),
+        grant.grant.scope.covers(target),
         grant.grant.capabilities.contains(&capability),
         grant.revoked_at.is_some(),
     )
@@ -88,13 +106,6 @@ pub fn registered(db: &Connection, name: &str) -> bool {
     super::session_list::load_session(db, name).is_ok() && matches!(barred(db, name), Ok(false))
 }
 
-pub fn refuse_stand_in(capabilities: &[Capability]) -> Result<()> {
-    if capabilities.contains(&Capability::StandIn) {
-        return Err("This build has no officer stand-in and cannot grant `stand_in`".into());
-    }
-    Ok(())
-}
-
 pub fn acting(request: &Request, registered: &dyn Fn(&str) -> bool) -> Result<()> {
     if let Some(acting) = &request.acting {
         if request.actor != "administration" {
@@ -102,27 +113,6 @@ pub fn acting(request: &Request, registered: &dyn Fn(&str) -> bool) -> Result<()
         }
         if !generated::session_actor(acting, registered(acting)) {
             return Err("The acting session is not a registered session".into());
-        }
-    }
-    Ok(())
-}
-
-pub fn scope_matches(scope: &Scope, target: Option<&str>) -> bool {
-    match scope {
-        Scope::Company => true,
-        Scope::Target { key } => target == Some(key.as_str()),
-    }
-}
-
-pub(crate) fn validate_scope(db: &Connection, scope: &Scope) -> Result<()> {
-    if let Scope::Target { key } = scope {
-        let exists: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE target_key=?1)",
-            [key],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            return Err("Authority scope must identify an existing stable target".into());
         }
     }
     Ok(())
@@ -248,29 +238,12 @@ pub(crate) fn valid(
     }
 }
 
-pub(crate) fn retire_if_ended(db: &Connection, session: &str) -> Result<()> {
-    let grant = grants(db)?
-        .iter()
-        .any(|g| g.revoked_at.is_none() && g.grant.session == session);
-    let commission = super::lifecycle::all(db)?
-        .iter()
-        .any(|c| c.revoked_at.is_none() && c.session.as_deref() == Some(session));
-    if grant || commission {
-        return Ok(());
-    }
-    if let Ok(record) = super::session_list::load_session(db, session) {
-        super::reply_config::retire_session(&record.provider_session);
-    }
-    Ok(())
-}
-
 pub fn execute(
     db: &Connection,
     root: &std::path::Path,
     request: &Request,
     at: &str,
 ) -> Result<serde_json::Value> {
-    use super::messages::nonblank;
     match &request.command {
         Command::Grant {
             session,
@@ -284,8 +257,8 @@ pub fn execute(
             if capabilities.is_empty() {
                 return Err("A grant must name its capabilities".into());
             }
-            refuse_stand_in(capabilities)?;
-            validate_scope(db, scope)?;
+            super::lifecycle::refuse_stand_in(capabilities)?;
+            super::lifecycle::validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let grant = Grant {
                 id: request.key.clone(),
@@ -315,7 +288,7 @@ pub fn execute(
                 [grant],
                 |row| row.get(0),
             )?;
-            retire_if_ended(db, &session)?;
+            super::lifecycle::retire_if_ended(db, &session)?;
             Ok(serde_json::json!({"grant":grant,"revoked_at":at,"reason":reason}))
         }
         _ => Err("A grant operation is required".into()),
@@ -338,8 +311,8 @@ pub fn register(
     if !ac_agents::provider::generated::provider_kind(engine) {
         return Err("Provider kind must be a lowercase ASCII identifier of 1 to 64 bytes".into());
     }
-    super::messages::nonblank(provider_session, "Provider session")?;
-    super::messages::nonblank(label, "Session label")?;
+    nonblank(provider_session, "Provider session")?;
+    nonblank(label, "Session label")?;
     let document = serde_json::json!({"id":session,"engine":engine,"provider_session":provider_session,"label":label,"registered_at":at});
     db.execute(
         "INSERT INTO workspace_sessions(id,document) VALUES (?1,?2)",

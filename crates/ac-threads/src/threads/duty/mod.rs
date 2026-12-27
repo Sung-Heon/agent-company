@@ -5,29 +5,14 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 }
 
 use super::{
-    Result,
-    types::{Command, Condition, Level, Request},
+    MESSAGE, Result,
+    types::{Condition, Level, Occurrence, Reading},
 };
 use generated::{Change, Placement, Seen, Telling};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
-
-/// The open occurrence beside a condition: its own, or its silent reporter's outage.
-#[derive(Debug, Serialize)]
-pub struct Occurrence {
-    pub id: i64,
-    pub key: String,
-    pub kind: String,
-    pub cause: String,
-    pub began_at: String,
-    /// `owner`, `main` or `waiting`.
-    pub placement: &'static str,
-    /// The words the board shows.
-    pub state: String,
-    pub told: Option<String>,
-}
 
 /// Occurrences that began in the counted days and where each was told; a reporter's outage is
 /// counted apart from its conditions.
@@ -57,6 +42,51 @@ fn seconds(value: Option<i64>) -> u64 {
     u64::try_from(value.unwrap_or(0).max(0)).unwrap_or(0)
 }
 
+/// Every standing reading as the board shows it now: one whose source has stopped reporting
+/// within its validity, or whose time cannot be read or lies ahead, is shown as unknown.
+pub fn all(db: &Connection) -> Result<Vec<Condition>> {
+    let rows = db
+        .prepare("SELECT source,subject,level,summary,since,observed_at,valid_seconds,(julianday('now')-julianday(observed_at))*86400 FROM workspace_readings ORDER BY source,subject")?
+        .query_map([], |row| {
+            Ok((
+                Reading {
+                    subject: row.get(1)?,
+                    level: Level::named(&row.get::<_, String>(2)?),
+                    summary: row.get(3)?,
+                },
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, i64>(6)?,
+                row.get::<_, Option<f64>>(7)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .map(|(reading, session, since, observed_at, valid, age)| {
+            let valid = u64::try_from(valid).unwrap_or(0);
+            // A report from the future, as after a clock step back, says nothing about now.
+            let stale = !age.is_some_and(|age| {
+                age > -2.0 && super::generated::fresh(age.max(0.0).ceil() as u64, valid)
+            });
+            Condition {
+                session,
+                subject: reading.subject,
+                level: if stale { Level::Unknown } else { reading.level },
+                reported: reading.level,
+                stale,
+                summary: reading.summary,
+                since,
+                observed_at,
+                report_sequence: None,
+                valid_seconds: valid,
+                occurrence: None,
+            }
+        })
+        .collect())
+}
+
 fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
     let open: Vec<(bool, String, String)> = db
         .prepare(
@@ -68,7 +98,7 @@ fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
         open.iter()
             .any(|o| *o == (outage, id.into(), subject.into()))
     };
-    let conditions = super::readings::all(db)?;
+    let conditions = all(db)?;
     let mut sights = Vec::new();
     for condition in &conditions {
         let (unknown, settle, age, reported): (i64, i64, Option<i64>, Option<i64>) = db.query_row(
@@ -156,13 +186,13 @@ fn prune(db: &Connection) -> Result<()> {
 pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL
+            &format!("SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM workspace_questions q WHERE q.thread=t.id AND json_extract(q.document,'$.actor')='controller')
              AND COALESCE((SELECT c.actor FROM workspace_comments c
                            WHERE c.thread=t.id AND c.actor<>'controller'
-                             AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice','landing_review')
+                             AND {MESSAGE}
                            ORDER BY c.sequence LIMIT 1),'') <> 'commander'
-             ORDER BY t.rowid DESC LIMIT 1",
+             ORDER BY t.rowid DESC LIMIT 1"),
             [],
             |row| row.get(0),
         )
@@ -188,10 +218,7 @@ pub fn ensure_main_conversation(db: &Connection) -> Result<Option<String>> {
             |row| row.get(0),
         )?;
         if !exists {
-            db.execute(
-                "INSERT INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
-                params![id, main],
-            )?;
+            super::open_main(db, &id, Some(&main))?;
             return Ok(Some(id));
         }
     }
@@ -225,26 +252,8 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
         let body = format!(
             "Reporter {reporter} has gone quiet: its last report arrived {last}, and its {unknown} standing condition(s) are unknown until it reports again.\nThe workspace controller posts this once per outage. It is an observation, not an instruction; the board shows the conditions."
         );
-        let request = Request {
-            key: generated::duty_key(u64::try_from(id)?, "controller"),
-            actor: "controller".into(),
-            acting: None,
-            command: Command::Comment {
-                opinion_only: None,
-                landing_review: None,
-                thread: thread.clone(),
-                body: body.clone(),
-                images: None,
-                image_releases: None,
-                in_reply_to: None,
-                request_reply: None,
-                reply_digest: None,
-                outcome: None,
-                reason: None,
-                report: None,
-            },
-        };
-        super::messages::append_comment(db, &request, &thread, &body, at)?;
+        let key = generated::duty_key(u64::try_from(id)?, "controller");
+        super::messages::post(db, &key, &thread, &body, at)?;
     }
     Ok(())
 }
@@ -412,4 +421,52 @@ pub fn count(db: &Connection) -> Result<Count> {
         }
     }
     Ok(count)
+}
+
+#[test]
+fn a_reading_is_shown_as_reported_only_while_its_last_report_is_recent_and_readable() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY); INSERT INTO workspace_sessions VALUES ('w');")
+        .unwrap();
+    db.execute_batch(crate::journal::store::MIGRATIONS[9])
+        .unwrap();
+    for (subject, observed, valid) in [
+        (
+            "recent",
+            "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds')",
+            2,
+        ),
+        (
+            "just late",
+            "strftime('%Y-%m-%dT%H:%M:%fZ','now','-2.4 seconds')",
+            2,
+        ),
+        (
+            "ahead",
+            "strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 hours')",
+            2,
+        ),
+        ("unreadable", "'not a time'", 600),
+    ] {
+        db.execute(
+            &format!("INSERT INTO workspace_readings VALUES ('w',?1,'ok','','2026-01-01T00:00:00Z',{observed},?2)"),
+            rusqlite::params![subject, valid],
+        )
+        .unwrap();
+    }
+    let shown: Vec<_> = all(&db)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.subject, c.level, c.stale))
+        .collect();
+    use Level::{Ok, Unknown};
+    assert_eq!(
+        shown,
+        [
+            ("ahead".to_string(), Unknown, true),
+            ("just late".to_string(), Unknown, true),
+            ("recent".to_string(), Ok, false),
+            ("unreadable".to_string(), Unknown, true)
+        ]
+    );
 }

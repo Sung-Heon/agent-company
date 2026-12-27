@@ -1,8 +1,8 @@
 use super::{
-    self as threads, Result, generated,
-    types::{Command, QuestionView, Request},
+    self as threads, Result, amendments, generated, relay,
+    types::{Command, QuestionView, Request, nonblank},
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -27,7 +27,7 @@ pub(crate) fn check_request(db: &Connection, request: &Request, session: bool) -
         ..
     } = &request.command
         && comment.starts_with("mcp-")
-        && super::relay::check_edit(db, thread, comment, &request.key, body)?
+        && check_edit(db, thread, comment, &request.key, body)?
     {
         return check_peer(db, request, session, thread);
     }
@@ -50,7 +50,7 @@ pub(crate) fn check_request(db: &Connection, request: &Request, session: bool) -
     if !asking && reply_digest.is_none() {
         return Ok(());
     }
-    super::messages::nonblank(body, "Peer message")?;
+    nonblank(body, "Peer message")?;
     if opinion_only == &Some(true)
         || outcome.is_some()
         || reason.is_some()
@@ -62,10 +62,53 @@ pub(crate) fn check_request(db: &Connection, request: &Request, session: bool) -
     if asking {
         check_peer(db, request, session, thread)?;
         if request.key.starts_with("mcp-") {
-            super::relay::check_first(db, thread, &request.key, body)?;
+            check_first(db, thread, &request.key, body)?;
         }
     }
     Ok(())
+}
+
+fn check_first(db: &Connection, thread: &str, key: &str, body: &str) -> Result<()> {
+    let Some(incoming) = relay::read(thread, key, body) else {
+        return Ok(());
+    };
+    if incoming.get("previous_revision").is_some() {
+        return Err("An edit must amend its original relay".into());
+    }
+    let mut statement = db.prepare(
+        "SELECT substr(body,1,instr(body,char(10)||char(10))-1) FROM workspace_comments
+         WHERE id GLOB 'mcp-*' AND json_extract(source,'$.record.relay')=1",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let prior =
+            relay::metadata(row.get_ref(0)?.as_str()?).ok_or("Unreadable relay identity")?;
+        if relay::same_event(&prior, &incoming) {
+            return Err("Another revision needs the current previous_revision".into());
+        }
+    }
+    Ok(())
+}
+
+fn check_edit(db: &Connection, thread: &str, comment: &str, key: &str, body: &str) -> Result<bool> {
+    let original: Option<String> = db.query_row(
+        "SELECT body FROM workspace_comments WHERE id=?1 AND thread=?2 AND json_extract(source,'$.record.relay')=1",
+        [comment,thread], |row| row.get(0),
+    ).optional()?;
+    let Some(original) = original else {
+        return Ok(false);
+    };
+    let prior = match amendments::latest(db, comment)? {
+        Some(edit) => relay::read(thread, &edit.id, &edit.body),
+        None => relay::read(thread, comment, &original),
+    }
+    .ok_or("Unreadable current revision")?;
+    let next =
+        relay::read(thread, key, body).ok_or("A relay edit needs a valid source and revision")?;
+    if !relay::same_event(&prior, &next) || next["previous_revision"] != prior["revision"] {
+        return Err("This edit does not follow the current revision of this relay".into());
+    }
+    Ok(true)
 }
 
 fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
@@ -113,7 +156,7 @@ pub fn waiting(db: &Connection, asked: &[QuestionView]) -> Result<HashSet<String
 pub fn goal_proposals(db: &Connection, session: Option<&str>) -> Result<Vec<OwedReply>> {
     let asked: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id>='mcp-' AND id<'mcp.' AND substr(body,1,length(?1))=?1)",
-        [super::relay::GOAL_LABEL],
+        [relay::GOAL_LABEL],
         |row| row.get(0),
     )?;
     if asked {
@@ -197,7 +240,7 @@ fn owed(
         if generated::reply_owed(true, message, reply, u64::try_from(resolution_order)?) {
             let body: String = row.get(4)?;
             let goal_proposal = if peer {
-                super::relay::goal_proposal(&thread, &comment, &body)
+                relay::goal_proposal(&thread, &comment, &body)
             } else {
                 None
             };
@@ -249,7 +292,7 @@ pub fn resolve(
     digest: &str,
     reason: &str,
 ) -> Result<serde_json::Value> {
-    super::messages::nonblank(reason, "Resolution reason")?;
+    nonblank(reason, "Resolution reason")?;
     let current = current(db, request, thread, source, digest)?;
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'resolved',?4,?5)", params![request.key, thread, current.comment, request.actor, reason])?;
     Ok(

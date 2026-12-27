@@ -12,7 +12,7 @@ use super::{
     Result,
     generated::{retro_due, retro_interval},
     messages,
-    types::{Command, Request, Target},
+    types::{Command, Request, Target, nonblank},
 };
 use crate::journal::types::Task;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -94,7 +94,7 @@ pub fn execute(db: &Connection, request: &Request) -> Result<serde_json::Value> 
     if !(MIN_PERIOD..=MAX_PERIOD).contains(period_hours) {
         return Err(format!("Retro period must be {MIN_PERIOD} to {MAX_PERIOD} hours").into());
     }
-    messages::nonblank(reason, "Retro reason")?;
+    nonblank(reason, "Retro reason")?;
     store(db, HOUR_KEY, *hour)?;
     store(db, MINUTE_KEY, *minute)?;
     store(db, PERIOD_KEY, *period_hours)?;
@@ -326,25 +326,7 @@ fn post_indexed(
     at: &str,
     omitted: Option<serde_json::Value>,
 ) -> Result<()> {
-    let request = Request {
-        key: key.into(),
-        actor: "controller".into(),
-        acting: None,
-        command: Command::Comment {
-            opinion_only: None,
-            landing_review: None,
-            thread: thread.into(),
-            body: body.into(),
-            images: None,
-            image_releases: None,
-            in_reply_to: None,
-            request_reply: None,
-            reply_digest: None,
-            outcome: None,
-            reason: None,
-            report: None,
-        },
-    };
+    let request = Request::comment(key.into(), "controller", thread, body);
     messages::append_anchored(
         db,
         &request,

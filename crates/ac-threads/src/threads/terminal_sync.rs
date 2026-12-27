@@ -1,8 +1,7 @@
-use super::THREADS;
 use crate::{
     conversations::{Found, replies},
     storage,
-    threads::{Result, connection, lifecycle::Mains, task_time::timestamp},
+    threads::{Result, connection, main_history, task_time::timestamp},
 };
 use ac_sessions::{
     mention::{self, Recorded},
@@ -16,6 +15,8 @@ use std::{
     sync::{LazyLock, Mutex},
     time::Duration,
 };
+
+pub const THREADS: &str = "terminal-thread-";
 
 struct Event {
     time: String,
@@ -71,7 +72,7 @@ struct Tenure {
 }
 
 fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
-    Mains::read(db)?;
+    main_history::ensure_binds(db)?;
     let yesterday = time::OffsetDateTime::now_utc() - time::Duration::days(1);
     let at = "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE sequence";
     let mut rows = db.prepare(&format!(

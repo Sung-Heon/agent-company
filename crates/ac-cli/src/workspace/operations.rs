@@ -2,17 +2,15 @@ mod notice;
 mod take;
 use super::{
     Result,
-    authority::{self, decision_authority},
+    authority::{self, authority_text, decision_authority},
     conversation,
     generated::{self, Facts},
-    messages::{
-        self, append_comment, append_with_images, authority_text, nonblank, validate_consumer,
-    },
+    messages::{append_comment, append_with_images, validate_consumer},
     session_list, threads,
     types::*,
     wiki,
 };
-use crate::journal::{self, Command as JournalCommand, Request as JournalRequest, types::Task};
+use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 pub(super) use notice::insert as insert_report_or_wait_notice;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -28,7 +26,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 .into(),
         );
     }
-    let target = messages::target_key(db, request)?;
+    let target = authority::target_key(db, request)?;
     let registered = |name: &str| authority::registered(db, name);
     let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";
@@ -430,9 +428,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if !generated::assign_wins(*generation, u64::try_from(current)?) {
                 return Err("Assignment generation changed; read it again".into());
             }
-            if let Target::Task { id } = threads::target(db, thread)? {
-                let task: Task =
-                    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+            if let Some(task) = threads::subject_task(db, thread)? {
                 if !generated::seat_assign_allowed(
                     seat_ready.unwrap_or(false),
                     task.state.phase == journal::generated::Phase::Ready,
@@ -442,7 +438,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 match (resume_report, resume_trigger) {
                     (Some(report), Some(trigger)) => {
                         let repair = task.state.phase == journal::generated::Phase::Reported
-                            && trigger == &super::worker::resume::repair_key(&id, report)
+                            && trigger == &super::worker::resume::repair_key(&task.id, report)
                             && task
                                 .reports
                                 .iter()
@@ -451,7 +447,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                             && journal::prerequisites::message_continues_now(db, &task)?;
                         if !(waiting || repair)
                             || task.latest_report.as_deref() != Some(report)
-                            || !super::worker::resume::valid_trigger(db, &id, report, trigger)?
+                            || !super::worker::resume::valid_trigger(db, &task.id, report, trigger)?
                         {
                             return Err(
                                 "Waiting report or restart trigger changed; read it again".into()
@@ -470,7 +466,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 run(
                     "",
                     JournalCommand::Revise {
-                        task: id,
+                        task: task.id.clone(),
                         expected: expected.ok_or("Task assignment requires its journal basis")?,
                         title: revision.title.clone(),
                         requirements: revision.requirements.clone(),
