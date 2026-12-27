@@ -194,7 +194,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     );
     assert_eq!(
         standing(&w, draft),
-        format!("Waits for {composer} · Running")
+        "Waits for Repair the observed journey · Running"
     );
     refuse(
         &w,
@@ -236,7 +236,10 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
     w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":w.basis_for(composer),"session":"worker-a","reason":"The same member starts again"}));
     assert_eq!(w.basis_for(composer)["revision"], 2);
-    assert_eq!(standing(&w, draft), format!("Waits for {composer} · Ready"));
+    assert_eq!(
+        standing(&w, draft),
+        "Waits for Repair the observed journey · Ready"
+    );
     let retaken = w.apply(
         "retake-composer",
         "worker-a",

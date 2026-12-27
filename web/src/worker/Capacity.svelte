@@ -220,7 +220,7 @@
   .monthly .note:not(:empty) { grid-column: 2 / -1; }
   .heads { color: var(--dim); }
   .window { display: flex; align-items: center; gap: var(--g1); white-space: nowrap; }
-  .window b { min-width: var(--width-percent); }
+  .window b { flex: none; min-width: var(--width-percent); }
   b, strong { color: var(--fg); font-weight: 600; }
   .reset, .note, .credit, .gone, .ask, .blocked, .working { color: var(--dim); }
   b.empty, .warn { color: var(--err); }
