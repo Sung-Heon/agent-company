@@ -229,8 +229,8 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
         if by.is_none() || owner == By::Main {
             by = Some(owner);
         }
-        if !seen.contains(&&p.task) {
-            seen.push(&p.task);
+        if !seen.contains(&(&p.task, text.clone())) {
+            seen.push((&p.task, text.clone()));
             held.push(text);
         }
     }
@@ -349,9 +349,8 @@ mod tests {
         };
         let main = |text: &str| (text.to_owned(), By::Main);
         let mut same = at(Some((Phase::Running, 1)), Some((Phase::Running, 1)));
-        for task in &mut same {
-            task.revisions[0].title = "Same".into();
-        }
+        same.iter_mut()
+            .for_each(|t| t.revisions[0].title = "Same".into());
         assert_eq!(
             next_step(&w, among(&same)).unwrap().text,
             "Waits for Same · Running; waits for Same · Running"
@@ -433,6 +432,12 @@ mod tests {
             (n.text.as_str(), n.by),
             ("B revised since the wait · main decides", By::Main)
         );
+        let mut twice = a.clone();
+        twice.reports[1].after[0].task = "b".into();
+        twice.reports[1].after[0].revision = 2;
+        let n = next_step(&twice, among(&with(Phase::Running, 2))).unwrap();
+        let both = "B revised since the wait · main decides; waits for b · Running";
+        assert_eq!(n.text, both);
         let mut unsure = a.clone();
         unsure.reports[1].outcome = Outcome::Uncertain;
         let reported = with(Phase::Reported, 1);
