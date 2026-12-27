@@ -5,7 +5,9 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { message, open, pane, started } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
-import { workspaceAccessKey, type HomeBlock, type Machine, type Workspace } from '../src/workspace.ts';
+import { workspaceAccessKey, type Workspace } from '../src/page/workspace.ts';
+import type { HomeBlock } from '../src/board/board.ts';
+import type { Machine } from '../src/worker/readiness.ts';
 
 async function rewrite(page: Page, change: (data: Workspace) => void) {
 	await page.route('**/api/state', async route => {
@@ -51,7 +53,10 @@ test('Links on a phone says whether the last install slowed the board and whethe
 		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
 		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last/, /^broken\s*Premortem sample failed: no goals/, /^dangling\s*ok · a run started and has not finished/]);
 		await page.getByText(/^Prompts/).click();
-		await expect(page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true })).toBeVisible();
+		const prompt = page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true });
+		await expect(prompt).toBeVisible();
+		for (let read = 0; read < 2; read++) await page.waitForResponse('**/api/state');
+		await expect(prompt, 'a refresh keeps the list the reader opened').toBeVisible();
 		const overflow = () => page.getByRole('region', { name: 'Links', exact: true }).evaluate(el => el.scrollWidth - el.clientWidth);
 		expect(await overflow()).toBeLessThanOrEqual(0);
 		await installs(3 * 86400);

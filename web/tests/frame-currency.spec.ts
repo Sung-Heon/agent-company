@@ -1,7 +1,8 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { resolve } from 'node:path';
-import type { Frame, Listing, Thread, Workspace } from '../src/workspace.ts';
-import { ATLAS_HOSTS, ATLAS_LIMITS, ATLAS_MACHINES, ATLAS_NOW } from '../src/design-fixtures.ts';
+import type { Frame, Thread } from '../src/threads/threads.ts';
+import type { Listing, Workspace } from '../src/page/workspace.ts';
+import { ATLAS_HOSTS, ATLAS_LIMITS, ATLAS_MACHINES, ATLAS_NOW } from '../src/page/design-fixtures.ts';
 
 const before = '2026-12-06T02:43:06.856Z';
 const framed = '2026-12-06T02:43:37.576Z';

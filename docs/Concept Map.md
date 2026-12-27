@@ -472,7 +472,7 @@ When the requested edition changes, the successor should see the correction befo
 - Lean `AcDelivery.outstanding`
 - Lean `AcDelivery.correction`
 - Lean `AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text`
-- Code [web/src/Conversation.svelte](<../web/src/Conversation.svelte>)
+- Code [web/src/threads/Conversation.svelte](<../web/src/threads/Conversation.svelte>)
 - Code [crates/ac-cli/src/workspace/mcp.rs](<../crates/ac-cli/src/workspace/mcp.rs>)
 - Code [crates/ac-threads/src/threads/owed_messages.rs](<../crates/ac-threads/src/threads/owed_messages.rs>)
 - Code [crates/ac-delivery/src/delivery/store/selection.rs](<../crates/ac-delivery/src/delivery/store/selection.rs>)

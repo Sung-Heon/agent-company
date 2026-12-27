@@ -6,7 +6,7 @@
       "path": ".",
       "circularImportsDetection": true,
       "unresolvedImportsDetection": {
-        "ignore": { "src/Links.svelte": "$app/navigation", "src/release.svelte.ts": "$app/env", "src/routes/+page.svelte": ["$app/paths", "$app/navigation"], "src/routes/design/+page.svelte": "$app/paths" }
+        "ignore": { "src/page/Links.svelte": "$app/navigation", "src/page/release.svelte.ts": "$app/env", "src/routes/+page.svelte": ["$app/paths", "$app/navigation"], "src/routes/design/+page.svelte": "$app/paths" }
       },
       "moduleBoundaries": [
         {
@@ -18,7 +18,15 @@
           "name": "Plain modules cannot depend on components",
           "pattern": "src/**/*.ts",
           "deny": ["src/**/*.svelte"]
-        }
+        },
+        { "name": "Shared imports only itself", "pattern": "src/shared/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**"] },
+        { "name": "Journal imports only shared, itself", "pattern": "src/journal/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**", "src/journal/**"] },
+        { "name": "Threads imports only shared, journal, itself", "pattern": "src/threads/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**", "src/journal/**", "src/threads/**", "src/repository.generated.ts", "src/compose.generated.ts"] },
+        { "name": "Delivery imports only shared, journal, threads, itself", "pattern": "src/delivery/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**", "src/journal/**", "src/threads/**", "src/delivery/**", "src/input-status.generated.ts"] },
+        { "name": "Board imports only shared, journal, threads, delivery, itself", "pattern": "src/board/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**", "src/journal/**", "src/threads/**", "src/delivery/**", "src/board/**", "src/board.generated.ts"] },
+        { "name": "Worker imports only shared, journal, threads, itself", "pattern": "src/worker/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**", "src/journal/**", "src/threads/**", "src/worker/**"] },
+        { "name": "Terminal imports only shared, itself", "pattern": "src/terminal/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**", "src/terminal/**"] },
+        { "name": "Every source file belongs to a domain", "pattern": "src/**", "allow": ["../{web/src/shared,vendor/overlord/web/src}/**", "src/journal/**", "src/threads/**", "src/delivery/**", "src/board/**", "src/worker/**", "src/terminal/**", "src/page/**", "src/routes/**", "static/**", "src/*.generated.ts"] }
       ]
     }
   ]
