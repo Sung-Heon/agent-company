@@ -1,4 +1,4 @@
-use super::{Result, command, run};
+use super::process::{Result, command, run};
 
 pub fn launcher_supported(os: &str) -> bool {
     matches!(os, "linux" | "macos")

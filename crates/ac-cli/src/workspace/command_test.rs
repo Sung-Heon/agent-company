@@ -6,35 +6,23 @@ use process_support::json as success;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    path::Path,
+    process::{Command, Stdio},
 };
-struct Workspace {
-    directory: tempfile::TempDir,
-    store: PathBuf,
-    endpoint: String,
-    server: Option<Child>,
-    no_resume: Option<std::fs::File>,
-    http: ureq::Agent,
-}
-fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
-    std::fs::write(
-        log,
-        records.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
-    let result = success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["conversations", "import", "codex"])
-            .arg(&w.store)
-            .arg(log)
-            .output()
-            .unwrap(),
-    );
-    result[0]["snapshot"].as_str().unwrap().to_owned()
-}
 #[path = "command_test/fixture.rs"]
 mod fixture;
+#[path = "command_test/hook_run.rs"]
+mod hook_run;
+#[path = "command_test/overlord.rs"]
+mod overlord;
+#[path = "command_test/peer_fixture.rs"]
+#[rustfmt::skip]
+mod peer_fixture;
+#[path = "command_test/seat_discovery.rs"]
+mod seat_discovery;
+#[path = "command_test/server.rs"]
+mod server;
+use server::Workspace;
 
 #[path = "command_test/report_test.rs"]
 mod report_test;
@@ -141,26 +129,6 @@ fn failed_workspace_receipt_rolls_back_native_source_mission_task_and_assignment
     db.execute_batch("DROP TRIGGER reject_receipt;").unwrap();
     w.open();
     assert_eq!(w.show()["journal"]["tasks"].as_array().unwrap().len(), 1);
-}
-impl Workspace {
-    fn accepted(&self) {
-        self.open();
-        self.apply(
-            "pickup",
-            "worker-a",
-            json!({"operation":"take","task":"ws-request-task","expected":self.basis()}),
-        );
-        self.apply("report", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":self.basis(),"sortie":"ws-pickup","summary":"Recovered the original.","evidence":[{"reference":"fixture","observation":"Compared bytes after restart."}]}));
-        self.apply("accepted", "commander", json!({"operation":"assess","task":"ws-request-task","expected":self.basis(),"report":"ws-report","verdict":"accept","summary":"Original recovered.","evidence":[{"reference":"fixture","observation":"Counterexample: Edited text replaces the original.\nRuled out by reading the preserved original."}]}));
-    }
-    fn proposal(&self, title: &str, previous: Option<&str>) -> Value {
-        let mut basis = self.show()["threads"][0]["basis"].clone();
-        basis["previous"] = json!(previous);
-        json!({"operation":"propose","thread":"ws-request-task","basis":basis,"critique":{"required":0,"reason":"Routine fixture conclusion","exception":null},"title":title,"markdown":"The conclusion survives restart.\n\n<script>window.injected=true</script>\n\n[bad](javascript:alert(1))\n![remote](https://example.test/track)"})
-    }
-    fn publish(&self, proposal: &str) -> Value {
-        json!({"operation":"publish","thread":"ws-request-task","proposal":proposal,"digest":self.show()["wiki"]["proposals"].as_array().unwrap().iter().find(|p|p["id"]==proposal).unwrap()["digest"]})
-    }
 }
 #[test]
 fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work() {
@@ -342,11 +310,6 @@ fn pending_publication_cannot_adopt_after_mission_changes() {
     assert_eq!(view["wiki"]["publications"][0]["head"], false);
 }
 
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
 #[path = "command_test/builtin_github_test.rs"]
 mod builtin_github_test;
 #[path = "command_test/conversation.rs"]

@@ -80,7 +80,9 @@ fn source_files() -> Result<Vec<PathBuf>> {
     files.extend(
         [
             "vendor/overlord/src/file_state/input_box/row.rs",
+            "tools/xtask/checks.rs",
             "tools/xtask/main.rs",
+            "tools/xtask/process.rs",
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",

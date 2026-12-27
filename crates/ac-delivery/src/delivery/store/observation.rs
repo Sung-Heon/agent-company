@@ -1,4 +1,6 @@
-use super::{Message, NOW, Observation, Receiver, Refusal, Result, journal, overlord, storage};
+use super::{
+    Message, Observation, Receiver, Refusal, Result, generated, journal, overlord, storage,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{collections::HashMap, path::Path};
 
@@ -38,9 +40,33 @@ pub fn given(
         .collect::<rusqlite::Result<_>>()?)
 }
 
+/// The number of the text `session` is recorded as holding of a message, if any.
+pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
+    let held: Option<i64> = db
+        .query_row(
+            "SELECT amendment FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
+            params![session, comment],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(held.map(u64::try_from).transpose()?)
+}
+
+pub(super) fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
+    let mut receivers: Vec<Observation> = journal::store::query(
+        db,
+        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
+        [session],
+    )?;
+    for seen in &mut receivers {
+        seen.label = generated::receiver_label(seen.receiver);
+    }
+    Ok(receivers)
+}
+
 pub fn started(db: &Connection) -> Result<&'static str> {
     static STARTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let now: String = db.query_row(NOW, [], |r| r.get(0))?;
+    let now = journal::store::now(db)?;
     Ok(STARTED.get_or_init(|| now))
 }
 
@@ -76,7 +102,7 @@ pub(super) fn note(
         blocked: false,
         refused,
         refusal,
-        observed_at: db.query_row(NOW, [], |r| r.get(0))?,
+        observed_at: journal::store::now(db)?,
     };
     db.execute("INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![session,serde_json::to_string(&observation)?])?;
     let messages = &observation.refused;

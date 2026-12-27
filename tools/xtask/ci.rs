@@ -1,38 +1,24 @@
-use super::{Result, command, env, fs, generated::*, git, output, run};
+use super::generated::*;
+use super::launch::suite;
+use super::process::{Result, command, git, output, run};
+use super::scope::{changed, independent, lean, oid, playwright_scope};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
+use std::{env, fs, io::Write, path::Path, process::Stdio};
 
 #[path = "../../crates/ac-landing/src/landing/verify_job.rs"]
 mod verify_job;
-use verify_job::{complete_list, successful_job, unique_step};
+use verify_job::unique_step;
 
 #[path = "meta_command.rs"]
-mod meta_command;
-use meta_command::MetaCommand;
+pub(super) mod meta_command;
 #[path = "ci_reuse.rs"]
 mod reuse;
 pub(super) use reuse::part;
-use reuse::{SUITES, matching_run};
-
-pub(super) fn meta(args: &[&str]) -> Option<Result> {
-    let [target] = args else { return None };
-    Some(match MetaCommand::parse(target)? {
-        MetaCommand::Plan => super::phase("CI scope", plan),
-        MetaCommand::Test => super::phase("CI scope fixtures", || {
-            cases()
-                .and_then(|()| super::verify::cases())
-                .and_then(|()| super::phase::cases())
-                .and_then(|()| super::rust_parts::cases())
-        }),
-        MetaCommand::Aggregate => aggregate(),
-        MetaCommand::Record => record(),
-        MetaCommand::SeedRequest => seed_request(),
-    })
-}
+use reuse::{SUITES, matching_run, successful_steps};
 
 pub(super) fn local_cases() -> Result {
     let exe = env::current_exe()?;
-    run(super::suite(exe.to_str().ok_or("Invalid executable")?, false)?.arg("ci-test"))
+    run(suite(exe.to_str().ok_or("Invalid executable")?, false)?.arg("ci-test"))
 }
 
 fn api(path: &str) -> Result<Value> {
@@ -40,48 +26,6 @@ fn api(path: &str) -> Result<Value> {
     Ok(serde_json::from_str(&output(
         command("gh").args(["api", &format!("repos/{repo}/{path}")]),
     )?)?)
-}
-
-fn oid(text: &str) -> bool {
-    text.len() == 40
-        && text.bytes().all(|b| b.is_ascii_hexdigit())
-        && text.bytes().any(|b| b != b'0')
-}
-
-fn latest_verify<'a>(
-    data: &'a Value,
-    sha: &str,
-    number: u64,
-    current: Option<u64>,
-) -> Result<(u64, &'a Value)> {
-    let mut runs = BTreeMap::new();
-    for run in complete_list(data, "workflow_runs")? {
-        let id = run["id"]
-            .as_u64()
-            .filter(|n| *n > 0)
-            .ok_or("Invalid run ID")?;
-        if run["name"] != "Verify" || run["event"] != "pull_request" || run["head_sha"] != sha {
-            return Err("Unexpected Verify run".into());
-        }
-        if Some(id) == current {
-            continue;
-        }
-        if runs.insert(id, run).is_some() {
-            return Err("Duplicate Verify run".into());
-        }
-    }
-    // Merged runs can lose their PR links. Only skip a run known to belong
-    // to other PRs. An unassigned success still needs both stamps.
-    runs.into_iter()
-        .rfind(|(_, run)| {
-            run["pull_requests"].as_array().is_none_or(|links| {
-                links.is_empty()
-                    || links
-                        .iter()
-                        .any(|p| p["number"].as_u64().is_none_or(|n| n == 0 || n == number))
-            })
-        })
-        .ok_or_else(|| "Missing Verify run".into())
 }
 
 fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<bool> {
@@ -107,17 +51,6 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
     Ok(matching_run(sha, base, tree, number, None, get)?.is_some())
 }
 
-fn successful_steps<'a>(
-    data: &'a Value,
-    name: &str,
-    id: u64,
-    attempt: u64,
-    head: &str,
-) -> Result<&'a [Value]> {
-    let job = successful_job(data, name, id, head, |a| a == attempt)?;
-    Ok(job["steps"].as_array().ok_or("Missing steps")?)
-}
-
 fn requested(data: &Value, id: u64, head: &str) -> Result<bool> {
     let steps = successful_steps(data, "plan", id, 1, head)?;
     Ok(unique_step(steps, "Scope self-test") == Some(" (seed Lean)"))
@@ -132,81 +65,6 @@ pub fn seed_request() -> Result {
         .open(env::var("GITHUB_OUTPUT")?)?;
     writeln!(file, "seed={seed}")?;
     Ok(())
-}
-
-fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
-    super::docscope::changed(dir, base, head)
-}
-
-fn review_prose_only(paths: &[String]) -> bool {
-    paths.iter().all(|path| {
-        let path = Path::new(path);
-        path.starts_with("docs/design/reviews") && path.extension().is_some_and(|ext| ext == "md")
-    })
-}
-
-fn lean(path: &str) -> bool {
-    path == "lean-toolchain"
-        || (path.starts_with("crates/")
-            && path.contains("/spec/")
-            && (path.ends_with(".lean")
-                || path.ends_with("/lakefile.toml")
-                || path.ends_with("/lake-manifest.json")))
-}
-
-fn spec(path: &str) -> bool {
-    path.strip_prefix("web/tests/").is_some_and(|n| {
-        n.ends_with(".spec.ts")
-            && n.chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-    })
-}
-
-pub(super) fn playwright_scope(dir: &Path, files: &[String]) -> String {
-    let mut specs = Vec::new();
-    for path in files {
-        if lean(path) || review_prose_only(std::slice::from_ref(path)) {
-            continue;
-        }
-        if spec(path) && dir.join(path).is_file() {
-            specs.push(path.trim_start_matches("web/").to_string());
-        } else {
-            return "all".into();
-        }
-    }
-    if files.is_empty() {
-        "all".into()
-    } else if specs.is_empty() {
-        "none".into()
-    } else {
-        specs.sort();
-        specs.join(" ")
-    }
-}
-
-pub(super) fn local_playwright_scope() -> String {
-    let go = || -> Result<String> {
-        let dir = Path::new(".");
-        let base = git(&["merge-base", "HEAD", "origin/main"])?;
-        let mut files: Vec<String> = output(command("git").args([
-            "diff",
-            "--name-only",
-            "-z",
-            "--no-renames",
-            &base,
-            "--",
-        ]))?
-        .split_terminator('\0')
-        .map(String::from)
-        .collect();
-        files.extend(
-            output(command("git").args(["ls-files", "-z", "--others", "--exclude-standard"]))?
-                .split_terminator('\0')
-                .map(String::from),
-        );
-        Ok(playwright_scope(dir, &files))
-    };
-    go().unwrap_or_else(|_| "all".into())
 }
 
 fn require_pull_snapshot(dir: &Path, base: &str, head: &str, merge: &str) -> Result {
@@ -270,7 +128,7 @@ fn classify(
         run,
         paths.is_some(),
         !files.is_empty(),
-        run && super::docscope::independent(dir, search, files),
+        run && independent(dir, search, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
     let playwright = paths
@@ -476,5 +334,4 @@ pub fn prune() -> Result {
 }
 
 #[path = "ci_tests.rs"]
-mod tests;
-pub use tests::cases;
+pub(super) mod tests;

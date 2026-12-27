@@ -1,4 +1,10 @@
-use super::{Connection, ENGINE, Result, UNREAD, prior, rules, threads};
+use super::{
+    Connection, Result,
+    observation::receivers_of,
+    prior,
+    selection::{ENGINE, UNREAD, rules},
+    threads,
+};
 use crate::delivery::{
     generated,
     types::{Notices, Pending, PendingMessage, Projection, told},
@@ -63,6 +69,16 @@ pub enum View {
     Commander,
     Count,
     Board { detail: bool },
+}
+
+pub(in crate::delivery) fn pending(
+    db: &Connection,
+    session: Option<&str>,
+    view: View,
+    notices: &Notices,
+) -> Result<Vec<Pending>> {
+    let routes = threads::read(db, |_, _| Ok(()))?;
+    pending_for(db, session, (&routes, notices), None, view)
 }
 
 pub fn pending_for<C>(
@@ -176,7 +192,7 @@ pub fn stopped_refreshed<C>(
     let mut found = Projection::default();
     for owner in owners {
         let session = Some(*owner);
-        let mut seen = super::receivers_of(db, session)?;
+        let mut seen = receivers_of(db, session)?;
         seen.retain(|seen| told(seen).is_some());
         if !seen.is_empty() {
             let view = View::Board { detail: false };
@@ -186,4 +202,21 @@ pub fn stopped_refreshed<C>(
         }
     }
     Ok(found)
+}
+
+/// Run the production unread selection for one thread and receiver after the
+/// stored main history and prior receipts are refreshed, without the caller's
+/// full pending scan. Used only by the generated receipt-fact correspondence.
+#[cfg(test)]
+pub fn receipt_fact_selected_ids(
+    db: &Connection,
+    thread: &str,
+    session: &str,
+) -> Result<Vec<String>> {
+    refresh(db, None, &[], &<Notices>::NONE)?;
+    let mut rows = db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))?;
+    let selected = rows
+        .query_map([thread, session], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(selected)
 }

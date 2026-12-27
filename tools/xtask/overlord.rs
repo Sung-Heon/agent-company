@@ -1,5 +1,11 @@
 //! Build the dashboard before Rust embeds it. Service control stays with the operator.
-use super::{Result, command, generated::dashboard_fits, phase, prepare, run};
+use super::generated::dashboard_fits;
+use super::heard::Heard;
+use super::launch::{rust_suite, test_command};
+use super::phase::phase;
+use super::prepare;
+use super::process::{Result, capture, command, run};
+use super::suites::finished;
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
@@ -57,7 +63,7 @@ pub fn check_bundle(assets: &Path) -> Result {
     if files.is_empty() {
         return Err("Missing dashboard index bundle".into());
     }
-    let output = super::capture(command("gzip").arg("-c").args(files))?;
+    let output = capture(command("gzip").arg("-c").args(files))?;
     if !output.status.success() {
         return Err("Could not compress dashboard index bundle".into());
     }
@@ -110,7 +116,7 @@ pub fn prepare(hosted: bool) -> Result {
         temp = Some(dir);
         path
     };
-    let mut tests = super::test_command(
+    let mut tests = test_command(
         hosted,
         &[
             "env",
@@ -124,18 +130,18 @@ pub fn prepare(hosted: bool) -> Result {
 }
 
 pub fn observers() -> Result {
-    observe(super::test_command(false, &[])?)
+    observe(test_command(false, &[])?)
 }
 
 pub fn observer_check(hosted: bool) -> Result {
     phase("Native daemon", || prepare(hosted))?;
     phase("Native worker observers", || {
-        observe(super::rust_suite(hosted, &[])?)
+        observe(rust_suite(hosted, &[])?)
     })
 }
 
 fn observe(cmd: std::process::Command) -> Result {
-    let heard = super::heard::Heard::default();
+    let heard = Heard::default();
     let status = heard.listen(&mut observer_command(cmd), true)?;
     if !status.success() {
         return Err(format!("The native worker observers failed with {status}").into());
@@ -144,7 +150,7 @@ fn observe(cmd: std::process::Command) -> Result {
 }
 
 fn observed(text: &str) -> Result {
-    match super::suites::finished(text) {
+    match finished(text) {
         Some((1.., _)) => Ok(()),
         _ => Err("No native worker observer ran".into()),
     }

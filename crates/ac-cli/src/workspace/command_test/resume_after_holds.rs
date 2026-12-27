@@ -30,7 +30,7 @@ fn an_earlier_hold_outranks_a_later_prose_or_uncertain_wait_until_it_is_accepted
         "commander",
         json!({"operation":"comment","thread":draft,"body":"Please continue"}),
     );
-    let restart = json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":expected(&w,draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-rewait","resume_trigger":"go-on"});
+    let restart = json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":w.basis_for(draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-rewait","resume_trigger":"go-on"});
     refuse(
         &w,
         "message-restart",
@@ -72,14 +72,14 @@ fn an_earlier_hold_outranks_a_later_prose_or_uncertain_wait_until_it_is_accepted
         "commander",
         json!({"operation":"comment","thread":draft,"body":"Composer landed; continue"}),
     );
-    w.apply("message-restart-now","worker-a",json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":expected(&w,draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-again","resume_trigger":"go-on-now"}));
+    w.apply("message-restart-now","worker-a",json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":w.basis_for(draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-again","resume_trigger":"go-on-now"}));
     assert_eq!(thread(&w, draft)["session"], "worker-b");
 }
 
 #[test]
 fn a_released_wait_a_slot_still_names_is_held_like_ready_work() {
     let w = Workspace::new();
-    let stand = crate::delivery::Overlord::start(&w, vec![]);
+    let stand = crate::overlord::Overlord::start(&w, vec![]);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
     w.apply(

@@ -81,20 +81,13 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
-    let key = fs::read_to_string(w.credential("commander")).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
     let state = |encoding: &str, tag: &str, view: &str| {
-        let mut response = agent
-            .get(format!("{}/api/state", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("accept-encoding", encoding)
-            .header("ac-view", view)
-            .header("if-none-match", tag)
-            .call()
-            .unwrap();
+        let headers = [
+            ("accept-encoding", encoding),
+            ("ac-view", view),
+            ("if-none-match", tag),
+        ];
+        let mut response = w.get("commander", "state", &headers);
         let header = |name| {
             response
                 .headers()

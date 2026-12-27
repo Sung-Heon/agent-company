@@ -16,6 +16,9 @@ pub use agy::LoginRequired;
 #[path = "../../../../vendor/overlord/src/quota_collect/go_store.rs"]
 mod go_store;
 pub use go_store::GO_METERS;
+mod identity;
+pub use identity::ProviderKeys;
+use identity::{Identity, identity};
 mod pi;
 pub use pi::CREDITS_URL;
 mod route;
@@ -42,26 +45,6 @@ pub struct Binding {
     route: Option<Route>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     own_sign_in_chosen: bool,
-}
-
-pub type ProviderKeys<'a> = &'a dyn Fn(&Path, &str, &str) -> Option<String>;
-
-struct Identity {
-    account: String,
-    opencode_db: bool,
-    route: Option<Route>,
-    secret: Option<(String, String)>,
-}
-
-impl Identity {
-    fn plain(account: String, opencode_db: bool) -> Self {
-        Self {
-            account,
-            opencode_db,
-            route: None,
-            secret: None,
-        }
-    }
 }
 
 pub fn profile_setting(agent: &str) -> Result<Option<String>> {
@@ -264,15 +247,6 @@ fn read_identity_at(
         route,
         secret,
     })
-}
-
-fn identity(provider: &str, digest: &[u8]) -> Result<String> {
-    let mut identity = format!("{provider}:");
-    for byte in &digest[..10] {
-        use std::fmt::Write;
-        write!(identity, "{byte:02x}")?;
-    }
-    Ok(identity)
 }
 
 fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {

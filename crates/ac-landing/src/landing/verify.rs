@@ -1,7 +1,18 @@
-use super::{GitHub, Path, Result, Value, external, field, generated, get, reserve, rows};
-
-use crate::task_time::timestamp;
+use crate::{
+    landing::{
+        Result, absence,
+        checkout::reserve,
+        external,
+        fields::{field, rows},
+        generated,
+        github::GitHub,
+        github_publish::get,
+    },
+    task_time::timestamp,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
 
 #[path = "verify_job.rs"]
 mod verify_job;
@@ -56,11 +67,11 @@ pub(super) struct Trial {
 /// the publication lane; `failure` needs the worker's repair; infra states are reportable failures
 /// that must not hold later reports.
 #[derive(Debug)]
-pub(super) struct CiHold {
-    pub state: &'static str,
-    pub run_id: Option<String>,
-    pub attempt: Option<u64>,
-    pub failed_jobs: Vec<String>,
+struct CiHold {
+    state: &'static str,
+    run_id: Option<String>,
+    attempt: Option<u64>,
+    failed_jobs: Vec<String>,
     message: String,
 }
 
@@ -90,7 +101,7 @@ impl CiHold {
         }
     }
 
-    pub(super) fn facts(&self) -> serde_json::Value {
+    fn facts(&self) -> serde_json::Value {
         let mut facts = serde_json::json!({"ci": self.state});
         if let Some(run) = &self.run_id {
             facts["run_id"] = serde_json::json!(run);
@@ -112,6 +123,11 @@ impl std::fmt::Display for CiHold {
 }
 
 impl std::error::Error for CiHold {}
+
+/// Structured Verify facts for a failure the queue can act on without reading prose.
+pub(in crate::landing) fn ci_facts(error: &(dyn std::error::Error + 'static)) -> Option<Value> {
+    error.downcast_ref::<CiHold>().map(CiHold::facts)
+}
 
 fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str) -> Result<Trial> {
     let steps = rows(job, "steps")?;
@@ -254,21 +270,21 @@ pub(super) fn judged(
     view: &Value,
     error: &(dyn std::error::Error + 'static),
 ) -> Result<Option<Value>> {
-    let facts = super::ci_facts(error);
+    let facts = ci_facts(error);
     let pending = facts.as_ref().is_some_and(|f| f["ci"] == "pending");
     if pending {
-        super::super::absence::reset(git, task)?;
+        absence::reset(git, task)?;
     }
     let review = match external::collect(gh, number, head, base) {
         Ok(review) => review,
-        Err(error) if facts.is_some() && !pending && !super::review_pending(&*error) => {
+        Err(error) if facts.is_some() && !pending && !external::review_pending(&*error) => {
             return Err(error);
         }
         Err(_) => return Ok(None),
     };
     let (verdict, detail) = review.verdict(view, task, report);
     if verdict == "blocker" {
-        return Err(super::Blocker(detail).into());
+        return Err(external::Blocker(detail).into());
     }
     Ok(facts
         .filter(|_| pending && verdict == "unknown")

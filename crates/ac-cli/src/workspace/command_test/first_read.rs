@@ -5,20 +5,6 @@ mod worker_view;
 #[path = "worker_view_screen.rs"]
 mod worker_view_screen;
 
-fn get(
-    w: &Workspace,
-    actor: &str,
-    path: &str,
-    headers: &[(&str, &str)],
-) -> ureq::http::Response<ureq::Body> {
-    let request = w.http.get(format!("{}/api/{path}", w.endpoint));
-    let request = request.header("Authorization", w.authorization(actor));
-    let request = headers.iter().fold(request, |request, (name, value)| {
-        request.header(*name, *value)
-    });
-    request.call().unwrap()
-}
-
 #[test]
 fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_the_rows_they_name()
 {
@@ -39,7 +25,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
             ("if-none-match", tag),
         ];
         let state = format!("state{query}");
-        let mut response = crate::fixture::current(|| get(&w, actor, &state, &sent));
+        let mut response = crate::fixture::current(|| w.get(actor, &state, &sent));
         let tag = response.headers()["etag"].to_str().unwrap().to_owned();
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
@@ -374,7 +360,7 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     // The first read carries the same pulse and nothing of the reports behind it.
     let read_first = || {
         let sent = [("accept-encoding", "identity"), ("ac-view", "first")];
-        crate::fixture::current(|| get(&w, "commander", "state", &sent))
+        crate::fixture::current(|| w.get("commander", "state", &sent))
             .body_mut()
             .read_to_string()
             .unwrap()

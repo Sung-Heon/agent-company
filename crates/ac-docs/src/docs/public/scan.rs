@@ -2,6 +2,8 @@ use crate::storage::digest;
 use regex::bytes::Regex;
 use std::collections::HashMap;
 
+pub(super) type Hits = Vec<(usize, &'static str, String)>;
+
 const MACHINES: [&str; 5] = [
     "ad0d5e9ea49c64d351dab8126a7e55afc01db831017713a7b3f522cdd46a6431",
     "5f751e08c9cb40a3e239a4d4b7762296d3b238b71285276adb7ca0376297ef5c",
@@ -83,14 +85,14 @@ impl Scanner {
         found
     }
 
-    pub(super) fn batch(&mut self, files: &[&[u8]]) -> Vec<super::Hits> {
+    pub(super) fn batch(&mut self, files: &[&[u8]]) -> Vec<Hits> {
         let workers = std::thread::available_parallelism()
             .map_or(1, usize::from)
             .min(16);
         if workers == 1 || files.len() < 16 {
             return files.iter().map(|file| self.inspect(file)).collect();
         }
-        let mut results = vec![super::Hits::new(); files.len()];
+        let mut results = vec![Hits::new(); files.len()];
         let pending = std::sync::Mutex::new(files.iter().zip(&mut results));
         std::thread::scope(|scope| {
             for _ in 0..workers {

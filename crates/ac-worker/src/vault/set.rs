@@ -1,17 +1,23 @@
 use super::{
-    BTreeMap, LIMIT, Result, WORKER_KEY_DESTINATION_PREFIX, WORKER_KEY_SLUG, decode, hidden, io,
-    json, names, sealed, settings, valid_name,
+    Result,
+    document::{LIMIT, decode, names, settings, valid_name},
+    hidden, sealed,
 };
-use std::{io::Write, time::Duration};
+use serde_json::json;
+use std::{
+    collections::BTreeMap,
+    io::{self, Write},
+    time::Duration,
+};
 
-pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bool> {
+pub(super) fn run(slug: &str, destination: &str, wanted: &[String], worker: bool) -> Result<bool> {
     let mut fresh = BTreeMap::new();
     for name in wanted {
         if !valid_name(name) || fresh.insert(name.as_str(), String::new()).is_some() {
             return Err("Names must be distinct valid .env names".into());
         }
     }
-    if slug == WORKER_KEY_SLUG && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX) {
+    if worker {
         return Err(
             "Destinations of ac that begin with worker- hold one plain provider key; use import"
                 .into(),

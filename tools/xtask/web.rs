@@ -1,28 +1,16 @@
-use super::{
-    Result, ac, cargo, command, env, fs, generated, prepare, run, suite,
-    suites::{Check, SHARES, Suite},
-};
+use super::launch::suite;
+use super::phase::phase;
+use super::prepare::pnpm;
+use super::process::{Result, ac, capture, cargo, command, run};
+use super::scope::local_playwright_scope;
+use super::suites::{Check, SHARES, Suite};
+use super::{ci, generated, prepare};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    env, fs,
     io::Seek,
     path::Path,
-    process::Command,
 };
-
-const MISSING: &str = "pnpm is not on PATH. Install it from https://pnpm.io/installation; package.json pins its version";
-
-pub(super) fn pnpm(dir: &str, args: &[&str]) -> Result<Command> {
-    let mut cmd = command("pnpm");
-    cmd.current_dir(dir).args(args);
-    let path = cmd.get_envs().find(|(key, _)| *key == "PATH");
-    if !path
-        .and_then(|(_, value)| value)
-        .is_some_and(|dirs| env::split_paths(dirs).any(|dir| dir.join("pnpm").is_file()))
-    {
-        return Err(MISSING.into());
-    }
-    Ok(cmd)
-}
 
 fn script(name: &str) -> Result {
     prepare::own(&["web/node_modules"])?;
@@ -59,13 +47,13 @@ pub fn lint_only() -> Result {
 }
 
 pub fn checks() -> Result {
-    let binary = super::phase("Web ac binary", ac)?;
+    let binary = phase("Web ac binary", ac)?;
     builds()?;
-    super::phase("Web lint and check", || lints(&binary))
+    phase("Web lint and check", || lints(&binary))
 }
 
 pub(super) fn builds() -> Result {
-    super::phase("Web builds", workspace)
+    phase("Web builds", workspace)
 }
 
 pub(super) fn lints(binary: &str) -> Result {
@@ -84,11 +72,11 @@ pub fn verify() -> Result {
 }
 
 pub fn hosted() -> Result {
-    let (part, parts) = super::ci::part("web")?;
+    let (part, parts) = ci::part("web")?;
     if part == parts {
         checks()?;
     } else if env::var("AC_PLAYWRIGHT").as_deref() != Ok("none") {
-        super::phase("Web ac binary", ac)?;
+        phase("Web ac binary", ac)?;
         builds()?;
     }
     playwright(Some(&format!("--shard={part}/{parts}")))
@@ -172,7 +160,7 @@ pub(super) fn spec_checks(
     suites: &mut Vec<Suite>,
     skipped: &mut Vec<String>,
 ) -> Result<Vec<Check>> {
-    let scope = super::ci::local_playwright_scope();
+    let scope = local_playwright_scope();
     let named: BTreeSet<String> = match scope.as_str() {
         "none" => return Ok(Vec::new()),
         "all" | "" => BTreeSet::new(),
@@ -181,7 +169,7 @@ pub(super) fn spec_checks(
     let dir = env::current_dir()?.join("web");
     let mut list = suite(PLAYWRIGHT, false)?;
     list.current_dir(&dir).args(["test", "--list"]);
-    let made = super::capture(&mut list)?;
+    let made = capture(&mut list)?;
     if !made.status.success() {
         return Err(format!(
             "Playwright listing failed: {}",
@@ -253,7 +241,7 @@ pub fn playwright(shard: Option<&str>) -> Result {
     let scope = if hosted {
         env::var("AC_PLAYWRIGHT").unwrap_or_else(|_| "all".into())
     } else {
-        super::ci::local_playwright_scope()
+        local_playwright_scope()
     };
     if scope == "none" {
         eprintln!("Playwright skipped: no changed path can reach the screen (scope none)");
@@ -265,7 +253,7 @@ pub fn playwright(shard: Option<&str>) -> Result {
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web");
     cmd.args(playwright_arguments(shard, &scope));
-    super::phase("Playwright", || run(&mut cmd))
+    phase("Playwright", || run(&mut cmd))
 }
 
 pub fn webkit() -> Result {

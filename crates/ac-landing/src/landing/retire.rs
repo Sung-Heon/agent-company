@@ -3,13 +3,17 @@ use super::{
     checkout::{self, PENDING, ancestor, main_ref},
     generated::{self, Retirement},
     github::GitHub,
-    github_publish::{self, ours},
+    github_publish::{self, REPO, ours, verify_remote},
     queue,
 };
 use crate::{slots::line, storage, worker::this_machine::now_ms};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, path::Path};
+use std::{
+    collections::HashMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 const PREFIX: &str = "ac-report-";
 const RECORD: &str = "landing-retired.json";
@@ -405,10 +409,68 @@ pub(super) fn sweep(root: &Path, queue: &[(String, String)]) -> Vec<String> {
         .unwrap_or_else(|error| vec![format!("Integration PR sweep held. {error}")])
 }
 
-mod reader;
-#[cfg(test)]
-use reader::summary;
-pub use reader::{check, integrations};
+pub fn integrations(store: &Path) -> Result<Value> {
+    let repo = match env::var_os("AC_LANDING_GITHUB_CHECKOUT") {
+        Some(path) => PathBuf::from(path),
+        None => env::current_dir()?,
+    };
+    verify_remote(Path::new("git"), &repo, REPO)?;
+    let gh = ours();
+    let main = main_ref(&repo)?;
+    let db = storage::read_database(&store.join("journal.sqlite3"))?;
+    let at = Checkout {
+        repo: &repo,
+        db: &db,
+        main: &main,
+        hold: hold_head(&repo),
+        fetch: false,
+        reports: reports(&db)?,
+    };
+    let (rows, complete) = survey(&at, &gh)?;
+    let rows: Vec<Value> = rows.into_iter().map(|(_, row)| row).collect();
+    Ok(json!({"main":main,"complete":complete,"integrations":rows}))
+}
+
+fn summary(view: &Value) -> Option<String> {
+    let rows: Vec<&Value> = view["integrations"]
+        .as_array()?
+        .iter()
+        .filter(|row| row["disposition"] == "left" || row["disposition"] == "unknown")
+        .collect();
+    if rows.is_empty() && view["complete"] == true {
+        return None;
+    }
+    let text = |value: &Value| value.as_str().unwrap_or("unknown").to_owned();
+    let mut named: Vec<String> = rows
+        .iter()
+        .take(3)
+        .map(|row| match row["disposition"].as_str() {
+            Some("left") => format!(
+                "#{} task {} {} without its commit on main, close if abandoned",
+                row["pr"],
+                text(&row["task"]),
+                text(&row["phase"])
+            ),
+            _ => format!("#{} {}", row["pr"], text(&row["reason"])),
+        })
+        .collect();
+    if rows.len() > 3 {
+        named.push(format!("{} more", rows.len() - 3));
+    }
+    if view["complete"] != true {
+        named.push("listing incomplete".into());
+    }
+    let line = format!("Integration PRs left for main: {}", named.join("; "));
+    Some(line.chars().take(300).collect())
+}
+
+pub fn check(store: &Path) -> Result<bool> {
+    let Some(line) = summary(&integrations(store)?) else {
+        return Ok(true);
+    };
+    println!("{line}");
+    Ok(false)
+}
 
 #[cfg(test)]
 #[path = "retire_tests.rs"]

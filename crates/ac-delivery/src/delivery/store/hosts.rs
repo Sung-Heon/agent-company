@@ -1,4 +1,4 @@
-use super::{Delivery, NOW, Receiver, Result, generated, overlord};
+use super::{Delivery, Receiver, Result, generated, overlord};
 use rusqlite::Connection;
 
 pub mod reach;
@@ -87,7 +87,7 @@ pub(super) fn observe(db: &Connection, hosts: &[HostRead], open: Vec<Delivery>) 
             })
         }) {
             db.execute(
-                &format!("UPDATE workspace_deliveries SET seen_at=({NOW}) WHERE id=?1"),
+                "UPDATE workspace_deliveries SET seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
                 [&delivery.id],
             )?;
         }

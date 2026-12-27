@@ -11,6 +11,21 @@ const COMMENT_BYTES: usize =
     MAX_COMMENT_CHARACTERS * MAX_JSON_BYTES_PER_CHARACTER + COMMENT_FIELD_BYTES;
 const COMMENT_PAGE_BYTES: usize = 100 * COMMENT_BYTES;
 
+pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
+    let mut parts = repo.split('/');
+    let owner = parts.next().unwrap_or_default();
+    let name = parts.next().unwrap_or_default();
+    let valid = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    if !valid(owner) || !valid(name) || parts.next().is_some() {
+        return Err("GitHub repository must be OWNER/REPOSITORY".into());
+    }
+    Ok((owner, name))
+}
+
 pub struct GitHub<'a> {
     pub repository: &'a str,
     pub executable: &'a Path,
@@ -18,7 +33,7 @@ pub struct GitHub<'a> {
 
 impl GitHub<'_> {
     fn repo(&self) -> Result<&str> {
-        super::github_publish::repository(self.repository)?;
+        repository(self.repository)?;
         Ok(self.repository)
     }
 

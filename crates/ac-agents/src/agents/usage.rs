@@ -225,10 +225,9 @@ pub fn discover(sessions: &mut Sessions, home: &Path) -> Discovery {
 
 mod model;
 use model::label;
-pub use model::{Counts, Record, Session, Sessions, Spans};
+pub use model::{Counts, Record, Session, Sessions, Spans, SubagentExpected, SubagentResult};
 
 mod pi_parse;
-pub use pi_parse::{SubagentExpected, SubagentResult};
 use pi_parse::{pi_usage, subagent_expected};
 
 pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {

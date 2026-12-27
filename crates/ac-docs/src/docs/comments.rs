@@ -1,6 +1,7 @@
 mod node;
 
-use super::{Report, Violation, generated, length};
+use super::{Report, Violation, checkout, generated};
+use node::{Kind, Lines};
 use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -11,17 +12,8 @@ use std::{
 
 pub const KINDS: [&str; 3] = ["rust", "rust-doc", "web"];
 
-type Lines = [Vec<String>; 3];
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind {
-    Rust,
-    Ts,
-    Svelte,
-}
-
 fn language(path: &str) -> Option<Kind> {
-    if path.starts_with("vendor/") || length::generated(path) {
+    if path.starts_with("vendor/") || checkout::generated(path) {
         return None;
     }
     if path.ends_with(".rs") {
@@ -168,7 +160,7 @@ fn names(listing: Vec<u8>) -> BTreeSet<String> {
 }
 
 fn listed(root: &Path, args: &[&str]) -> io::Result<BTreeSet<String>> {
-    length::git_output(root, args)
+    checkout::git_output(root, args)
         .map(names)
         .ok_or_else(|| io::Error::other(format!("comment history is unreadable: git {}", args[0])))
 }
@@ -180,19 +172,20 @@ pub fn check(
     list: bool,
     node: fn() -> Command,
 ) -> io::Result<Vec<Report>> {
-    let prefix = length::git_output(root, &["rev-parse", "--show-prefix"])
+    let prefix = checkout::git_output(root, &["rev-parse", "--show-prefix"])
         .map(|prefix| String::from_utf8_lossy(&prefix).trim().to_owned());
     let language = |name: &str| match &prefix {
         Some(prefix) => language(&format!("{prefix}{name}")),
         None => language(name).or_else(|| {
-            if name.starts_with("vendor/") || length::generated(name) || name.starts_with("web/") {
+            if name.starts_with("vendor/") || checkout::generated(name) || name.starts_with("web/")
+            {
                 None
             } else {
                 language(&format!("web/{name}"))
             }
         }),
     };
-    let present = match length::git_output(
+    let present = match checkout::git_output(
         root,
         &[
             "ls-files",
@@ -295,7 +288,7 @@ pub fn check(
                 let Some(kind) = language(name) else {
                     continue;
                 };
-                let bytes = length::git_output(root, &["show", &format!("{rev}:./{name}")])
+                let bytes = checkout::git_output(root, &["show", &format!("{rev}:./{name}")])
                     .unwrap_or_default();
                 if kind == Kind::Rust {
                     previous.insert(name.clone(), read_rust(&bytes));

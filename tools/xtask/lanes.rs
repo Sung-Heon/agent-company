@@ -1,0 +1,415 @@
+use super::{phase::phase, process::Result};
+use std::{fs, path::PathBuf, time::Instant};
+
+#[cfg(target_os = "linux")]
+use super::process::LEASE_FDS;
+#[cfg(target_os = "linux")]
+use std::process::{Command, Stdio};
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
+    use std::path::Path;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct Plan {
+        reserve: usize,
+        reserved: Vec<usize>,
+        lanes: Vec<Vec<usize>>,
+    }
+
+    fn partition(cpus: Vec<usize>, reserve: usize, lane_width: usize) -> Plan {
+        let reserve = if cpus.len() <= 1 {
+            0
+        } else {
+            reserve.min(cpus.len() - 1)
+        };
+        let usable = &cpus[..cpus.len() - reserve];
+        let reserved = cpus[usable.len()..].to_vec();
+        let count = (usable.len() / lane_width).max(1);
+        let width = usable.len() / count;
+        let extra = usable.len() % count;
+        let mut lanes = Vec::with_capacity(count);
+        let mut at = 0;
+        for lane in 0..count {
+            let size = width + usize::from(lane < extra);
+            lanes.push(usable[at..at + size].to_vec());
+            at += size;
+        }
+        Plan {
+            reserve,
+            reserved,
+            lanes,
+        }
+    }
+
+    fn standard(cpus: Vec<usize>) -> Plan {
+        let full_lanes = cpus.len() / 10;
+        let wanted = if cpus.len() <= 1 {
+            0
+        } else {
+            (cpus.len() / 4).clamp(1, 4).min(cpus.len() - 1)
+        };
+        let reserve = if full_lanes == 0 {
+            wanted
+        } else {
+            wanted.min(cpus.len() - full_lanes * 10)
+        };
+        partition(cpus, reserve, 10)
+    }
+
+    fn parse_cpu_list(text: &str) -> Result<Vec<usize>> {
+        let mut cpus = Vec::new();
+        for part in text.trim().split(',').filter(|part| !part.is_empty()) {
+            let (first, last) = match part.split_once('-') {
+                Some((first, last)) => (first, last),
+                None => (part, part),
+            };
+            let first: usize = first.parse()?;
+            let last: usize = last.parse()?;
+            if last < first {
+                return Err(format!("CPU range ends before it starts: {part}").into());
+            }
+            cpus.extend(first..=last);
+        }
+        cpus.sort_unstable();
+        cpus.dedup();
+        Ok(cpus)
+    }
+
+    fn cpus(set: &CpuSet) -> Vec<usize> {
+        (0..CpuSet::MAX_CPU)
+            .filter(|cpu| set.is_set(*cpu))
+            .collect()
+    }
+
+    fn machine() -> Result<Vec<usize>> {
+        if let Ok(text) = fs::read_to_string("/sys/devices/system/cpu/online") {
+            let cpus = parse_cpu_list(&text)?;
+            if !cpus.is_empty() {
+                return Ok(cpus);
+            }
+        }
+        Ok(cpus(&sched_getaffinity(None)?))
+    }
+
+    pub(super) fn state_dir() -> PathBuf {
+        let runtime = PathBuf::from(format!("/run/user/{}", rustix::process::getuid().as_raw()));
+        let root = if runtime.is_dir() {
+            runtime
+        } else if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+            PathBuf::from(home).join(".cache")
+        } else {
+            std::env::temp_dir().join(format!("ac-verify-{}", rustix::process::getuid().as_raw()))
+        };
+        root.join("agent-company/verify-lanes")
+    }
+
+    fn mask(cpus: &[usize]) -> Result<CpuSet> {
+        let mut set = CpuSet::new();
+        for cpu in cpus {
+            if *cpu >= CpuSet::MAX_CPU {
+                return Err(format!("CPU {cpu} exceeds the affinity set").into());
+            }
+            set.set(*cpu);
+        }
+        Ok(set)
+    }
+
+    fn show(cpus: &[usize]) -> String {
+        cpus.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    pub struct Lease {
+        _files: Vec<fs::File>,
+        lanes: Vec<usize>,
+        cpus: Vec<usize>,
+        waited: f64,
+    }
+
+    impl Lease {
+        pub(super) fn lock_fds(&self) -> String {
+            use std::os::fd::AsRawFd;
+            let fds = self._files.iter().map(|file| file.as_raw_fd().to_string());
+            fds.collect::<Vec<_>>().join(",")
+        }
+    }
+
+    fn open_lock(dir: &Path, name: &str) -> Result<fs::File> {
+        Ok(fs::File::options()
+            .create(true)
+            .append(true)
+            .open(dir.join(name))?)
+    }
+
+    fn try_file(file: &fs::File) -> Result<bool> {
+        match file.try_lock() {
+            Ok(()) => Ok(true),
+            Err(fs::TryLockError::WouldBlock) => Ok(false),
+            Err(fs::TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+
+    pub(super) fn acquire_file(dir: &Path, name: &str) -> Result<Option<fs::File>> {
+        let file = open_lock(dir, name)?;
+        if !try_file(&file)? {
+            return Ok(None);
+        }
+        rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty())?;
+        Ok(Some(file))
+    }
+
+    fn candidates(plan: &Plan, allowed: &[usize]) -> Vec<(usize, Vec<usize>)> {
+        let mut choices = plan
+            .lanes
+            .iter()
+            .enumerate()
+            .map(|(index, lane)| {
+                let overlap = lane
+                    .iter()
+                    .copied()
+                    .filter(|cpu| allowed.contains(cpu))
+                    .collect();
+                (index, overlap)
+            })
+            .filter(|(_, overlap): &(usize, Vec<usize>)| !overlap.is_empty())
+            .collect::<Vec<_>>();
+        choices.sort_by_key(|(index, overlap)| (std::cmp::Reverse(overlap.len()), *index));
+        choices
+    }
+
+    fn reserved_overlap(plan: &Plan, allowed: &[usize]) -> Vec<usize> {
+        plan.reserved
+            .iter()
+            .copied()
+            .filter(|cpu| allowed.contains(cpu))
+            .collect()
+    }
+
+    fn free_lanes(dir: &Path, choices: &[(usize, Vec<usize>)]) -> Result<Lease> {
+        let mut lease = Lease {
+            _files: Vec::new(),
+            lanes: Vec::new(),
+            cpus: Vec::new(),
+            waited: 0.0,
+        };
+        for (index, chosen) in choices {
+            if let Some(file) = acquire_file(dir, &format!("lane-{index}.lock"))? {
+                lease._files.push(file);
+                lease.lanes.push(index + 1);
+                lease.cpus.extend(chosen);
+            }
+        }
+        Ok(lease)
+    }
+
+    pub(super) fn acquire_in(dir: &Path) -> Result<Lease> {
+        let allowed = cpus(&sched_getaffinity(None)?);
+        let plan = standard(machine()?);
+        fs::create_dir_all(dir)?;
+        let choices = candidates(&plan, &allowed);
+        let started = Instant::now();
+        loop {
+            let mut lease = free_lanes(dir, &choices)?;
+            if !lease.lanes.is_empty() {
+                sched_setaffinity(None, &mask(&lease.cpus)?)?;
+                lease.waited = started.elapsed().as_secs_f64();
+                return Ok(lease);
+            }
+            if choices.is_empty() {
+                let overlap = reserved_overlap(&plan, &allowed);
+                if !overlap.is_empty()
+                    && let Some(file) = acquire_file(dir, "reserve.lock")?
+                {
+                    sched_setaffinity(None, &mask(&overlap)?)?;
+                    return Ok(Lease {
+                        _files: vec![file],
+                        lanes: Vec::new(),
+                        cpus: overlap,
+                        waited: started.elapsed().as_secs_f64(),
+                    });
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+
+    pub fn run() -> Result<Lease> {
+        let lease = acquire_in(&state_dir())?;
+        eprintln!(
+            "Local verification reservation: lanes {:?}, CPUs [{}]; waited {:.2}s",
+            lease.lanes,
+            show(&lease.cpus),
+            lease.waited
+        );
+        Ok(lease)
+    }
+
+    pub fn cases() -> Result {
+        assert_eq!(
+            standard((0..36).collect()),
+            Plan {
+                reserve: 4,
+                reserved: (32..36).collect(),
+                lanes: vec![(0..11).collect(), (11..22).collect(), (22..32).collect()]
+            }
+        );
+        assert_eq!(
+            standard((0..16).collect()).lanes,
+            vec![(0..12).collect::<Vec<_>>()]
+        );
+        assert_eq!(
+            standard((0..10).collect()).lanes,
+            vec![(0..10).collect::<Vec<_>>()]
+        );
+        assert_eq!(
+            standard((0..20).collect()).lanes,
+            vec![(0..10).collect::<Vec<_>>(), (10..20).collect::<Vec<_>>()]
+        );
+        assert_eq!(standard(vec![0, 1]).lanes, vec![vec![0]]);
+        assert_eq!(
+            parse_cpu_list("12-17,30-35")?,
+            (12..=17).chain(30..=35).collect::<Vec<_>>()
+        );
+        let example = standard((0..36).collect());
+        assert_eq!(candidates(&example, &(0..36).collect::<Vec<_>>()).len(), 3);
+        assert_eq!(
+            candidates(&example, &(12..=17).collect::<Vec<_>>()),
+            vec![(1, (12..=17).collect())]
+        );
+        assert!(candidates(&example, &(32..36).collect::<Vec<_>>()).is_empty());
+        assert_eq!(
+            reserved_overlap(&example, &(32..36).collect::<Vec<_>>()),
+            (32..36).collect::<Vec<_>>()
+        );
+        for count in 1..=128 {
+            let plan = standard((0..count).collect());
+            let mut assigned = plan.reserved.clone();
+            assigned.extend(plan.lanes.iter().flatten().copied());
+            assigned.sort_unstable();
+            assert_eq!(assigned, (0..count).collect::<Vec<_>>());
+            if count >= 10 {
+                assert!(plan.lanes.iter().all(|lane| lane.len() >= 10));
+            }
+        }
+
+        let dir = tempfile::tempdir()?;
+        let held = open_lock(dir.path(), "probe.lock")?;
+        assert!(try_file(&held)?);
+        for (name, expected) in [("probe.lock", "busy"), ("other.lock", "acquired")] {
+            let output = Command::new(std::env::current_exe()?)
+                .args([
+                    "verify-lock-probe",
+                    dir.path().to_str().ok_or("Non-UTF-8 path")?,
+                    name,
+                ])
+                .output()?;
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(String::from_utf8(output.stdout)?.trim(), expected);
+        }
+        let choices = candidates(&example, &(0..36).collect::<Vec<_>>());
+        let first = free_lanes(dir.path(), &choices[..1])?;
+        let rest = free_lanes(dir.path(), &choices)?;
+        assert_eq!((first.lanes, rest.lanes.len()), (vec![1], 2));
+        assert_eq!(rest.cpus, (11..32).collect::<Vec<_>>());
+        assert_eq!(rest.lock_fds().split(',').count(), 2);
+        assert!(free_lanes(dir.path(), &choices)?.lanes.is_empty());
+        drop(held);
+        let output = Command::new(std::env::current_exe()?)
+            .args([
+                "verify-lock-probe",
+                dir.path().to_str().ok_or("Non-UTF-8 path")?,
+                "probe.lock",
+            ])
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout)?.trim(), "acquired");
+
+        let allowed = cpus(&sched_getaffinity(None)?);
+        let chosen = allowed.first().copied().ok_or("No allowed CPU")?;
+        let output = Command::new(std::env::current_exe()?)
+            .args(["verify-affinity-probe", &chosen.to_string()])
+            .stdin(Stdio::null())
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout)?.trim(), chosen.to_string());
+        Ok(())
+    }
+
+    pub fn lock_probe(dir: &str, name: &str) -> Result {
+        let file = open_lock(Path::new(dir), name)?;
+        println!("{}", if try_file(&file)? { "acquired" } else { "busy" });
+        Ok(())
+    }
+
+    pub fn affinity_probe(cpu: &str) -> Result {
+        let cpu: usize = cpu.parse()?;
+        sched_setaffinity(None, &mask(&[cpu])?)?;
+        let child = Command::new(std::env::current_exe()?)
+            .arg("verify-affinity-mask")
+            .output()?;
+        if !child.status.success() {
+            return Err("Affinity probe child failed".into());
+        }
+        print!("{}", String::from_utf8(child.stdout)?);
+        Ok(())
+    }
+
+    pub fn affinity_mask() -> Result {
+        println!("{}", show(&cpus(&sched_getaffinity(None)?)));
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::cases;
+
+pub(super) fn machine_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    return linux::state_dir();
+    #[cfg(not(target_os = "linux"))]
+    PathBuf::from("target")
+}
+
+#[cfg(target_os = "linux")]
+pub fn reserve() -> Result<linux::Lease> {
+    let lease = phase("Verification CPU reservation", linux::run)?;
+    let _ = LEASE_FDS.set(lease.lock_fds());
+    Ok(lease)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn reserve() -> Result<fs::File> {
+    let (file, waited) = phase("Verification machine reservation", || {
+        let dir = std::env::temp_dir().join("agent-company-verify");
+        fs::create_dir_all(&dir)?;
+        let file = fs::File::options()
+            .create(true)
+            .append(true)
+            .open(dir.join("machine.lock"))?;
+        let start = Instant::now();
+        file.lock()?;
+        Ok((file, start.elapsed().as_secs_f64()))
+    })?;
+    eprintln!("Local verification reservation: machine lock; waited {waited:.2}s");
+    Ok(file)
+}
+
+#[cfg(target_os = "linux")]
+pub fn fixture(args: &[&str]) -> Result {
+    match args {
+        ["lock", dir, name] => linux::lock_probe(dir, name),
+        ["affinity", cpu] => linux::affinity_probe(cpu),
+        ["mask"] => linux::affinity_mask(),
+        _ => Err("Unknown verification lane fixture".into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn fixture(_args: &[&str]) -> Result {
+    Err("Verification lane probes require Linux".into())
+}

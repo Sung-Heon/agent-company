@@ -203,7 +203,7 @@ fn tick(
                     .into(),
             );
         }
-        if !checks::orphaned(&tx, &old, &mut candidates, &mut withdrawn)? {
+        if !super::lanes::orphaned(&tx, &old, &mut candidates, &mut withdrawn)? {
             tx.execute(
                 "DELETE FROM landing_progress WHERE task=?1 AND report=?2 AND status='active'",
                 params![old.task, old.report],
@@ -237,11 +237,11 @@ fn tick(
     let mut blockers = std::collections::BTreeMap::new();
     let waiting = candidates.clone();
     let mut visited = std::collections::BTreeSet::new();
-    let holds = checks::select(
+    let holds = super::lanes::select(
         &tx,
         &mut candidates,
         held || installing,
-        checks::single_lane()?,
+        super::lanes::single_lane()?,
         |work, check| {
             visited.insert(work.report.clone());
             match pass
@@ -323,7 +323,7 @@ fn tick(
         super::step::retry(&tx, app, &actor, &work, &block)?;
     }
     tx.commit()?;
-    checks::stop_withdrawn(&db, root, withdrawn, &mut pass)?;
+    super::lanes::stop_withdrawn(&db, root, withdrawn, &mut pass)?;
     for (_, work) in candidates {
         if let Err(error) = step(app, token, &actor, &work, &mut pass) {
             pass.reasons

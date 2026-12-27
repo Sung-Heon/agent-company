@@ -1,25 +1,7 @@
 use super::independent_result_test::{
-    AUTHORITY, CONSUMER, assess, basis, grant, open, refuse, report, session, take,
+    AUTHORITY, CONSUMER, assess, basis, grant, inbox_tasks, open, refuse, report, session, take,
 };
 use super::*;
-use std::process::Command;
-
-pub(super) fn inbox_tasks(w: &Workspace, who: &str) -> Vec<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "inbox"])
-        .arg(&w.endpoint)
-        .arg(w.credential(who))
-        .arg(who)
-        .output()
-        .unwrap();
-    let view: Value = serde_json::from_slice(&out.stdout).unwrap();
-    view["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["id"].as_str().unwrap().to_owned())
-        .collect()
-}
 
 #[test]
 fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_grant_hold() {

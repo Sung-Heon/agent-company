@@ -1,10 +1,10 @@
-use super::{
-    Result, command, env, fs, git,
-    passed::{self, Book},
-    pins, run,
-};
+use super::launch::rust_tests;
+use super::passed::Book;
+use super::process::{Result, capture, command, git, run};
+use super::{passed, pins};
 use std::{
     collections::BTreeSet,
+    env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
@@ -141,7 +141,7 @@ fn java() -> Result<(PathBuf, String)> {
     let found = env::split_paths(&path).map(|dir| dir.join("java"));
     let program = found.into_iter().find(|at| at.is_file());
     let program = program.ok_or("java is not installed")?.canonicalize()?;
-    let version = super::capture(command("java").arg("-version"))?;
+    let version = capture(command("java").arg("-version"))?;
     let set = ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"].map(env::var_os);
     Ok((program, format!("{version:?} {set:?}")))
 }
@@ -247,7 +247,7 @@ fn model(model: &Model) -> Result {
         .and_then(|l| l.strip_prefix(r"\* violates "))
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("Missing expected invariant in {dir}/{config}"))?;
-    let result = super::capture(&mut tlc)?;
+    let result = capture(&mut tlc)?;
     let message = format!("Invariant {expected} is violated");
     let streams = [result.stdout, result.stderr];
     if !streams
@@ -350,7 +350,7 @@ pub fn focused(domain: &str) -> Result {
     }
     let filter = format!("{}::", domain.replace('/', "::"));
     if local {
-        super::rust_tests(&["--lib", "--", &filter])?;
+        rust_tests(&["--lib", "--", &filter])?;
     } else {
         let lib = [
             "--lib",
@@ -359,7 +359,7 @@ pub fn focused(domain: &str) -> Result {
             "every_translated_rule",
             "refines_lean",
         ];
-        super::rust_tests(&lib)?;
+        rust_tests(&lib)?;
     }
     // A process test runs with each folder around its source and inside its module file.
     let manifest = fs::read_to_string("crates/ac-cli/Cargo.toml")?;
@@ -378,7 +378,7 @@ pub fn focused(domain: &str) -> Result {
         }
     }
     if !tests.is_empty() {
-        super::rust_tests(&tests)?;
+        rust_tests(&tests)?;
     }
     Ok(())
 }

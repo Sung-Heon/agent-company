@@ -1,30 +1,10 @@
 use super::*;
-
-fn git(repo: &std::path::Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
-        .current_dir(repo)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{args:?}: {output:?}");
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
+use crate::fixture::git;
 
 fn commit_in(repo: &std::path::Path, name: &str) -> String {
     std::fs::write(repo.join(name), name).unwrap();
     git(repo, &["add", name]);
-    git(
-        repo,
-        &[
-            "-c",
-            "user.name=Worker",
-            "-c",
-            concat!("user.email=worker@", "example.test"),
-            "commit",
-            "-qm",
-            name,
-        ],
-    );
+    git(repo, &["commit", "-qm", name]);
     git(repo, &["rev-parse", "HEAD"])
 }
 
