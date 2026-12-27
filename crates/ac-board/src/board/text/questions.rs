@@ -1,5 +1,6 @@
-use super::{TEXT_CAP, Value, array, drill, item_lines, len, text};
+use super::lines::{TEXT_CAP, array, drill, item_lines, len, text};
 use crate::board::time::waited;
+use serde_json::Value;
 
 pub(crate) fn append(lines: &mut Vec<String>, view: &Value) {
     // `decisions` is viewer-scoped, so raw question states ride beside it:

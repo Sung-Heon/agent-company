@@ -129,26 +129,11 @@ pub fn questions<C>(
     Ok(questions)
 }
 
-pub(crate) fn owed_replies(history: &mut history::History, thread_ids: Option<&[String]>) {
-    if let Some(ids) = thread_ids {
-        history
-            .owed_replies
-            .retain(|reply| ids.contains(&reply.thread));
-    }
-}
-
 pub fn delivery(view: &mut crate::board::delivery::Projection, thread_ids: &[String]) {
     view.attempts
         .retain(|attempt| thread_ids.contains(&attempt.delivery.thread));
     view.pending
         .retain(|pending| thread_ids.contains(&pending.thread));
-}
-
-/// A task read rebuilds only its own opening words; sibling work opened from the same
-/// conversation would otherwise reconstruct every older source it saw.
-pub(crate) fn history_sources(interpretations: &[Value], task: Option<&str>) -> Vec<Value> {
-    let keep = |row: &&Value| task.is_none_or(|t| row["kind"] != "work" || row["object"] == t);
-    interpretations.iter().filter(keep).cloned().collect()
 }
 
 #[derive(Clone, Default)]

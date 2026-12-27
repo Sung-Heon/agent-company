@@ -1,6 +1,6 @@
 pub mod actions;
 mod checkpoints;
-use checkpoints::{Checkpoints, save_cursors};
+use checkpoints::{Checkpoints, save_cursors, store};
 #[cfg(test)]
 pub(super) mod clock_tests;
 mod friction;
@@ -34,9 +34,6 @@ const HOUR_KEY: &str = "retro_hour_kst";
 const MINUTE_KEY: &str = "retro_minute_kst";
 const PERIOD_KEY: &str = "retro_period_hours";
 const INSTALL_KEY: &str = "retro_install_unix";
-const JOURNAL_CURSOR: &str = "retro_journal_sequence";
-const REQUEST_CURSOR: &str = "retro_request_sequence";
-const COMMENT_CURSOR: &str = "retro_comment_sequence";
 
 /// The stored retro schedule: a KST clock time and a period in hours.
 #[derive(Debug, Clone)]
@@ -64,14 +61,6 @@ pub(crate) fn settings(db: &Connection) -> Result<Settings> {
         minute: setting(db, MINUTE_KEY, DEFAULT_MINUTE)?,
         period_hours: setting(db, PERIOD_KEY, DEFAULT_PERIOD)?,
     })
-}
-
-fn store(db: &Connection, key: &str, value: u64) -> Result<()> {
-    db.execute(
-        "INSERT INTO workspace_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        params![key, value as i64],
-    )?;
-    Ok(())
 }
 
 /// Set the schedule; the commander alone may call this, with a reason.
@@ -217,12 +206,6 @@ struct Retrospective {
     decisions: Vec<Item>,
     promises: Vec<Item>,
     overdue: u64,
-}
-
-/// Window bounds are seconds; stored times carry milliseconds, so compare
-/// second prefixes instead of raw text at the boundary.
-fn in_window(at: &str, start: &str, end: &str) -> bool {
-    at[..19.min(at.len())] >= start[..19] && at[..19.min(at.len())] <= end[..19]
 }
 
 fn collect(db: &Connection, end: &str) -> Result<Retrospective> {

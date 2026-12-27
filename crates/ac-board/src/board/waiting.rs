@@ -306,8 +306,12 @@ pub fn pulse<C>(
             .filter_map(|q| {
                 let question = &q.question;
                 let thread = threads.iter().find(|t| t.id == question.thread)?;
-                let target = super::object(&thread.target);
-                let affects: Vec<_> = question.affects.iter().filter_map(super::object).collect();
+                let target = super::resumer::object(&thread.target);
+                let affects: Vec<_> = question
+                    .affects
+                    .iter()
+                    .filter_map(super::resumer::object)
+                    .collect();
                 goal.work
                     .iter()
                     .any(|w| {

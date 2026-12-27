@@ -1,5 +1,9 @@
-use super::{COMMENT_CURSOR, JOURNAL_CURSOR, REQUEST_CURSOR, Result, store};
-use rusqlite::{Connection, OptionalExtension};
+use super::Result;
+use rusqlite::{Connection, OptionalExtension, params};
+
+pub(super) const JOURNAL_CURSOR: &str = "retro_journal_sequence";
+pub(super) const REQUEST_CURSOR: &str = "retro_request_sequence";
+pub(super) const COMMENT_CURSOR: &str = "retro_comment_sequence";
 
 pub(crate) struct Checkpoints {
     pub journal: Option<i64>,
@@ -55,5 +59,13 @@ pub(crate) fn save_cursors(tx: &Connection) -> Result<()> {
         )?;
         store(tx, key, sequence.try_into()?)?;
     }
+    Ok(())
+}
+
+pub(super) fn store(db: &Connection, key: &str, value: u64) -> Result<()> {
+    db.execute(
+        "INSERT INTO workspace_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![key, value as i64],
+    )?;
     Ok(())
 }

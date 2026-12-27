@@ -1,6 +1,9 @@
 use super::Goal;
 use crate::board::threads::generated::Asking;
-use crate::board::{threads::own_task, types::Thread};
+use crate::board::{
+    threads::own_task,
+    types::{Target, Thread},
+};
 use crate::journal::{
     Journal,
     generated::Phase,
@@ -49,6 +52,13 @@ fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
     prerequisites::current_wait(task)
         .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
         && prerequisites::unheld(task, |id| records.get(id).copied())
+}
+
+pub(super) fn object(target: &Target) -> Option<String> {
+    match target {
+        Target::Task { id } | Target::Mission { id } => Some(id.clone()),
+        Target::Session { .. } | Target::Main | Target::Document { .. } => None,
+    }
 }
 
 type Turns = HashMap<String, (Phase, Option<By>, bool)>;
@@ -106,10 +116,10 @@ pub(super) fn deciding<'a, C>(
     threads: &[Thread<C>],
 ) -> Option<&'a super::QuestionView> {
     let about = asked.iter().filter(|q| {
-        let affects = q.question.affects.iter().filter_map(super::object);
+        let affects = q.question.affects.iter().filter_map(object);
         let affects = affects.collect::<Vec<_>>();
         threads.iter().any(|t| {
-            let target = super::object(&t.target);
+            let target = object(&t.target);
             t.id == q.question.thread
                 && crate::board::threads::generated::undecided(task, &target, &affects, q.state)
         })
