@@ -1,4 +1,8 @@
-use super::{Event, Result, reader::said, view::fenced};
+use super::{
+    Event, Result,
+    reader::{instant, said, text},
+    view::fenced,
+};
 use crate::{
     mention::{Recorded, mentions},
     source_inventory::{
@@ -9,9 +13,7 @@ use crate::{
 use serde::Serialize;
 use std::path::Path;
 
-mod fresh;
-
-pub use fresh::{read_fresh, status, warnings};
+pub(super) mod fresh;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Statement {
@@ -27,15 +29,6 @@ pub struct ArchivedUser {
     pub text: String,
     pub sender: Sender,
     sources: Vec<(String, String)>,
-}
-
-pub(super) fn text(event: &Event) -> String {
-    let parts: Vec<&str> = event
-        .content
-        .iter()
-        .filter_map(|part| part["text"].as_str())
-        .collect();
-    parts.join("\n")
 }
 
 /// What one read found, and whether a delivery table was available to it.
@@ -62,8 +55,8 @@ pub fn statements(
         .iter()
         .enumerate()
         .max_by(|(left_at, left), (right_at, right)| {
-            super::reader::instant(&left.timestamp)
-                .cmp(&super::reader::instant(&right.timestamp))
+            instant(&left.timestamp)
+                .cmp(&instant(&right.timestamp))
                 .then(left_at.cmp(right_at))
         })
         .map(|(_, event)| event.timestamp.clone());

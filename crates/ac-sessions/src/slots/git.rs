@@ -5,6 +5,16 @@ pub(super) fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
     git_logged(&crate::host_output::directory(), directory, args)
 }
 
+pub fn line(directory: &Path, args: &[&str]) -> Result<String> {
+    Ok(String::from_utf8(git(directory, args)?)?.trim().to_owned())
+}
+pub(crate) fn shared(directory: &Path) -> Result<String> {
+    line(
+        directory,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+}
+
 fn git_step(args: &[&str]) -> &'static str {
     match args.first().copied() {
         Some("branch") => "git branch",

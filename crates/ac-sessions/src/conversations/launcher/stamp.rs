@@ -1,10 +1,71 @@
-use super::{Result, SOURCE_MARKS, source_files, sources};
+use super::Result;
 use sha2_10::{Digest, Sha256};
 use std::{
-    env, fs,
+    env,
+    fs::{self, File},
+    io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
+
+const SOURCE_MARKS: &str = ".tools/context-sources";
+
+pub(super) fn entry(path: &Path) -> Result<String> {
+    let name = path.to_str().ok_or("non-UTF8 hook path")?;
+    if name.contains(['\n', '\\']) {
+        return Err("unsupported hook path".into());
+    }
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(path)?, &mut hash)?;
+    Ok(format!("{:x}  {name}\n", hash.finalize()))
+}
+
+fn source_files() -> Result<Vec<PathBuf>> {
+    fn gather(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+        for item in fs::read_dir(dir)? {
+            let item = item?;
+            let path = item.path();
+            if item.file_type()?.is_dir() {
+                gather(&path, files)?
+            } else if matches!(
+                path.extension().and_then(|x| x.to_str()),
+                Some("rs" | "sql")
+            ) {
+                files.push(path)
+            }
+        }
+        Ok(())
+    }
+    let mut files = vec![];
+    for dir in fs::read_dir("crates")? {
+        let dir = dir?.path();
+        if dir.join("Cargo.toml").is_file() {
+            files.push(dir.join("Cargo.toml"));
+            gather(&dir.join("src"), &mut files)?;
+        }
+    }
+    files.extend(
+        ac_agents::ids()
+            .filter_map(ac_agents::agent)
+            .map(|a| PathBuf::from(a.hook_settings())),
+    );
+    files.sort();
+    files.extend(
+        [
+            "vendor/overlord/src/file_state/input_box/row.rs",
+            "tools/xtask/main.rs",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+        ]
+        .map(PathBuf::from),
+    );
+    Ok(files)
+}
+
+pub(super) fn sources() -> Result<String> {
+    source_files()?.iter().map(|p| entry(p)).collect()
+}
 
 pub(super) fn link_and_target_stamp(files: &[PathBuf]) -> Result<String> {
     let mut stamp = String::new();

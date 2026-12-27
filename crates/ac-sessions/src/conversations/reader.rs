@@ -1,6 +1,29 @@
-use super::{Conversation, Entry, Event, Result, Source, open_snapshot};
+use super::{Event, Result, open_snapshot};
 use rusqlite::{Connection, Rows};
+use serde::Serialize;
 use std::{collections::HashMap, path::Path};
+
+#[derive(Debug, Serialize)]
+pub struct Source {
+    pub snapshot: String,
+    pub line: i64,
+    #[serde(skip)]
+    pub agent: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Entry {
+    pub event: Event,
+    pub sources: Vec<Source>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Conversation {
+    pub session: String,
+    pub total_events: usize,
+    pub first_event: usize,
+    pub entries: Vec<Entry>,
+}
 
 pub(super) fn instant(timestamp: &str) -> Option<time::OffsetDateTime> {
     time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339).ok()
@@ -110,6 +133,15 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
         .collect())
 }
 
+pub(super) fn text(event: &Event) -> String {
+    let parts: Vec<&str> = event
+        .content
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    parts.join("\n")
+}
+
 pub struct Reply {
     pub event: String,
     pub timestamp: String,
@@ -155,7 +187,7 @@ fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<Reply>> {
             }
             break;
         }
-        let text = super::statements::text(&event);
+        let text = text(&event);
         if ac_agents::closes(None, &event) && !text.trim().is_empty() {
             return Ok(Some(Reply {
                 event: event.id.clone(),

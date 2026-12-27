@@ -1,11 +1,30 @@
-use super::{Receipt, Result, generated, snapshot::Snapshot, sources};
+use super::{Result, generated, snapshot::Snapshot, sources};
 use crate::storage::{create_directory, database};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::Serialize;
 use std::{
     collections::HashMap,
     fs::File,
     path::{Path, PathBuf},
 };
+
+#[derive(Debug, Serialize)]
+pub struct Receipt {
+    pub session: String,
+    pub snapshot: String,
+    pub source_bytes: usize,
+    pub consumed_bytes: usize,
+    pub deferred_bytes: usize,
+    pub selected_events: usize,
+    pub inserted: usize,
+    pub replayed: usize,
+    /// What storing the bytes did: known, refer, extend, by_length, open or apart.
+    pub stored: &'static str,
+    pub container: i64,
+    pub added_bytes: u64,
+    /// The earlier container of this source that these bytes do not continue.
+    pub apart_from: Option<i64>,
+}
 
 pub fn import(agent: &str, root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
     ingest(root, &read_snapshots(agent, paths)?)

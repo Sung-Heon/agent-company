@@ -1,7 +1,7 @@
-mod inputs;
+pub(super) mod inputs;
 pub(super) mod output;
 mod recent;
-use inputs::input_db;
+use inputs::{STORE, state_root};
 #[cfg(test)]
 use inputs::{input_chunk, input_page};
 pub use inputs::{read_input, read_inputs};
@@ -26,7 +26,6 @@ const RECENT: usize = 12;
 const EXCERPT_CHARS: usize = 300;
 const REPLY_CHARS: usize = 1200;
 const CANDIDATES: i64 = 12;
-const STORE: &str = "codex-inputs.sqlite3";
 
 type Inputs = Vec<(String, &'static str)>;
 #[derive(Debug, Default, PartialEq)]
@@ -42,8 +41,12 @@ struct Env<'a> {
     now: i64,
 }
 
+pub(super) fn agents() -> String {
+    ac_agents::ids().collect::<Vec<_>>().join(", ")
+}
+
 fn agent(name: &str) -> Result<&'static dyn Agent> {
-    let unknown = || format!("unknown agent {name}; known: {}", super::agents());
+    let unknown = || format!("unknown agent {name}; known: {}", agents());
     Ok(ac_agents::agent(name).ok_or_else(unknown)?)
 }
 
@@ -79,16 +82,6 @@ pub fn run(name: &str, ask: Ask) -> Result<()> {
     Ok(())
 }
 
-pub fn input_db_path() -> PathBuf {
-    state_root(&env::var_os("HOME").unwrap_or_default()).join(STORE)
-}
-
-fn state_root(home: &std::ffi::OsStr) -> PathBuf {
-    env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(home).join(".local/state"))
-        .join("agent-company")
-}
 #[cfg(test)]
 fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
     let mut told: Box<dyn FnOnce()> = Box::new(|| {});
@@ -120,7 +113,7 @@ fn handle_event(
             Ok(output)
         }
         Moment::Prompt => {
-            recent::capture(&db()?, env, name, hook)?;
+            recent::capture(&db()?, name, hook, env.checkout, env.now)?;
             Ok("{}\n".into())
         }
         Moment::Start | Moment::Clear => handoff(&db()?, env, session),
