@@ -19,7 +19,8 @@
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report));
   const recorded = $derived(comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, value })).sort((a, b) => a.value.recorded_at.localeCompare(b.value.recorded_at)));
-  const entries = $derived([...recorded, ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
+  const settled = $derived(new Set((data.promises ?? []).map(p => p.resolution)));
+  const entries = $derived([...recorded.filter(entry => !settled.has(entry.value.id)), ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
   const seen = new Set<string>();
   let round = $state(0);
   const drawn = $derived.by(() => { void round; return entries.filter((entry, at) => (reading || at >= entries.length - 8 || seen.has(entry.key)) && seen.add(entry.key)); });
@@ -39,6 +40,7 @@
 
   const answers = (id: string) => data.questions.some(q => q.answer === id || q.recognition?.reviewed?.includes(id) || (q.id === id && q.recognition));
   const outcomeTextFor = (kind: string, reference: string) => outcomeText(data, kind, reference);
+  const here = (id: string | null) => data.comments.some(c => c.id === id && c.thread === thread.id);
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.
   async function amend(body: string) {
     editInput?.flush();
@@ -95,10 +97,10 @@
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><div class="prose"><Message text={message.amended.original} {links} {data} {root} {repo} /></div></details>{/if}
       {#each message.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
-        {@const outcomes = messageOutcomes(data, message.id)}
+        {@const outcomes = messageOutcomes(data, message.id).filter(o => o.kind !== 'answered' || !here(o.reference))}
         {#if outcomes.length}{#if message.amended}<p class="outcome">These links reference the message; their applicability to the edited text is unverified.</p>{/if}{#each outcomes as outcome}<p class="outcome" data-outcome-detail={outcome.kind}>→ {outcomeTextFor(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{/if}
-        {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
-          <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}{promise.status === 'open' && !promise.checkable ? ' · 확인 불가' : ''}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.outcome_reference}<br />Outcome: {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
+        {#each (data.promises ?? []).filter(p => p.source === message.id && !(p.status === 'fulfilled' && here(p.evidence))) as promise (promise.id)}
+          <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}{promise.status === 'open' && !promise.checkable ? ' · 확인 불가' : ''}{#if !here(promise.id)}<br />{promise.body}{/if}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.outcome_reference}<br />Outcome: {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}
       {/if}
       {#if question}<QuestionCard {root} {reading} {data} {question} {disabled} {visit} {loadImage} {loadEvidence} />{/if}
