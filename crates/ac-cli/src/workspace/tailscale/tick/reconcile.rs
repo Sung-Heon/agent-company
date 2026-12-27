@@ -1,5 +1,8 @@
-use super::{Action, Candidate, MAX_ATTEMPTS, PlanStatus, followup, key};
-use crate::workspace::tailscale::{AclEffect, Result, api, policy, repair_hint};
+use crate::workspace::tailscale::{
+    AclEffect, Effect, Result, api,
+    plan::{Action, Candidate, MAX_ATTEMPTS, NewQuestion, PlanStatus, key, repair_hint},
+    policy,
+};
 use std::{env, path::Path, time::Duration};
 
 pub(super) const IDLE_DELAY: Duration = Duration::from_secs(60);
@@ -139,4 +142,29 @@ pub(super) fn reconcile_legacy(candidate: &Candidate, effect: &AclEffect) -> Res
         effect.port,
         "이전 승인 결과를 확인하지 못했고 규칙은 아직 적용되지 않았습니다. 다시 쓰지 않고 현재 정책으로 새 미리보기 `{question}`를 열었습니다.",
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn followup(question: &str, old_status: PlanStatus, comment: String, effect: AclEffect) -> Action {
+    let preview = effect.preview.as_ref().expect("bound ACL preview");
+    let new_key = key(
+        "ts-acl",
+        &[
+            question,
+            &effect.base_etag,
+            &effect.source,
+            &effect.service,
+            &effect.port.to_string(),
+        ],
+    );
+    Action::Followup {
+        status: old_status,
+        comment: comment.replace("{question}", &new_key),
+        question: Box::new(NewQuestion {
+            key: new_key,
+            body: preview.summary.clone(),
+            grounds: policy::grounds(&preview.diff),
+            effect: Effect::Acl(effect),
+        }),
+    }
 }

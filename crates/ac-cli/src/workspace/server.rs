@@ -156,7 +156,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         state.clone(),
         "deliver installation evidence",
         move |store| {
-            super::perf::tick(store, &perf_endpoint, &mut idle_series)?;
+            super::perf::incident::tick(store, &perf_endpoint, &mut idle_series)?;
             Ok(None) // An install appends to a file without changing the journal revision.
         },
     );

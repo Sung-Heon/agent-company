@@ -1,7 +1,7 @@
 use super::super::rule_decision::width;
-use super::table::RESULT_WIDTH;
 use serde_json::Value;
 
+pub(super) const RESULT_WIDTH: usize = 270;
 const UNCOMPARED_WIDTH: usize = 210;
 pub(super) const CASE_WIDTH: usize = 460;
 pub(super) const JUDGE_RULE: &str = "threads::judges";

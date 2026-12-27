@@ -2,12 +2,10 @@ use super::{
     Result, authority, connection,
     landing::{Application, screens::Stage},
     operations,
-    retro::Retro,
     session_list::{load_session, schema, sessions},
     types::*,
     uncertain::ReceiptUncertain,
     wiki,
-    wip::Wip,
 };
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
@@ -26,6 +24,7 @@ mod seat_view;
 mod selection_view;
 mod snapshot;
 mod standing;
+mod view;
 mod wake_view;
 mod workers_view;
 pub use super::board::{comments::ScreenProgress, recent::Recent};
@@ -41,81 +40,11 @@ pub(super) use seat_view::seat_view;
 pub(super) use selection_view::selection_view;
 #[cfg(test)]
 pub(super) use snapshot::WHOLE;
-pub(super) use snapshot::{Selection, SnapshotKind, conditional_snapshot, snapshot};
-
+pub(super) use snapshot::{Phase, Selection, SnapshotKind, snapshot, tag::conditional_snapshot};
 use standing::standing;
+pub use view::View;
 pub(super) use wake_view::WakeReads;
 pub(super) use workers_view::{WorkerRows, worker_rows, workers_view};
-
-#[derive(serde::Serialize)]
-pub struct View {
-    #[serde(skip)]
-    pub screen_progress: Option<ScreenProgress>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub task: Option<String>,
-    #[serde(flatten)]
-    pub history: Option<history::History>,
-    pub schema: &'static str,
-    pub actor: Option<String>,
-    pub journal: journal::Journal,
-    pub sessions: Vec<super::lifecycle::NamedSession>,
-    pub grants: Vec<GrantView>,
-    pub commissions: Vec<CommissionView>,
-    pub frames: Vec<Frame>,
-    pub questions: Vec<QuestionView>,
-    /// The questions waiting for the viewer's decision, longest waiting first.
-    pub decisions: Vec<super::board::Decision>,
-    pub waiting: Vec<super::board::Wait>,
-    pub interpretations: Vec<Value>,
-    pub threads: Vec<super::board::ThreadView>,
-    pub goals: Vec<super::board::Goal>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub recent: Option<Recent>,
-    /// The whiteboards of level 0 and which conversation is on which.
-    pub boards: super::board::Boards,
-    /// Every main address, listed from what exists.
-    pub links: Vec<super::links::Link>,
-    /// The repositories of the company and what this host reads of each checkout.
-    pub repositories: Vec<super::repositories::Shown>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next: Option<super::worker::next::NextWork>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub uncovered: Option<super::worker::next::Uncovered>,
-    pub schedules: Vec<super::schedule::ScheduleView>,
-    pub comments: Vec<Comment>,
-    pub wiki: wiki::Wiki,
-    pub delivery: super::delivery::Projection,
-    /// What the viewer wrote and has not sent; nobody else is shown it.
-    pub drafts: Vec<super::drafts::Draft>,
-    pub conditions: Vec<Condition>,
-    /// Latest committed observe by this viewer, even if every subject was retracted.
-    pub own_report_sequence: Option<u64>,
-    pub occurrences: super::duty::Count,
-    /// Where an occurrence without an owner, and a reporter's outage, are raised.
-    pub main_conversation: Option<String>,
-    /// The open-goal WIP limit and the current open count.
-    pub wip: Wip,
-    /// The bounded facts the commander's home shows and `look` reads from the same object.
-    pub home: super::board::Home,
-    /// Idle workers offered independent work, held work with grounds, and idle time.
-    pub idle_offer: super::idle_offer::IdleOffer,
-    pub selection: Vec<Value>,
-    /// The daily retro schedule and the latest retro on the board.
-    pub retro: Retro,
-    pub seat: super::worker::machines::SeatStatus,
-    /// The returning main's one-place briefing: valid, superseded and uncertain
-    /// commander instructions, with open work, promises and waiting reports.
-    pub main_brief: super::brief::Brief,
-    /// The registered notification device count, or unknown when the device
-    /// store is unreadable. A read never creates the file.
-    pub push_devices: Option<u32>,
-    pub push_decisions: Option<u32>,
-    pub push_delivery: Option<Value>,
-    /// Installed state-build timing (one metric, live board only).
-    pub perf: super::perf::Perf,
-    /// The installed build, stated apart from acceptance.
-    pub installed: Option<super::perf::Installed>,
-}
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {

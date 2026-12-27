@@ -1,6 +1,7 @@
 mod api;
 mod apply;
 mod cli;
+mod plan;
 mod policy;
 #[cfg(test)]
 mod tests;
@@ -8,108 +9,8 @@ mod tick;
 
 use super::{
     Result,
-    conversation::{self, Asked},
-    rule_decision,
-    types::{
-        Question, Request,
-        question::{AclEffect, AclPreview, Effect, SetupEffect},
-    },
+    types::question::{AclEffect, AclPreview, Effect, SetupEffect},
 };
-use crate::journal;
-use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
-
-pub const VAULT_SLUG: &str = "ac";
-pub const VAULT_DESTINATION: &str = "tailscale";
-pub const CLIENT_ID: &str = "TAILSCALE_OAUTH_CLIENT_ID";
-pub const CLIENT_SECRET: &str = "TAILSCALE_OAUTH_CLIENT_SECRET";
-pub const API_BASE_ENV: &str = "AC_TAILSCALE_API";
-pub const DEFAULT_API_BASE: &str = "https://api.tailscale.com";
-pub(super) const VAULT_RECIPE: &str =
-    "ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET";
-
-pub(super) fn repair_hint() -> String {
-    format!(
-        "볼트의 Tailscale OAuth 자격 증명을 확인하고 아래로 다시 넣은 뒤 `ac tailscale acl propose`를 다시 실행하세요.\n\n```sh\n{VAULT_RECIPE}\n```"
-    )
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlanStatus {
-    Pending,
-    Retrying,
-    Declined,
-    Applied,
-    Conflict,
-    Failed,
-    VaultMissing,
-    Cancelled,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PlanRecord {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effect: Option<Effect>,
-    pub status: PlanStatus,
-    pub attempts: u32,
-}
-
-pub fn run(args: &[String]) -> Result<()> {
-    cli::run(args)
-}
-
-pub fn tick(root: &std::path::Path) -> Result<Option<std::time::Duration>> {
-    tick::tick(root)
-}
-
-pub(in crate::workspace) fn ask(
-    db: &Connection,
-    request: &Request,
-    at: &str,
-) -> Result<serde_json::Value> {
-    let rules = rule_decision::shown(db, &request.command)?;
-    let asked = match conversation::ask(db, request, rules, at)? {
-        Asked::Open(asked) => return Ok(serde_json::to_value(asked)?),
-        Asked::New(asked) => asked,
-    };
-    record_plan(db, &asked)?;
-    Ok(serde_json::to_value(asked)?)
-}
-
-fn record_plan(db: &Connection, asked: &Question) -> Result<()> {
-    let Some(effect) = &asked.tailscale else {
-        return Ok(());
-    };
-    policy::validate_question_effect(effect, &asked.respondent, &asked.options)?;
-    policy::validate_presentation(effect, &asked.body, &asked.grounds)?;
-    let plan = PlanRecord {
-        effect: None,
-        status: PlanStatus::Pending,
-        attempts: 0,
-    };
-    db.execute(
-        "INSERT INTO workspace_tailscale_plans(question, document) VALUES (?1, ?2)",
-        rusqlite::params![asked.id, serde_json::to_string(&plan)?],
-    )?;
-    Ok(())
-}
-
-pub(in crate::workspace) fn record_choice(db: &Connection, question: &str) -> Result<()> {
-    let stored: Question = journal::store::load(
-        db,
-        "SELECT document FROM workspace_questions WHERE id=?1",
-        question,
-    )?;
-    let Some(Effect::Acl(effect)) = &stored.tailscale else {
-        return Ok(());
-    };
-    let Some(preview) = &effect.preview else {
-        return Ok(());
-    };
-    db.execute(
-        "UPDATE workspace_questions SET document=json_set(document,'$.tailscale_approval_digest',?1) WHERE id=?2",
-        rusqlite::params![preview.digest, question],
-    )?;
-    Ok(())
-}
+pub use cli::run;
+pub(in crate::workspace) use plan::{ask, record_choice};
+pub use tick::tick;

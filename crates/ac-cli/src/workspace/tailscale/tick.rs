@@ -1,6 +1,10 @@
 use super::{
-    AclEffect, Effect, PlanRecord, PlanStatus, Result, SetupEffect, VAULT_RECIPE, api, policy,
-    repair_hint,
+    AclEffect, Effect, Result, SetupEffect, api,
+    plan::{
+        Action, Candidate, MAX_ATTEMPTS, NewQuestion, PlanRecord, PlanStatus, VAULT_RECIPE, key,
+        repair_hint,
+    },
+    policy,
 };
 use crate::workspace::{conversation, generated::Asking, session_list};
 use rusqlite::OptionalExtension;
@@ -9,50 +13,7 @@ use std::{env, path::Path, time::Duration};
 mod reconcile;
 use reconcile::{IDLE_DELAY, conflict_action, fresh_action, reconcile_legacy, retry_or_fail};
 
-const MAX_ATTEMPTS: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
-pub(super) struct Candidate {
-    pub(super) question: String,
-    pub(super) plan: PlanRecord,
-    effect: Option<Effect>,
-    pub(super) thread: String,
-    state: Asking,
-    respondent: String,
-    body: String,
-    grounds: String,
-    approval: Option<String>,
-    recognition: Option<String>,
-    answer: Option<(String, String)>,
-}
-
-pub(super) struct NewQuestion {
-    pub(super) key: String,
-    pub(super) body: String,
-    pub(super) grounds: String,
-    pub(super) effect: Effect,
-}
-
-pub(super) enum Action {
-    Set {
-        status: PlanStatus,
-        attempts: u32,
-        comment: Option<String>,
-    },
-    Retry {
-        attempts: u32,
-    },
-    Followup {
-        status: PlanStatus,
-        comment: String,
-        question: Box<NewQuestion>,
-    },
-}
-
-pub(super) fn key(prefix: &str, parts: &[&str]) -> String {
-    let digest = crate::storage::digest(parts.join("\0").as_bytes());
-    format!("{prefix}-{}", &digest[..24])
-}
-
 fn candidates(root: &Path) -> Result<Vec<Candidate>> {
     let db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let rows = {
@@ -103,31 +64,6 @@ fn candidates(root: &Path) -> Result<Vec<Candidate>> {
         });
     }
     Ok(found)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn followup(question: &str, old_status: PlanStatus, comment: String, effect: AclEffect) -> Action {
-    let preview = effect.preview.as_ref().expect("bound ACL preview");
-    let new_key = key(
-        "ts-acl",
-        &[
-            question,
-            &effect.base_etag,
-            &effect.source,
-            &effect.service,
-            &effect.port.to_string(),
-        ],
-    );
-    Action::Followup {
-        status: old_status,
-        comment: comment.replace("{question}", &new_key),
-        question: Box::new(NewQuestion {
-            key: new_key,
-            body: preview.summary.clone(),
-            grounds: policy::grounds(&preview.diff),
-            effect: Effect::Acl(effect),
-        }),
-    }
 }
 
 fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
