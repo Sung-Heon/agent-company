@@ -1,10 +1,9 @@
 use super::{
     Result,
-    delivery::{Checks, Mark},
+    delivery::Mark,
     landing, session_list, store,
     types::{ClientRequest, Request},
     uncertain,
-    worker::machines::retire,
 };
 use crate::storage;
 use axum::{
@@ -17,18 +16,18 @@ use axum::{
     routing::{get, post, put},
 };
 use serde_json::{Value, json};
-use std::{
-    net::SocketAddr,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::SystemTime,
-};
+use std::{net::SocketAddr, path::Path, sync::Arc, time::SystemTime};
 use tower_http::{
     compression::{Compression, CompressionLayer},
     services::ServeDir,
 };
 
+mod app;
 mod clock;
+use app::{
+    Actor, ApiResult, App, CHECKS, Failure, blocking, blocking_value, broken, commander, endpoint,
+    failed, leads, refused,
+};
 #[cfg(test)]
 mod compare_tests;
 mod connect;
@@ -49,39 +48,11 @@ mod sidebar;
 mod state;
 mod views;
 
-pub(super) struct App {
-    pub(super) root: PathBuf,
-    monitor: std::sync::Mutex<rusqlite::Connection>,
-    empty: std::sync::Mutex<Option<(i64, String, String, bool)>>,
-    origin: String,
-    commander_login: Option<String>,
-    proxy_uid: u32,
-    address: SocketAddr,
-    overlord: Option<(String, String)>,
-    host: std::sync::OnceLock<String>,
-    started: SystemTime,
-    push_lock: Arc<std::sync::Mutex<()>>,
-    push_generation: std::sync::atomic::AtomicU64,
-    direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
-    share: share::Share,
-    views: views::Views,
-}
-
-pub(super) const CHECKS: Checks = Checks {
-    notices: landing::notice::notices(),
-    retired: retire::silent,
-};
-
 const SCHEDULE: super::schedule::Above = super::schedule::Above {
     landing: landing::board::standing,
     starts: super::worker::holdings::starts,
     installed: super::perf::installed_rev,
 };
-
-#[derive(Clone)]
-pub(super) struct Actor(pub(super) String);
-pub(super) type Failure = (StatusCode, Json<Value>);
-pub(super) type ApiResult = std::result::Result<Json<Value>, Failure>;
 
 pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<()> {
     let address: SocketAddr = address.parse()?;
@@ -128,7 +99,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     super::credentials::key(root, Some("administration"))?;
     let views = views::Views::default();
     let state = Arc::new(App {
-        monitor: clock::monitor(root)?,
+        monitor: app::monitor(root)?,
         empty: Default::default(),
         root: root.canonicalize()?,
         origin: origin.into(),
@@ -386,26 +357,6 @@ async fn command(
     .await
 }
 
-fn endpoint(address: SocketAddr) -> String {
-    format!("http://{address}/agent-company")
-}
-
-impl App {
-    fn overlord(&self) -> Option<&str> {
-        self.overlord.as_ref().map(|(base, _)| base.as_str())
-    }
-
-    fn mark(&self, scope: Mark) -> Result<()> {
-        let (root, endpoint) = (&self.root, endpoint(self.address));
-        let db = storage::read_database(&root.join("journal.sqlite3"))?;
-        let (_, marked) = super::delivery::mark(&db, root, &endpoint, scope, &CHECKS.notices)?;
-        if super::lifecycle::main_session(&db)?.is_some() && !marked {
-            return Err("The main session's hook marker could not be written".into());
-        }
-        Ok(())
-    }
-}
-
 async fn hook_claim(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
@@ -466,50 +417,4 @@ async fn question_context(
         Ok(json!({"basis":basis, "id":id, "state":state}))
     })
     .await
-}
-
-pub(super) fn refused(status: StatusCode, text: &str) -> Failure {
-    (status, Json(json!({"error": text})))
-}
-
-pub(super) fn broken(error: impl std::fmt::Display) -> Failure {
-    refused(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())
-}
-
-pub(super) fn failed(error: Box<dyn std::error::Error>) -> Failure {
-    let busy = matches!(
-        error
-            .downcast_ref::<rusqlite::Error>()
-            .and_then(rusqlite::Error::sqlite_error_code),
-        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-    );
-    let status = if busy || error.is::<uncertain::ReceiptUncertain>() {
-        StatusCode::SERVICE_UNAVAILABLE
-    } else {
-        StatusCode::CONFLICT
-    };
-    refused(status, &error.to_string())
-}
-
-pub(super) fn commander(actor: &Actor, refusal: &str) -> std::result::Result<(), Failure> {
-    match actor.0 == "commander" {
-        true => Ok(()),
-        false => Err(refused(StatusCode::FORBIDDEN, refusal)),
-    }
-}
-
-pub(super) fn leads(db: &rusqlite::Connection, actor: &str) -> Result<bool> {
-    Ok(actor == "commander" || super::lifecycle::main_session(db)?.as_deref() == Some(actor))
-}
-
-pub(super) async fn blocking_value<T: Send + 'static>(
-    action: impl FnOnce() -> Result<T> + Send + 'static,
-) -> std::result::Result<T, Failure> {
-    tokio::task::spawn_blocking(move || action().map_err(failed))
-        .await
-        .map_err(broken)?
-}
-
-pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
-    blocking_value(move || action().map(Json)).await
 }
