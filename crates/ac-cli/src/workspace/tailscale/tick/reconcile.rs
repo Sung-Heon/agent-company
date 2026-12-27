@@ -57,16 +57,7 @@ pub(super) fn fresh_action(
     };
     let planned = policy::plan(&acl.policy, &effect)?;
     let effect = policy::bind_preview(&acl.policy, effect, &planned)?;
-    let new_key = key(
-        "ts-acl",
-        &[old, &acl.etag, source, service, &port.to_string()],
-    );
-    Ok(followup(
-        old,
-        PlanStatus::Conflict,
-        comment.replace("{question}", &new_key),
-        effect,
-    ))
+    Ok(followup(old, PlanStatus::Conflict, comment, effect))
 }
 
 pub(super) fn reconcile_legacy(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
@@ -144,8 +135,12 @@ pub(super) fn reconcile_legacy(candidate: &Candidate, effect: &AclEffect) -> Res
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn followup(question: &str, old_status: PlanStatus, comment: String, effect: AclEffect) -> Action {
+pub(super) fn followup(
+    question: &str,
+    status: PlanStatus,
+    comment: &str,
+    effect: AclEffect,
+) -> Action {
     let preview = effect.preview.as_ref().expect("bound ACL preview");
     let new_key = key(
         "ts-acl",
@@ -158,7 +153,7 @@ fn followup(question: &str, old_status: PlanStatus, comment: String, effect: Acl
         ],
     );
     Action::Followup {
-        status: old_status,
+        status,
         comment: comment.replace("{question}", &new_key),
         question: Box::new(NewQuestion {
             key: new_key,

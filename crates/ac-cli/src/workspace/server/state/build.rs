@@ -309,8 +309,8 @@ pub(in crate::workspace::server) fn build(
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub(in crate::workspace::server) struct Loops {
     pub(in crate::workspace::server) rows: Option<String>,
-    worker: Option<String>,
-    work: Option<String>,
+    pub(super) worker: Option<String>,
+    pub(super) work: Option<String>,
 }
 
 impl Loops {

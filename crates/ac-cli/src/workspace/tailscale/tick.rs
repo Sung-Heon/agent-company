@@ -1,9 +1,6 @@
 use super::{
     AclEffect, Effect, Result, SetupEffect, api,
-    plan::{
-        Action, Candidate, MAX_ATTEMPTS, NewQuestion, PlanRecord, PlanStatus, VAULT_RECIPE, key,
-        repair_hint,
-    },
+    plan::{Action, Candidate, MAX_ATTEMPTS, PlanRecord, PlanStatus, VAULT_RECIPE, repair_hint},
     policy,
 };
 use crate::workspace::{conversation, generated::Asking, session_list};
@@ -11,7 +8,9 @@ use rusqlite::OptionalExtension;
 use std::{env, path::Path, time::Duration};
 
 mod reconcile;
-use reconcile::{IDLE_DELAY, conflict_action, fresh_action, reconcile_legacy, retry_or_fail};
+use reconcile::{
+    IDLE_DELAY, conflict_action, followup, fresh_action, reconcile_legacy, retry_or_fail,
+};
 
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 fn candidates(root: &Path) -> Result<Vec<Candidate>> {
@@ -325,28 +324,12 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
         });
     }
     let acl_effect = policy::bind_preview(&acl.policy, acl_effect, &planned)?;
-    let preview = acl_effect.preview.as_ref().expect("bound ACL preview");
-    let new_key = key(
-        "ts-acl",
-        &[
-            &candidate.question,
-            &acl.etag,
-            &effect.source,
-            &effect.service,
-            &effect.port.to_string(),
-        ],
-    );
-    let comment = format!("ACL 변경 결정 `{new_key}`를 열었습니다.");
-    Ok(Action::Followup {
-        status: PlanStatus::Applied,
-        comment,
-        question: Box::new(NewQuestion {
-            key: new_key,
-            body: preview.summary.clone(),
-            grounds: policy::grounds(&preview.diff),
-            effect: Effect::Acl(acl_effect),
-        }),
-    })
+    Ok(followup(
+        &candidate.question,
+        PlanStatus::Applied,
+        "ACL 변경 결정 `{question}`를 열었습니다.",
+        acl_effect,
+    ))
 }
 
 fn decide(candidate: &Candidate) -> Result<Option<Action>> {
