@@ -131,7 +131,9 @@ for (const width of [390, 1280]) {
         await toggle.click();
       }
       const history = page.getByRole('region', { name: 'Decision history' });
-      const entries = history.locator('details');
+      const entries = history.locator('details'), filter = history.getByLabel('Decided by');
+      await expect(entries).toHaveCount(1);
+      await filter.selectOption('All');
       await expect(entries).toHaveCount(5);
       await expect(entries.first()).toBeInViewport();
       expect(reads.map(read => read.view)).toEqual(width === 390 ? ['first', 'board'] : ['board']);
@@ -144,7 +146,6 @@ for (const width of [390, 1280]) {
       await expect(entries.nth(2)).toContainText('Keep the date?');
       await expect(entries.nth(2).locator('time')).toHaveAttribute('datetime', recognized.result.recognition.recorded_at);
       await expect(entries.nth(3)).toContainText('Legacy decision?');
-      const filter = history.getByLabel('Decided by');
       await filter.selectOption('Commander');
       await expect(entries).toHaveCount(1);
       await entries.locator('summary').click();
@@ -174,6 +175,7 @@ for (const width of [390, 1280]) {
       await page.goto(`${f.origin}/agent-company/`);
       await expect(pending).toHaveCount(0);
       await toggle.click();
+      await filter.selectOption('All');
       await expect(entries).toHaveCount(width === 390 ? 5 : 6);
       await expect(filter.getByRole('option')).toHaveText(['All', 'Commander']);
       await expect(filter.getByRole('option', { name: 'Main', exact: true })).toHaveCount(0);
