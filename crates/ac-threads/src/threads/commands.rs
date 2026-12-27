@@ -121,7 +121,17 @@ pub fn continues_goal(key: &str) -> bool {
     })
 }
 
-fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
+pub fn needs_above() -> Result<Value> {
+    Err("This command needs a check or a record above the conversations".into())
+}
+
+fn execute(
+    db: &Connection,
+    root: &Path,
+    request: &Request,
+    at: &str,
+    above: impl FnOnce() -> Result<Value>,
+) -> Result<Value> {
     match &request.command {
         Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
             lifecycle::execute(db, root, request, at)
@@ -214,18 +224,19 @@ fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<
         | Command::Revise { .. }
         | Command::Assign { .. }
         | Command::Retro { .. }
-        | Command::SeatLoop { .. } => Err(format!(
-            "{:?} needs a check or a record above the conversations",
-            request.command.action()
-        )
-        .into()),
+        | Command::SeatLoop { .. } => above(),
     }
 }
 
 impl<'a> Admitted<'a> {
-    pub fn run(self, db: &Connection, root: &Path, above: Option<Value>) -> Result<Settled<'a>> {
+    pub fn run(
+        self,
+        db: &Connection,
+        root: &Path,
+        above: impl FnOnce() -> Result<Value>,
+    ) -> Result<Settled<'a>> {
         let Opening { request, at, .. } = &self.0;
-        let result = above.map_or_else(|| execute(db, root, request, at), Ok)?;
+        let result = execute(db, root, request, at, above)?;
         promises::mark_overdue(db, at)?;
         let skip = match &request.command {
             Command::Promise { .. } => Some(request.key.as_str()),

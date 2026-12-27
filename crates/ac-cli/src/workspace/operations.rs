@@ -35,7 +35,7 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
             db, root, &request,
         )?)?)
     };
-    let dispatched = match &request.command {
+    let above = || match &request.command {
         Command::Question { .. } => super::tailscale::ask(db, request, at),
         Command::Answer { question, .. } | Command::RecognizeAnswer { question, .. } => {
             let answered = conversation::execute(db, root, request, at)?;
@@ -352,7 +352,7 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
             }
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
-        _ => return admitted.run(db, root, None),
+        _ => commands::needs_above(),
     };
-    admitted.run(db, root, Some(dispatched?))
+    admitted.run(db, root, above)
 }

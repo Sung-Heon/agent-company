@@ -36,7 +36,7 @@ impl Store {
         }
         let opening = open(&tx, &request, &encoded)?;
         let admitted = ask(&tx, opening)?.admit(&tx)?;
-        let settled = admitted.run(&tx, self.root.path(), None)?;
+        let settled = admitted.run(&tx, self.root.path(), needs_above)?;
         let receipt = settled.record(&tx, "fixture", None)?;
         tx.commit()?;
         Ok(receipt)
