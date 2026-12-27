@@ -295,6 +295,8 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
 
 #[path = "manual_review_tests.rs"]
 mod review_tests;
+#[path = "manual_verdict_tests.rs"]
+mod verdicts;
 
 #[test]
 fn manual_merge_stops_before_effect_and_recovers_lost_reply() {

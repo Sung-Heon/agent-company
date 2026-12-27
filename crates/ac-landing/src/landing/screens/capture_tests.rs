@@ -112,3 +112,26 @@ fn an_existing_comparison_is_refused_rather_than_reported_as_captured() {
     };
     assert!(reason.contains(MERGE) && !reason.contains(root.path().to_str().unwrap()));
 }
+
+#[test]
+fn an_unusable_page_is_a_defect_only_on_the_candidate_side() {
+    let root = tempfile::tempdir().unwrap();
+    let dist = root.path().join("web/dist/workspace");
+    fs::create_dir_all(&dist).unwrap();
+    for (written, cause) in [
+        (None, "index.html could not be read"),
+        (Some("invalid page"), "index.html is missing its page head"),
+    ] {
+        if let Some(text) = written {
+            fs::write(dist.join("index.html"), text).unwrap();
+        }
+        let Err(CaptureFailure::Invalid(error)) = page(root.path(), "after") else {
+            panic!("the candidate built an unusable page");
+        };
+        assert!(error.to_string().contains(cause), "{error}");
+        let Err(CaptureFailure::Unavailable(reason)) = page(root.path(), "before") else {
+            panic!("a broken baseline is no defect of the candidate");
+        };
+        assert!(reason.contains(cause), "{reason}");
+    }
+}

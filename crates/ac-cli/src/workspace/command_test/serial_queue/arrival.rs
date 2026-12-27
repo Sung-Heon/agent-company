@@ -133,21 +133,20 @@ fn held(w: &mut Workspace, mode: &str, reason: &str) {
 
 #[test]
 fn unusable_or_same_author_routes_are_still_an_opt_in() {
+    let mut w = pending("ordinary");
+    let reason = "Configure an independent AC_LANDING_ARRIVAL provider";
     for mode in ["empty", "relative", "typo", "author"] {
-        let mut w = pending("ordinary");
-        let reason = "Configure an independent AC_LANDING_ARRIVAL provider";
+        let _ = fs::remove_file(w.store.join("arrival-required"));
         held(&mut w, mode, reason);
-        held(&mut w, "none", reason);
     }
+    held(&mut w, "none", reason);
 }
 
 #[test]
-fn invalid_or_deferred_reviews_survive_lost_service_settings() {
-    for file in ["defer-arrival", "invalid-arrival", "self-arrival"] {
-        let mut w = pending(file);
-        held(&mut w, "", "Arrival deferred.");
-        held(&mut w, "none", "Arrival deferred.");
-    }
+fn a_hold_for_unusable_reviews_survives_lost_service_settings() {
+    let mut w = pending("unusable-arrival");
+    held(&mut w, "", "Arrival deferred.");
+    held(&mut w, "none", "Arrival deferred.");
 }
 
 #[test]

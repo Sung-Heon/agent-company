@@ -1,4 +1,3 @@
-use super::append;
 use std::{env, fs, io::Write, path::Path, process::exit};
 
 const READING: &str = r#"[
@@ -17,59 +16,43 @@ const READING: &str = r#"[
 ]"#;
 
 pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    let mode = fs::read_to_string(root.join("output-mode")).unwrap_or_default();
+    let mode = mode.as_str();
     match (program, args) {
         ("cargo", ["build", ..]) => {
-            if !root.join("screen-ac").exists() {
-                writeln!(append(&root.join("failed-builds")), "build").unwrap();
+            let candidate = Path::new("web/second").is_file();
+            if mode == "build" || !candidate && mode == "noop" {
                 println!("TOKEN=fixture_private_123");
                 eprintln!("fixture build unavailable: missing web dependency");
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();
             let binary = "target/debug/ac";
-            let candidate = Path::new("web/second").is_file();
-            let mode = fs::read_to_string(root.join("output-mode")).unwrap_or_default();
-            let source = match (candidate, mode.as_str()) {
-                (false, "baseline-exit") => env::current_exe().unwrap(),
-                (true, mode) if mode.starts_with("candidate-exit") => env::current_exe().unwrap(),
-                _ => root.join("screen-ac"),
-            };
-            fs::copy(source, binary).unwrap();
+            let _ = fs::remove_file(binary);
             if candidate && mode == "launch-error" {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(binary, fs::Permissions::from_mode(0o600)).unwrap();
+                return fs::write(binary, "").unwrap();
             }
+            let ends = !candidate && mode == "baseline-exit"
+                || candidate && mode.starts_with("candidate-exit");
+            let ac = if ends {
+                env::current_exe().unwrap()
+            } else {
+                root.join("screen-ac")
+            };
+            symlink(ac, binary).unwrap();
         }
         ("cargo", ["xtask", "web-bootstrap"]) => fs::write("web/packages", "").unwrap(),
         ("cargo", ["xtask", "workspace-view"]) => {
             env::set_current_dir("web").unwrap();
             fs::remove_file("packages").unwrap();
             fs::create_dir_all("dist/workspace").unwrap();
-            if Path::new("second").is_file()
-                && let Ok(mode) = fs::read_to_string(root.join("output-mode"))
-            {
-                let index = Path::new("dist/workspace/index.html");
-                let prior = fs::read_to_string(index).unwrap_or_else(|_| "absent".to_owned());
-                fs::write(root.join("prior-index"), &prior).unwrap();
-                if mode == "missing" {
-                    if index.exists() {
-                        fs::remove_file(index).unwrap();
-                    }
-                    return;
-                }
-                if mode == "noop" {
-                    return;
-                }
-                if mode == "malformed" {
-                    fs::write(index, "invalid page").unwrap();
-                    return;
-                }
+            let candidate = Path::new("second").is_file();
+            if candidate && mode == "noop" {
+                return;
             }
             fs::write("dist/workspace/index.html", "<head></head>").unwrap();
-            if Path::new("second").is_file()
-                && fs::read_to_string(root.join("output-mode"))
-                    .is_ok_and(|mode| mode.starts_with("candidate-exit-"))
-            {
+            if candidate && mode.starts_with("candidate-exit-") {
                 fs::write("dist/workspace/exit-after-ready", "").unwrap();
             }
         }
@@ -78,99 +61,57 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 Path::new(driver),
                 root.join("builtin-checkout/web/playwright.config.ts")
             );
-            let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
-            let mark = std::path::PathBuf::from(env::var_os("AC_LOOK_COMPLETE").unwrap());
-            let scratch = fs::metadata(mark.parent().unwrap()).unwrap();
-            let mode = std::os::unix::fs::MetadataExt::mode(&scratch);
-            fs::write(root.join("look-mode"), format!("{mode:o}")).unwrap();
-            if root.join("product-observation").exists() {
-                fs::write(
-                    env::var_os("AC_LOOK_OBSERVATION").unwrap(),
-                    "expected region missing",
-                )
-                .unwrap();
-                eprintln!("fixture product observation");
+            let place = |name: &str| std::path::PathBuf::from(env::var_os(name).unwrap());
+            let (out, mark) = (place("AC_LOOK_OUTDIR"), place("AC_LOOK_COMPLETE"));
+            let scratch = fs::metadata(mark.parent().unwrap()).unwrap().mode();
+            fs::write(root.join("look-mode"), format!("{scratch:o}")).unwrap();
+            let after = out.ends_with("after");
+            let fail = |why: &str| {
+                eprintln!("{why}");
                 exit(1);
+            };
+            match mode {
+                "product-observation" => {
+                    fs::write(place("AC_LOOK_OBSERVATION"), "expected region missing").unwrap();
+                    fail("fixture product observation");
+                }
+                "candidate-exit-ready" if after => fail("fixture connection refused"),
+                "candidate-partial" if after => {
+                    fs::write(place("AC_LOOK_MEASUREMENTS"), "[{").unwrap();
+                    fail("fixture stopped before the complete mark");
+                }
+                "partial-after-cleanup-failure" if after => {
+                    let partial = out.join("partial");
+                    fs::create_dir_all(&partial).unwrap();
+                    fs::write(partial.join("unfinished"), "partial browser output").unwrap();
+                    fs::set_permissions(&partial, fs::Permissions::from_mode(0o500)).unwrap();
+                    fail("later browser unavailable");
+                }
+                "unmeasured" => return fs::write(mark, "complete").unwrap(),
+                "baseline-empty" | "baseline-empty-rule" if !after => {
+                    return fs::write(mark, "complete").unwrap();
+                }
+                "idle-driver" => return,
+                _ => (),
             }
-            let mode = fs::read_to_string(root.join("output-mode")).unwrap_or_default();
-            if out.ends_with("after") && mode == "candidate-exit-ready" {
-                eprintln!("fixture connection refused");
-                exit(1);
-            }
-            if out.ends_with("after") && mode == "candidate-partial" {
-                fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), "[{").unwrap();
-                eprintln!("fixture stopped before the complete mark");
-                exit(1);
-            }
-            if root.join("pause-driver").exists() {
-                writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
-                eprintln!("fixture browser unavailable: Cannot find module '@playwright/test'");
-                exit(1);
-            }
-            if root.join("baseline-empty").exists() && out.ends_with("before") {
-                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
-                return;
-            }
-            if root.join("baseline-empty-candidate-invalid").exists() {
-                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
-                return;
-            }
-            if root.join("idle-driver").exists()
-                || (root.join("idle-driver-after").exists() && out.ends_with("after"))
-            {
-                return;
-            }
-            if root.join("complete-without-measurements").exists() {
-                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
-                eprintln!("fixture completed without measurements");
-                exit(1);
-            }
-            if root.join("later-browser-failure").exists() && out.ends_with("after") {
-                writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
-                eprintln!("later browser unavailable");
-                exit(1);
-            }
-            if root.join("partial-after-cleanup-failure").exists() && out.ends_with("after") {
-                use std::os::unix::fs::PermissionsExt;
-                let partial = out.join("partial");
-                fs::create_dir_all(&partial).unwrap();
-                fs::write(partial.join("unfinished"), "partial browser output").unwrap();
-                fs::set_permissions(&partial, fs::Permissions::from_mode(0o500)).unwrap();
-                writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
-                eprintln!("later browser unavailable");
-                exit(1);
-            }
-            let reading = if root.join("baseline-empty-rule").exists() && out.ends_with("after") {
+            let reading = if after && mode == "baseline-empty-rule" {
                 READING.replacen(r#""overflow":0"#, r#""overflow":1"#, 1)
             } else {
                 READING.to_owned()
             };
-            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), reading).unwrap();
-            let source = if root.join("photo-source").is_dir() {
-                root.join("photo-source")
-            } else {
-                root.join("photos")
-            };
-            for file in fs::read_dir(source).unwrap().flatten() {
+            fs::write(place("AC_LOOK_MEASUREMENTS"), reading).unwrap();
+            for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
             }
-            if out.ends_with("before") && root.join("output-mode").exists() {
-                fs::write(root.join("baseline-driver"), "").unwrap();
+            if after && mode == "malformed-after" {
+                return fs::write(out.join("level0-1280x800.png"), "not a PNG").unwrap();
             }
-            if root.join("malformed-after").exists() && out.ends_with("after") {
-                fs::write(out.join("level0-1280x800.png"), "not a PNG").unwrap();
-                return;
-            }
-            if root.join("cleanup-failure").exists() {
-                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
-                if out.ends_with("after") {
-                    fs::rename(root.join("paused"), root.join("ci")).unwrap();
-                }
-                eprintln!("fixture browser cleanup failed");
-                exit(1);
-            }
-            if out.ends_with("after") {
+            if after && root.join("paused").exists() {
                 fs::rename(root.join("paused"), root.join("ci")).unwrap();
+            }
+            if mode == "cleanup-failure" {
+                fs::write(mark, "complete").unwrap();
+                fail("fixture browser cleanup failed");
             }
         }
         _ => panic!("unexpected screen command {program} {args:?}"),

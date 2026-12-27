@@ -40,21 +40,16 @@ pub fn arrival(args: &[&str]) {
     assert!(!model.is_empty());
     let text = fs::read_to_string(prompt).unwrap();
     assert!(text.contains("Land the change") && text.contains("diff --git"));
-    if Path::new("defer-arrival").exists() {
+    if Path::new("unusable-arrival").exists() {
+        let borrowed =
+            json!({"provider":"claude","head":head,"verdict":"pass","detail":"another reviewer"});
         println!(
             "{}",
-            json!({"provider":provider,"head":head,"verdict":"defer","detail":"unread scope"})
-        );
-        return;
-    }
-    if Path::new("invalid-arrival").exists() {
-        println!("pass");
-        return;
-    }
-    if Path::new("self-arrival").exists() {
-        println!(
-            "{}",
-            json!({"provider":"codex","head":head,"verdict":"pass","detail":"same author"})
+            if *provider == "claude" {
+                "pass".into()
+            } else {
+                borrowed.to_string()
+            }
         );
         return;
     }

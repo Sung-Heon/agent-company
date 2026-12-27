@@ -18,7 +18,7 @@ mod retired;
 #[path = "serial_queue/review_wait.rs"]
 mod review_wait;
 #[path = "serial_queue/screen.rs"]
-mod screen;
+pub(crate) mod screen;
 use helpers::{pause, twice, wait};
 use queue::{Lane, Queue};
 

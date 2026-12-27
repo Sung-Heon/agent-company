@@ -102,7 +102,11 @@ fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
     }
 }
 
-use ac_agents::runner::{self, key_text, stop_child};
+#[cfg(not(target_os = "linux"))]
+use ac_agents::runner::stop_child as stop_server;
+#[cfg(target_os = "linux")]
+use ac_agents::runner::stop_child_now as stop_server;
+use ac_agents::runner::{self, key_text};
 
 #[derive(Clone, Copy)]
 pub struct Fixture<'a> {
@@ -169,7 +173,7 @@ pub fn serve_and_capture(
         .map_err(|e| CaptureFailure::ServerUnavailable(e.to_string()))?;
     server_error.drain(child.stderr.take().expect("stderr is piped above"));
     if let Err(mut error) = server::wait_listening(&mut child) {
-        stop_child(&mut child);
+        stop_server(&mut child);
         let note = server_error.text();
         if !note.is_empty()
             && let CaptureFailure::ServerExit(detail) | CaptureFailure::ServerUnavailable(detail) =
@@ -244,7 +248,7 @@ pub fn serve_and_capture(
         Err(_) if !validating => server::exited(&mut child),
         _ => None,
     };
-    stop_child(&mut child);
+    stop_server(&mut child);
     match outcome {
         Ok(()) => Ok(()),
         Err(error) if validating => Err(CaptureFailure::invalid(error)),

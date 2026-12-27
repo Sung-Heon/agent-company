@@ -87,26 +87,30 @@ fn build(root: &Path, out: &Path, side: &str) -> std::result::Result<(), Capture
         web
     })
     .map_err(CaptureFailure::logged)?;
-    let html = fs::read_to_string(root.join("web/dist/workspace/index.html"))
-        .map_err(|error| {
-            use std::io::ErrorKind::{InvalidData, IsADirectory, NotADirectory, NotFound};
-            let reason = format!("Screen {side} build succeeded but web/dist/workspace/index.html could not be read: {error}");
-            if side == "after" && matches!(error.kind(), NotFound | NotADirectory | IsADirectory | InvalidData) {
-                CaptureFailure::invalid(reason)
-            } else {
-                CaptureFailure::logged(reason)
-            }
-        })?;
-    if !html.contains("</head>") {
-        let reason =
-            format!("Screen {side} build succeeded but index.html is missing its page head");
-        return Err(if side == "after" {
-            CaptureFailure::invalid(reason)
-        } else {
-            CaptureFailure::logged(reason)
-        });
-    }
+    let html = page(root, side)?;
     stage(root, out, &html).map_err(CaptureFailure::unavailable)
+}
+
+fn page(root: &Path, side: &str) -> std::result::Result<String, CaptureFailure> {
+    use std::io::ErrorKind::{InvalidData, IsADirectory, NotADirectory, NotFound};
+    let index = "web/dist/workspace/index.html";
+    let (defect, cause) = match fs::read_to_string(root.join(index)) {
+        Ok(html) if html.contains("</head>") => return Ok(html),
+        Ok(_) => (true, "index.html is missing its page head".to_owned()),
+        Err(error) => (
+            matches!(
+                error.kind(),
+                NotFound | NotADirectory | IsADirectory | InvalidData
+            ),
+            format!("{index} could not be read: {error}"),
+        ),
+    };
+    let reason = format!("Screen {side} build succeeded but {cause}");
+    Err(if defect && side == "after" {
+        CaptureFailure::invalid(reason)
+    } else {
+        CaptureFailure::logged(reason)
+    })
 }
 
 fn stage(root: &Path, out: &Path, html: &str) -> WorkspaceResult<()> {
@@ -149,19 +153,23 @@ pub fn capture(merge: &str, stage: Stage) -> Result<Value> {
         merge,
         tree,
     };
-    let git = repo.join(".git");
-    let _lock = super::lock(&git, &pair)?;
-    let recorded = super::invalid::read(&git, &pair)?;
-    match compare(&repo, &pair, false, stage) {
+    settle(&repo.join(".git"), &pair, false, stage)
+}
+
+fn settle(git: &Path, pair: &Pair, automatic: bool, stage: Stage) -> Result<Value> {
+    let repo = git.parent().ok_or("Missing primary checkout")?;
+    let _lock = super::lock(git, pair)?;
+    let recorded = super::invalid::read(git, pair)?;
+    match compare(repo, pair, automatic, stage) {
         Ok(evidence) => {
-            super::invalid::clear(&git, &pair)?;
+            super::invalid::clear(git, pair)?;
             Ok(evidence)
         }
         Err(CaptureFailure::Unavailable(_)) if recorded.is_some() => Err(recorded.unwrap().into()),
-        Err(CaptureFailure::Unavailable(reason)) => super::unavailable_locked(&git, &pair, &reason),
+        Err(CaptureFailure::Unavailable(reason)) => super::unavailable_locked(git, pair, &reason),
         Err(CaptureFailure::Busy(reason)) => Err(reason.into()),
         Err(CaptureFailure::Invalid(error)) => {
-            super::invalid::write(&git, &pair, &error.to_string())?;
+            super::invalid::write(git, pair, &error.to_string())?;
             Err(error)
         }
     }
@@ -179,23 +187,7 @@ pub(in crate::landing) fn prepare(
     if ids != [pair.merge, pair.base, pair.head, pair.tree].join(" ") {
         return Err("Fetched merge, parents or tree differ from Verify".into());
     }
-    let _lock = super::lock(git, pair)?;
-    let recorded = super::invalid::read(git, pair)?;
-    match compare(repo, pair, true, stage) {
-        Ok(_) => super::invalid::clear(git, pair)?,
-        Err(CaptureFailure::Unavailable(_)) if recorded.is_some() => {
-            return Err(recorded.unwrap().into());
-        }
-        Err(CaptureFailure::Unavailable(reason)) => {
-            super::unavailable_locked(git, pair, &reason)?;
-        }
-        Err(CaptureFailure::Busy(reason)) => return Err(reason.into()),
-        Err(CaptureFailure::Invalid(error)) => {
-            super::invalid::write(git, pair, &error.to_string())?;
-            return Err(error);
-        }
-    }
-    Ok(())
+    settle(git, pair, true, stage).map(drop)
 }
 
 #[derive(Debug)]

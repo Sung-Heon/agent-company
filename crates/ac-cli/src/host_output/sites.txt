@@ -28,7 +28,7 @@ ac-landing/landing/github_publish.rs	run:17c302e4	runner error only, kept free o
 ac-landing/landing/handoff.rs	git:1f884a44	git stdout is only compared or tested for emptiness and stderr is discarded; the fetch error in the handoff text is a runner error
 ac-landing/landing/installer.rs	job:2131deb5 launch_reviewed:11103369 status:8d8ad4d3 supervise:61322aca	install unit output stays in its journal; status parsed to a fixed value; retry start checks only success
 ac-landing/landing/screens/capture.rs	command:e17aff73	build output is discarded and git ids compared; a failure is a HostFailure, checked by the queue screen tests
-ac-landing/look.rs	serve_and_capture:9d3b85dd	browser output is kept through HostFailure; server stderr enters only capture errors, which landing keeps through HostFailure and ac look prints in its terminal
+ac-landing/look.rs	serve_and_capture:cf8de3f1	browser output is kept through HostFailure; server stderr enters only capture errors, which landing keeps through HostFailure and ac look prints in its terminal
 ac-landing/look/server.rs	wait_listening:fdc2beae	disposable server stdout is matched for the readiness line into a bool
 workspace/perf.rs	timings:9014b6d2	tree and parent ids compared; result is numbers
 workspace/reply_command.rs	ask:f5754d8a conflict:506e6c98	test-only module declared by command_test.rs

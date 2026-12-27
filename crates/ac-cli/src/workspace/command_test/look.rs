@@ -231,7 +231,7 @@ fn installed_capture_names_a_missing_script_and_keeps_the_callers_reply_routes()
     let capture = || {
         let mut look = Command::new(env!("CARGO_BIN_EXE_ac"));
         look.args(["workspace", "look"]).arg(&w.store);
-        look.arg(root.join("photos"))
+        look.arg(root.join("captured"))
             .env("AC_REPOSITORIES", root.join("repositories.json"))
             .env("AC_LOOK_WEB_DIR", &web)
             .env("SERIAL_FIXTURE", root)
@@ -248,45 +248,12 @@ fn installed_capture_names_a_missing_script_and_keeps_the_callers_reply_routes()
         !done.status.success() && error.contains(&missing),
         "{error}"
     );
-    assert!(!root.join("photos/rules.json").exists());
+    assert!(!root.join("captured/rules.json").exists());
     assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
-    let made = fs::metadata(root.join("photos")).unwrap();
+    let made = fs::metadata(root.join("captured")).unwrap();
     assert_eq!(made.permissions().mode(), 0o40700);
 
-    let source = root.join("photo-source");
-    fs::create_dir(&source).unwrap();
-    let template = root.join("photo-template");
-    fs::create_dir(&template).unwrap();
-    for (height, width, name) in [(844, 390, "phone.png"), (800, 1280, "desktop.png")] {
-        let file = fs::File::create(template.join(name)).unwrap();
-        let mut encoder = png::Encoder::new(file, width, height);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&vec![255; width as usize * height as usize * 3])
-            .unwrap();
-    }
-    for page in [
-        "level0",
-        "repository",
-        "goal-board",
-        "postit",
-        "files",
-        "links",
-    ] {
-        fs::copy(
-            template.join("phone.png"),
-            source.join(format!("{page}-390x844-touch.png")),
-        )
-        .unwrap();
-        fs::copy(
-            template.join("desktop.png"),
-            source.join(format!("{page}-1280x800.png")),
-        )
-        .unwrap();
-    }
+    super::builtin_github_test::serial_queue::screen::photos_and_link(root);
     fs::remove_file(root.join("node")).unwrap();
     super::upgrade_test::fixture_link(&root.join("node"));
     let done = capture();
@@ -298,9 +265,9 @@ fn installed_capture_names_a_missing_script_and_keeps_the_callers_reply_routes()
     assert!(String::from_utf8_lossy(&done.stdout).contains("Captured into"));
     let scratch = fs::read_to_string(root.join("look-mode")).unwrap();
     assert_eq!(scratch, "40700");
-    assert!(root.join("photos/rules.json").is_file());
+    assert!(root.join("captured/rules.json").is_file());
     assert_eq!(
-        fs::read_dir(root.join("photos"))
+        fs::read_dir(root.join("captured"))
             .unwrap()
             .flatten()
             .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "png"))

@@ -1,19 +1,9 @@
-use super::helpers::{diagnostic, pause, wait};
-use super::run;
+use super::{Queue, arrival, helpers::diagnostic, run};
+use crate::serve::server_tools;
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::{fs, path::Path, process::Command};
 
-fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
-    let captures = repo.join(".git/ac-screens");
-    let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
-    for name in &held {
-        fs::create_dir_all(captures.join(name)).unwrap();
-        fs::write(captures.join(name).join("screens.json"), name).unwrap();
-    }
-    (captures, held.into())
-}
-
-pub(super) fn photos_and_link(root: &Path) {
+pub(crate) fn photos_and_link(root: &Path) {
     let photos = root.join("photos");
     fs::create_dir_all(&photos).unwrap();
     for (size, w, h) in [("390x844-touch", 390, 844), ("1280x800", 1280, 800)] {
@@ -42,125 +32,172 @@ pub(super) fn photos_and_link(root: &Path) {
     }
 }
 
+const DEFECT: &str = "product observation";
+const UNAVAILABLE: &str = "capture unavailable";
+const PRIVATE: &str =
+    "TOKEN=fixture_private_123\nfixture build unavailable: missing web dependency";
+
 #[test]
-fn a_screen_is_recorded_only_from_a_whole_capture_of_the_verified_merge() {
-    let (q, commits) = super::Queue::single(&["manual", "second+web/second"], "none");
-    let lane = q.publish("second", &commits[0], 7);
-    let (merged, _) = q.merge_of(&lane);
-    let (w, root, repo, head) = (&q.w, &*q.root, &*q.repo, &lane.head);
-    let (merged, ci) = (&*merged, || q.verify(&lane));
-    pause(w, &lane.task(), "pause-merge", "worker-b");
-    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
-    let missing = || {
-        log()
-            .matches(&format!("No Verify pull_request run found for {head}"))
-            .count()
-    };
-    let fenced = || {
-        rusqlite::Connection::open(w.store.join("journal.sqlite3"))
-            .unwrap()
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM landing_install_fence WHERE task='ws-second-task')",
-                [],
-                |row| row.get::<_, bool>(0),
-            )
-            .unwrap()
-    };
-    let unsent = || {
-        assert!(!repo.join(".git/ac-landing-pending").exists());
-        assert!(!root.join("sent").exists());
-        assert!(!fenced());
-    };
-    unsent();
-    assert!(!repo.join(".git/ac-screens").exists());
-    let main = run(repo, &["rev-parse", "main"]);
-    let absent = missing();
-    let (captures, held) = held_captures(repo);
+fn a_comparison_tells_a_broken_candidate_from_a_capture_that_could_not_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().canonicalize().unwrap();
+    let repo = &root.join("builtin-checkout");
+    arrival::setup(root, repo);
+    let git = |args: &[&str]| run(repo, args);
+    git(&["switch", "-qc", "second"]);
+    fs::write(repo.join("web/second"), "").unwrap();
+    git(&["add", "web/second"]);
+    git(&["commit", "-qm", "second"]);
+    git(&["switch", "-q", "main"]);
+    let parents = ["-p", "main", "-p", "second", "-m", "merge"];
+    let merge = git(&[&["commit-tree", "second^{tree}"][..], &parents].concat());
     photos_and_link(root);
-    fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
-    fs::write(root.join("product-observation"), "").unwrap();
-    fs::write(root.join("malformed-after"), "").unwrap();
-    run(
-        repo,
-        &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
-    );
-    ci();
-    let evidence = captures.join(merged).join("screens.json");
-    let observed = |expected: &str| {
-        let invalid = captures.join(format!("{merged}.invalid.json"));
-        fs::read(invalid).ok().is_some_and(|bytes| {
-            let marker: Value = serde_json::from_slice(&bytes).unwrap();
-            let reason = marker["reason"].as_str().unwrap();
-            reason.contains("candidate defect") && diagnostic(repo, reason).contains(expected)
-        })
-    };
-    let failures = || {
-        log()
-            .matches(&format!("Screen comparison for {merged} failed"))
-            .count()
-    };
-    let unrecorded = || {
-        assert!(!evidence.exists());
-        assert!(!captures.join(merged).exists());
-        unsent();
-        assert_eq!(run(repo, &["rev-parse", "main"]), main);
-    };
-    wait(root, "product screen observation", || {
-        log().contains(&format!("Screen comparison for {merged} failed"))
-            && observed("expected region missing")
-    });
-    unrecorded();
-    let drivers = root.join("failed-drivers");
-    fs::write(root.join("later-browser-failure"), "").unwrap();
-    fs::remove_file(root.join("product-observation")).unwrap();
-    wait(root, "capture again after the browser failure", || {
-        captures.join(merged).exists()
-            || fs::read_to_string(&drivers).is_ok_and(|runs| runs.lines().count() > 1)
-    });
-    assert!(!captures.join(merged).exists());
-    assert!(observed("expected region missing"));
-    unsent();
-    let failed = failures();
-    fs::remove_file(root.join("later-browser-failure")).unwrap();
-    wait(root, "fatal malformed screen record", || {
-        failures() > failed && log().contains("Invalid captured photograph level0-1280x800.png")
-    });
-    unrecorded();
-    fs::remove_file(&drivers).unwrap();
-    fs::remove_file(root.join("malformed-after")).unwrap();
-    let failed = failures();
-    fs::write(root.join("complete-without-measurements"), "").unwrap();
-    wait(root, "completed output without measurements", || {
-        failures() > failed && observed("exited without measurements")
-    });
-    unrecorded();
-    fs::remove_file(root.join("complete-without-measurements")).unwrap();
-    fs::write(root.join("cleanup-failure"), "").unwrap();
-    wait(root, "Verify changed during capture", || {
-        !root.join("paused").exists()
-    });
-    wait(root, "stale Verify observed after capture", || {
-        missing() > absent
-    });
-    unsent();
-    assert_eq!(run(repo, &["rev-parse", "main"]), main);
-    ci();
-    wait(root, "successful screen record", || evidence.is_file());
-    unsent();
-    let saved: Value = serde_json::from_slice(&fs::read(evidence).unwrap()).unwrap();
-    assert_eq!(saved["merge"], merged);
-    assert_eq!(saved["outcome"], "no visible change");
-    assert_eq!(saved["photos"].as_array().unwrap().len(), 12);
-    assert!(!log().contains("expected region missing"));
-    assert!(!root.join("failed-drivers").exists());
-    assert!(!log().contains("later browser unavailable"));
-    assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
+    let captures = repo.join(".git/ac-screens");
+    let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
     for name in &held {
-        assert_eq!(
-            fs::read(captures.join(name).join("screens.json")).unwrap(),
-            name.as_bytes()
+        fs::create_dir_all(captures.join(name)).unwrap();
+        fs::write(captures.join(name).join("screens.json"), name).unwrap();
+    }
+    let path = std::env::join_paths([root.join("builtin-bin"), server_tools(root)]).unwrap();
+    let screens = |mode: &str| {
+        fs::write(root.join("output-mode"), mode).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        let done = command
+            .args(["worker", "screens", &merge])
+            .current_dir(repo)
+            .env_clear()
+            .env("PATH", &path)
+            .env("HOME", root)
+            .env("XDG_STATE_HOME", root.join("state"))
+            .env("SERIAL_FIXTURE", root)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        let said = [done.stdout, done.stderr].map(|bytes| String::from_utf8(bytes).unwrap());
+        (done.status.success(), said.concat())
+    };
+    let evidence = captures.join(&merge);
+    let marker = captures.join(format!("{merge}.invalid.json"));
+    for (mode, outcome, cause) in [
+        ("noop", DEFECT, "index.html could not be read"),
+        (
+            "baseline-empty-rule",
+            DEFECT,
+            "level0 390x844-touch: no-horizontal-overflow",
+        ),
+        ("unmeasured", DEFECT, "exited without measurements"),
+        ("candidate-exit", DEFECT, "exit status: 23"),
+        ("candidate-exit-ready", DEFECT, "exit status: 23"),
+        ("candidate-exit-key", DEFECT, "exit status: 23"),
+        ("candidate-partial", DEFECT, "EOF"),
+        (
+            "malformed-after",
+            DEFECT,
+            "Invalid captured photograph level0-1280x800.png",
+        ),
+        (
+            "launch-error",
+            UNAVAILABLE,
+            "Cannot launch disposable server",
+        ),
+        (
+            "baseline-exit",
+            UNAVAILABLE,
+            "Baseline capture unavailable\n(environment unavailable)",
+        ),
+        (
+            "baseline-empty",
+            UNAVAILABLE,
+            "Baseline capture unavailable",
+        ),
+        ("idle-driver", UNAVAILABLE, "exited without measurements"),
+        ("build", UNAVAILABLE, PRIVATE),
+    ] {
+        let (captured, said) = screens(mode);
+        assert_eq!(captured, outcome == UNAVAILABLE, "{mode}: {said}");
+        let saved = evidence.join("screens.json");
+        assert_ne!(saved.exists(), marker.exists(), "{mode}");
+        let record = if captured { &saved } else { &marker };
+        let record: Value = serde_json::from_slice(&fs::read(record).unwrap()).unwrap();
+        assert_eq!(record["outcome"], outcome, "{mode}");
+        assert_eq!(record["retained"] == "before", mode == "launch-error");
+        let reason = record["reason"].as_str().unwrap();
+        let shown = format!("{said}{reason}");
+        assert!(
+            PRIVATE.lines().all(|line| !shown.contains(line)),
+            "{mode}: {shown}"
+        );
+        let mut told = reason.to_owned();
+        if reason.contains("raw output stays on this host") {
+            told += &diagnostic(repo, reason);
+        }
+        assert!(
+            cause.lines().all(|line| told.contains(line)),
+            "{mode}: {told}"
+        );
+        assert!(!mode.starts_with("candidate-exit") || told.contains("candidate defect"));
+        if captured {
+            fs::remove_dir_all(&evidence).unwrap();
+        } else {
+            fs::remove_file(&marker).unwrap();
+        }
+    }
+    for mode in ["product-observation", "launch-error"] {
+        let (captured, said) = screens(mode);
+        assert!(!captured && !evidence.exists(), "{mode}: {said}");
+        let observed = fs::read_to_string(&marker).unwrap();
+        assert!(
+            diagnostic(repo, &observed).contains("expected region missing"),
+            "{mode}"
         );
     }
+    assert!(screens("cleanup-failure").0);
+    let saved: Value =
+        serde_json::from_slice(&fs::read(evidence.join("screens.json")).unwrap()).unwrap();
+    assert_eq!(
+        (&saved["merge"], &saved["outcome"]),
+        (&merge.into(), &"no visible change".into())
+    );
+    assert_eq!(saved["photos"].as_array().unwrap().len(), 12);
+    assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
+    for name in &held {
+        let kept = fs::read_to_string(captures.join(name).join("screens.json")).unwrap();
+        assert_eq!(kept, *name);
+    }
+}
+
+#[test]
+fn the_queue_captures_a_defect_again_and_rereads_verify_after_the_capture() {
+    let (q, commits) = Queue::single(&["manual", "second+web/second"], "none");
+    let lane = q.publish("second", &commits[0], 7);
+    let (merged, _) = q.merge_of(&lane);
+    q.judge(&lane, "pass");
+    photos_and_link(&q.root);
+    fs::write(q.root.join("output-mode"), "product-observation").unwrap();
+    run(
+        &q.repo,
+        &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
+    );
+    q.verify(&lane);
+    let captures = q.repo.join(".git/ac-screens");
+    let unsent = || {
+        q.untouched();
+        assert!(!q.exists("SELECT 1 FROM landing_install_fence"));
+    };
+    q.logged(&format!("Screen comparison for {merged} failed"));
+    unsent();
+    assert!(captures.join(format!("{merged}.invalid.json")).exists());
+    assert!(!captures.join(&merged).exists());
+    fs::write(q.root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
+    fs::write(q.root.join("output-mode"), "").unwrap();
+    q.logged(&format!(
+        "No Verify pull_request run found for {}",
+        lane.head
+    ));
+    assert!(captures.join(&merged).join("screens.json").exists());
+    unsent();
+    q.verify(&lane);
+    q.wait("merge after a fresh Verify", || q.sent().is_some());
 }
 
 #[cfg(unix)]
