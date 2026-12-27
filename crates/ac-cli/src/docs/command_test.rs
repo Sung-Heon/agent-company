@@ -451,3 +451,12 @@ fn company_describe_reads_the_named_file_and_refuses_an_unknown_member() {
     let refused = describe(&source.replacen("  - commander\n", "  - commander\n  - unknown\n", 1));
     assert!(!refused.status.success() && refused.stdout.is_empty());
 }
+
+#[test]
+fn every_lean_program_lists_its_rules_for_the_daily_mutation_check() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut list = Command::new(env!("CARGO_BIN_EXE_ac"));
+    let listed = list.args(["mutation", "list"]).current_dir(root).output();
+    let listed = listed.unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+}

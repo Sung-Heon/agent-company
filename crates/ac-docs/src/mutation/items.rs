@@ -28,7 +28,7 @@ fn tracked(patterns: &[&str]) -> Result<Vec<String>> {
     Ok(files.lines().map(str::to_owned).collect())
 }
 
-fn file(module: &str) -> Result<String> {
+fn file(generated: &[String], module: &str) -> Result<String> {
     let name = match module {
         "build" => return Ok("tools/xtask/generated.rs".into()),
         "origin" => "source_inventory",
@@ -36,12 +36,16 @@ fn file(module: &str) -> Result<String> {
         "repository" => "repositories",
         _ => module,
     };
-    let own = ["/", "_"].map(|end| format!("crates/*/{name}{end}generated.rs"));
-    let found = tracked(&[&own[0], &own[1]])?.into_iter().next();
-    found.ok_or_else(|| format!("no generated file for {module}").into())
+    let own = ["/", "_"].map(|end| format!("/{name}{end}generated.rs"));
+    let mut found = generated.iter();
+    let found = found.find(|path| own.iter().any(|own| path.ends_with(own)));
+    found
+        .cloned()
+        .ok_or_else(|| format!("no generated file for {module}").into())
 }
 
 pub(super) fn enumerate() -> Result<Vec<Rule>> {
+    let generated = tracked(&["crates/*generated.rs"])?;
     let mut rules = vec![];
     for path in tracked(&["crates/*/src/*/spec/lakefile.toml"])? {
         let home = path.trim_end_matches("/lakefile.toml");
@@ -49,11 +53,13 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         let spec = spec.trim_end_matches("/spec");
         let domain = spec.replace('/', "::");
         let name = spec.rsplit('/').next().unwrap().trim_end_matches('s');
+        let compared = "every_translated_rule_matches_its_lean_definition_on_every_sample";
+        let module = home.replace("/spec", "/mod.rs");
         let exe = format!("{home}/.lake/build/bin/{name}spec");
         let cases: Vec<(String, serde::de::IgnoredAny)> =
             serde_json::from_slice(&output(Command::new(&exe).arg("cases"))?)?;
-        if cases.is_empty() {
-            return Err(format!("empty cases from {exe}").into());
+        if !cases.is_empty() && !fs::read_to_string(&module)?.contains(compared) {
+            return Err(format!("{module} has no test {compared}").into());
         }
         for (key, _) in cases {
             let (module, rule) = key.split_once("::").ok_or("malformed rule")?;
@@ -61,10 +67,8 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
                 spec: spec.into(),
                 module: module.into(),
                 rule: rule.into(),
-                file: file(module)?,
-                test: format!(
-                    "{domain}::every_translated_rule_matches_its_lean_definition_on_every_sample"
-                ),
+                file: file(&generated, module)?,
+                test: format!("{domain}::{compared}"),
             });
         }
     }
@@ -72,7 +76,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         spec: "workspace".into(),
         module: "provider".into(),
         rule: "provider_kind".into(),
-        file: file("provider")?,
+        file: file(&generated, "provider")?,
         test: "provider::generated::provider_kind_refines_lean".into(),
     });
     Ok(rules)

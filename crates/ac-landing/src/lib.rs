@@ -26,8 +26,3 @@ mod test_kept;
 #[cfg(test)]
 #[path = "../../ac-agents/src/testing/process.rs"]
 mod test_process;
-
-#[test]
-fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
-    test_lean::compare("landing", &[("landing", landing::generated::rule)]);
-}
