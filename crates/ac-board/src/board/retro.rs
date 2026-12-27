@@ -1,6 +1,6 @@
 pub mod actions;
 mod checkpoints;
-use checkpoints::{Checkpoints, save_cursors, store};
+use checkpoints::{Checkpoints, save_cursors, store, stored};
 #[cfg(test)]
 pub(super) mod clock_tests;
 mod friction;
@@ -44,14 +44,7 @@ pub(crate) struct Settings {
 }
 
 fn setting(db: &Connection, key: &str, default: u64) -> Result<u64> {
-    let stored: Option<i64> = db
-        .query_row(
-            "SELECT value FROM workspace_settings WHERE key=?1",
-            [key],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(stored.unwrap_or(default as i64).try_into()?)
+    Ok(stored(db, key)?.unwrap_or(default as i64).try_into()?)
 }
 
 /// The stored schedule, or the defaults when nothing is stored yet.

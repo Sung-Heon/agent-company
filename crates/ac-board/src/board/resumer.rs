@@ -110,20 +110,21 @@ fn deciders<C>(
         .collect()
 }
 
+pub(super) fn holds<C>(q: &super::QuestionView, task: &str, threads: &[Thread<C>]) -> bool {
+    let thread = threads.iter().find(|t| t.id == q.question.thread);
+    thread.is_some_and(|thread| {
+        let affects: Vec<_> = q.question.affects.iter().filter_map(object).collect();
+        let target = object(&thread.target);
+        crate::board::threads::generated::undecided(task, &target, &affects, q.state)
+    })
+}
+
 pub(super) fn deciding<'a, C>(
     task: &str,
     asked: &'a [super::QuestionView],
     threads: &[Thread<C>],
 ) -> Option<&'a super::QuestionView> {
-    let about = asked.iter().filter(|q| {
-        let affects = q.question.affects.iter().filter_map(object);
-        let affects = affects.collect::<Vec<_>>();
-        threads.iter().any(|t| {
-            let target = object(&t.target);
-            t.id == q.question.thread
-                && crate::board::threads::generated::undecided(task, &target, &affects, q.state)
-        })
-    });
+    let about = asked.iter().filter(|q| holds(q, task, threads));
     about.min_by_key(|q| q.state == Asking::Stale)
 }
 
