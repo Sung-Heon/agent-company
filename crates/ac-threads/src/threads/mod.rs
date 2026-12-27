@@ -1,5 +1,6 @@
 pub mod amendments;
 pub mod authority;
+mod command_generated;
 pub mod connection;
 pub mod conversation;
 pub mod credentials;
@@ -407,7 +408,7 @@ pub fn context(
 /// Sets how long automated input waits in a conversation before it may start a turn. The route
 /// generation is untouched, so a delivery in flight and a successor's binding are unaffected.
 pub fn hold(db: &Connection, request: &types::Request, at: &str) -> Result<serde_json::Value> {
-    let generated::Command::Hold {
+    let Command::Hold {
         thread,
         seconds,
         reason,

@@ -1,6 +1,9 @@
 use super::{
-    Adoption, Result, files,
+    Result,
+    adoption::Adoption,
+    files,
     generated::{self, Decision},
+    records,
     types::Publication,
 };
 use crate::{journal, storage, threads::uncertain::ReceiptUncertain};
@@ -46,7 +49,7 @@ fn recover_in(tx: &Connection, root: &Path, key: &str) -> Result<Option<String>>
         return Ok(Some(problem.unwrap_or(state)));
     }
     let publication: Publication = serde_json::from_str(&encoded)?;
-    let proposal = super::load(tx, &publication.proposal)?;
+    let proposal = records::load(tx, &publication.proposal)?;
     let of = (
         publication.thread.as_str(),
         publication.basis.as_ref(),
