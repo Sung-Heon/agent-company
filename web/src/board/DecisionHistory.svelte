@@ -46,7 +46,7 @@
     <details ontoggle={event => { opened[q.id] = event.currentTarget.open; }}>
       <summary>
         <span class="muted">{#if by}Answered by {by === 'commander' ? 'Commander' : actorName(data, by)}{:else if q.withdrawal}Withdrawn by {actorName(data, q.withdrawal.actor)}{:else}Replaced by {next ? actorName(data, next.actor) : 'unknown'}{/if}
-          · {#if at}<time datetime={at}>{new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</time>{:else if !covered}Time not loaded{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}{#if about}<span> · {about}</span>{/if}</span>
+          · {#if at}<time datetime={at}>{new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</time>{:else if !covered}Time not loaded{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}{#if about}<span>&nbsp;· {about}</span>{/if}</span>
         {#if opened[q.id]}<div class="excerpt"><Message text={asked} /></div>{:else}<span class="excerpt">{oneLine(asked, 400)}</span>{/if}
       </summary>
       {#if by}
