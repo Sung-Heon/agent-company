@@ -1,5 +1,5 @@
-use super::super::delivery::{Overlord, pane, until};
 use super::*;
+use crate::overlord::{Overlord, pane, until};
 #[path = "goal_outcome.rs"]
 mod goal_outcome;
 #[path = "goal_unconcluded.rs"]
@@ -45,6 +45,36 @@ fn unclaimed() -> (Workspace, Connection, String, String) {
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     registered(&db);
     (w, db, main, task)
+}
+
+pub(crate) fn connected_status(w: &Workspace, thread: &str, read: &str) -> Value {
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let answer: Value = ureq::get(format!("{}/api/state?status={thread}{read}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("ac-view", "look")
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    answer["status"].clone()
+}
+
+pub(crate) fn connected_read_matches_full_status(w: &Workspace) {
+    let show = w.show();
+    let main = show["main_conversation"].as_str().unwrap();
+    let narrow = connected_status(w, main, "&read=summary");
+    assert_eq!(narrow["thread"], connected_status(w, main, "")["thread"]);
+}
+
+pub(crate) fn goal_check(w: &Workspace, mission: &str) -> Value {
+    w.show()["home"]["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == mission)
+        .unwrap()["check"]
+        .clone()
 }
 
 fn age_sample(db: &Connection, cycle: i64) {
@@ -205,7 +235,7 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     q["options"] = json!(["Install 0123456789abcdef0123456789abcdef01234567", "Hold"]);
     w.apply("install", "worker-a", q);
     assert_eq!(main_pending(&w), before);
-    observed::connected_read_matches_full_status(&w);
+    connected_read_matches_full_status(&w);
     w.apply("hold","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":"Hold"}));
     let held = sample(&mut w, 2);
     let view = w.show();

@@ -1,6 +1,6 @@
 use super::{Workspace, run, wait, workspace};
 use crate::upgrade_test::{fixture_link, installer};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 pub(super) fn setup(root: &Path, repo: &Path) {
@@ -41,36 +41,112 @@ pub(super) fn setup(root: &Path, repo: &Path) {
     .unwrap();
 }
 
-pub(super) fn overlord(w: &Workspace) -> super::super::Overlord {
-    let stand = super::super::Overlord::start(w, vec![]);
+pub(super) fn overlord(w: &Workspace) -> crate::overlord::Overlord {
+    let stand = crate::overlord::Overlord::start(w, vec![]);
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     stand.quotas(json!({"accounts":[{"id":"claude:1a40d318853e04e906f7","provider":"claude","updated_at":now,"windows":[{"remaining":75}]},
         {"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}]}]}));
     stand
 }
 
-impl Workspace {
-    pub(crate) fn arrival_fixture(&self, server: &mut std::process::Command) {
-        for (name, _) in std::env::vars_os() {
-            if name.as_encoded_bytes().starts_with(b"AC_LANDING_ARRIVAL_") {
-                server.env_remove(name);
-            }
-        }
-        let root = self.directory.path();
-        let adapter = root.join("builtin-bin/arrival");
-        let mode = fs::read_to_string(root.join("arrival-fixture")).unwrap_or_default();
-        match mode.as_str() {
-            "none" => return,
-            "empty" => server.env("AC_LANDING_ARRIVAL_CLAUDE", ""),
-            "relative" => server.env("AC_LANDING_ARRIVAL_CLAUDE", "invalid"),
-            "typo" => server.env("AC_LANDING_ARRIVAL_CLAUDE_BAD", &adapter),
-            "author" => server.env("AC_LANDING_ARRIVAL_CODEX", &adapter),
-            "" => server
-                .env("AC_LANDING_ARRIVAL_CLAUDE", &adapter)
-                .env("AC_LANDING_ARRIVAL_OPENCODE", &adapter),
-            _ => panic!("unexpected arrival fixture"),
-        };
+pub(crate) fn deliver(
+    w: &mut Workspace,
+    repo: &std::path::Path,
+    name: &str,
+    from: &str,
+    files: &[&str],
+) -> String {
+    let macos_scope = include_str!("../../../../../../tools/verification_scope.txt").trim();
+    let git = |args: &[&str]| run(repo, args);
+    let tree = repo.with_file_name(format!("deliver-{name}"));
+    let path = tree.to_str().unwrap();
+    git(&["worktree", "add", "-qb", name, path, from]);
+    for &file in files {
+        fs::write(tree.join(file), name).unwrap();
+        run(&tree, &["add", file]);
     }
+    run(&tree, &["commit", "-qm", name]);
+    let commit = run(&tree, &["rev-parse", "HEAD"]);
+    git(&["worktree", "remove", path]);
+    let task = if name == "manual" {
+        "ws-request-task".to_owned()
+    } else {
+        let repository = (name == "foreign").then_some(name);
+        if repository.is_some() {
+            w.apply("foreign-repo","commander",json!({"operation":"repository","slug":name,"remote":"https://github.com/other/repo.git","reason":"Fixture"}));
+        }
+        w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander","repository":repository}));
+        format!("ws-{name}-task")
+    };
+    w.apply(
+        &format!("{name}-take"),
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    let marker = if name == "manual" {
+        "fixture"
+    } else {
+        "ac:queue"
+    };
+    let mode = if name.starts_with("decision") {
+        "decision"
+    } else {
+        "routine"
+    };
+    w.apply(
+        &format!("{name}-report"),
+        "worker-a",
+        json!({"operation":"report","task":task,"expected":w.basis_for(&task),
+        "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
+        "gate":{"status":"pass","observation":if name=="first" {macos_scope} else {"Verified locally"}},
+        "evidence":[{"reference":marker,"observation":mode}]}),
+    );
+    commit
+}
+
+pub(crate) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspace, Vec<String>) {
+    let mut w = workspace();
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    setup(&root, &repo);
+    let _ = overlord(&w);
+    let git = |args: &[&str]| run(&repo, args);
+    let mut reports = Vec::new();
+    w.apply(
+        "six-goals",
+        "commander",
+        json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
+    );
+    fs::write(repo.join("clash"), "main").unwrap();
+    git(&["add", "clash"]);
+    git(&["commit", "-qm", "clash"]);
+    git(&["push", "-q", "origin", "main"]);
+    for &name in names {
+        let (name, file) = name.split_once('+').unwrap_or((name, name));
+        let commit = deliver(&mut w, &repo, name, "main", &[file]);
+        if name != "manual" {
+            reports.push(commit);
+        }
+    }
+    let save = |file: &str, data: Value| {
+        let tmp = root.join("staging");
+        fs::write(&tmp, data.to_string()).unwrap();
+        fs::rename(tmp, root.join(file)).unwrap();
+    };
+    save("repositories.json", json!({"ac":repo}));
+    fs::write(root.join("arrival-fixture"), arrival).unwrap();
+    fs::write(
+        root.join("state-home"),
+        root.join("state").to_str().unwrap(),
+    )
+    .unwrap();
+    fs::write(root.join("builtin-landing"), "").unwrap();
+    if lanes {
+        fs::create_dir(root.join("lanes")).unwrap();
+    }
+    w.stop();
+    w.start();
+    (w, reports)
 }
 
 fn pending(file: &str) -> Workspace {

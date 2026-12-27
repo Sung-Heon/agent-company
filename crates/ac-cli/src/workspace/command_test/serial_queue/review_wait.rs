@@ -1,59 +1,5 @@
+use super::arrival::deliver;
 use super::*;
-
-pub(super) fn deliver(
-    w: &mut Workspace,
-    repo: &std::path::Path,
-    name: &str,
-    from: &str,
-    files: &[&str],
-) -> String {
-    let macos_scope = include_str!("../../../../../../tools/verification_scope.txt").trim();
-    let git = |args: &[&str]| run(repo, args);
-    let tree = repo.with_file_name(format!("deliver-{name}"));
-    let path = tree.to_str().unwrap();
-    git(&["worktree", "add", "-qb", name, path, from]);
-    for &file in files {
-        fs::write(tree.join(file), name).unwrap();
-        run(&tree, &["add", file]);
-    }
-    run(&tree, &["commit", "-qm", name]);
-    let commit = run(&tree, &["rev-parse", "HEAD"]);
-    git(&["worktree", "remove", path]);
-    let task = if name == "manual" {
-        "ws-request-task".to_owned()
-    } else {
-        let repository = (name == "foreign").then_some(name);
-        if repository.is_some() {
-            w.apply("foreign-repo","commander",json!({"operation":"repository","slug":name,"remote":"https://github.com/other/repo.git","reason":"Fixture"}));
-        }
-        w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander","repository":repository}));
-        format!("ws-{name}-task")
-    };
-    w.apply(
-        &format!("{name}-take"),
-        "worker-a",
-        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-    );
-    let marker = if name == "manual" {
-        "fixture"
-    } else {
-        "ac:queue"
-    };
-    let mode = if name.starts_with("decision") {
-        "decision"
-    } else {
-        "routine"
-    };
-    w.apply(
-        &format!("{name}-report"),
-        "worker-a",
-        json!({"operation":"report","task":task,"expected":w.basis_for(&task),
-        "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-        "gate":{"status":"pass","observation":if name=="first" {macos_scope} else {"Verified locally"}},
-        "evidence":[{"reference":marker,"observation":mode}]}),
-    );
-    commit
-}
 
 fn arrival_passed(w: &Workspace, name: &str, base: &str) {
     let report = format!("ws-{name}-report");
@@ -100,51 +46,6 @@ fn reviewed_off_lane(w: &mut Workspace) {
     }
     arrival_passed(w, "clean", &run(&repo, &["rev-parse", "main"]));
     assert_eq!(fs::read(root.join("created")).unwrap(), posts);
-}
-
-pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspace, Vec<String>) {
-    let mut w = workspace();
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    arrival::setup(&root, &repo);
-    let _ = arrival::overlord(&w);
-    let git = |args: &[&str]| run(&repo, args);
-    let mut reports = Vec::new();
-    w.apply(
-        "six-goals",
-        "commander",
-        json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
-    );
-    fs::write(repo.join("clash"), "main").unwrap();
-    git(&["add", "clash"]);
-    git(&["commit", "-qm", "clash"]);
-    git(&["push", "-q", "origin", "main"]);
-    for &name in names {
-        let (name, file) = name.split_once('+').unwrap_or((name, name));
-        let commit = deliver(&mut w, &repo, name, "main", &[file]);
-        if name != "manual" {
-            reports.push(commit);
-        }
-    }
-    let save = |file: &str, data: Value| {
-        let tmp = root.join("staging");
-        fs::write(&tmp, data.to_string()).unwrap();
-        fs::rename(tmp, root.join(file)).unwrap();
-    };
-    save("repositories.json", json!({"ac":repo}));
-    fs::write(root.join("arrival-fixture"), arrival).unwrap();
-    fs::write(
-        root.join("state-home"),
-        root.join("state").to_str().unwrap(),
-    )
-    .unwrap();
-    fs::write(root.join("builtin-landing"), "").unwrap();
-    if lanes {
-        fs::create_dir(root.join("lanes")).unwrap();
-    }
-    w.stop();
-    w.start();
-    (w, reports)
 }
 
 fn updated(root: &std::path::Path, prior: &Value) -> Value {

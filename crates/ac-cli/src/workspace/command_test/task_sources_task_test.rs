@@ -78,7 +78,7 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         }
         process.output().unwrap()
     };
-    super::super::super::delivery::until("main receiver", || {
+    crate::overlord::until("main receiver", || {
         (!w.show()["main_brief"]["main_receiver"].is_null()).then_some(())
     });
     let journal = w.hold_revision();
@@ -319,7 +319,7 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
         let body = response.body_mut().read_to_string().unwrap();
         (body.clone(), serde_json::from_str::<Value>(&body).unwrap())
     };
-    crate::delivery::until("the first delivery observation of main", || {
+    crate::overlord::until("the first delivery observation of main", || {
         read(false).1["home"]["stalled"]["main_receiver"]
             .is_object()
             .then_some(())

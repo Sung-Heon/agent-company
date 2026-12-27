@@ -43,7 +43,7 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
     w.apply("amend-promise", "worker-a", json!({"operation":"amend","thread":main,"comment":"promise-one","body":"I will verify the amended journey."}));
     w.apply("amend-source", "commander", json!({"operation":"amend","thread":main,"comment":"intent","body":"Please verify the revised journey."}));
     // Let the scheduler commit its notice before reject compares complete snapshots.
-    let amended = crate::delivery::until("overdue promise notice", || {
+    let amended = crate::overlord::until("overdue promise notice", || {
         let view = w.show();
         bound_promise(&view, "promise-one")["notified_at"]
             .is_string()

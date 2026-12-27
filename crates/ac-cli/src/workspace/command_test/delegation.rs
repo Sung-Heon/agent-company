@@ -313,7 +313,7 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
     let server = w.server.as_mut().unwrap();
     drop(server.stdin.take().unwrap());
     assert!(
-        super::delivery::until("the server to exit on EOF", || server.try_wait().unwrap())
+        crate::overlord::until("the server to exit on EOF", || server.try_wait().unwrap())
             .success()
     );
     w.server = None;

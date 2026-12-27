@@ -1,4 +1,4 @@
-use super::{Workspace, helpers, review_wait, run, wait};
+use super::{Workspace, arrival, helpers, run, wait};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
@@ -43,7 +43,7 @@ impl Queue {
     }
 
     fn over(names: &[&str], lanes: bool, arrival: &str) -> (Self, Vec<String>) {
-        let (w, reports) = review_wait::setup_with(names, lanes, arrival);
+        let (w, reports) = arrival::setup_with(names, lanes, arrival);
         let root = w.directory.path().canonicalize().unwrap();
         let repo = root.join("builtin-checkout");
         let base = run(&repo, &["rev-parse", "main"]);

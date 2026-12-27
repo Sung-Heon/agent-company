@@ -28,7 +28,7 @@ fn handed_back(w: &Workspace) -> Vec<String> {
 #[cfg(target_os = "linux")]
 struct Member {
     w: Workspace,
-    stand: crate::delivery::Overlord,
+    stand: crate::overlord::Overlord,
     root: std::path::PathBuf,
     main: String,
     goal: String,
@@ -39,7 +39,7 @@ struct Member {
 impl Member {
     fn holding(held: usize) -> Self {
         let w = Workspace::new();
-        let stand = crate::delivery::Overlord::start(&w, vec![]);
+        let stand = crate::overlord::Overlord::start(&w, vec![]);
         crate::seat_loop::enable(&w);
         let main = start(&w);
         let goal = w.apply("goal", "worker-a", interpret(&w, &main));

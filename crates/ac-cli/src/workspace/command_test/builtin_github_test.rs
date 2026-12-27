@@ -1,8 +1,8 @@
 // serial_queue's helpers take Overlord and pane from here.
 use super::{
     Workspace,
-    delivery::{Overlord, pane, until},
-    import_records,
+    fixture::import_records,
+    overlord::{Overlord, pane, until},
 };
 use serde_json::json;
 use std::{path::Path, process::Command};

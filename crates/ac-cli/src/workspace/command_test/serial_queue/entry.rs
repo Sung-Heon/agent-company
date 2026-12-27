@@ -68,7 +68,7 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
 
 #[test]
 fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
-    let (mut w, _) = review_wait::setup_with(&["first"], true, "none");
+    let (mut w, _) = arrival::setup_with(&["first"], true, "none");
     let repo = w.directory.path().join("builtin-checkout");
     let task_of = |view: &Value, id: &str| -> Value {
         let mut tasks = view["journal"]["tasks"].as_array().unwrap().iter();

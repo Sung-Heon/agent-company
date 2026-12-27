@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn terminals_list_every_overlord_host_and_a_silent_one_holds_back_no_other() {
-    use super::delivery::{Overlord, pane};
+    use crate::overlord::{Overlord, pane};
     let mut w = Workspace::empty();
     let address =
         |w: &Workspace| std::fs::read_to_string(w.directory.path().join("overlord")).unwrap();
@@ -58,7 +58,7 @@ fn terminals_list_every_overlord_host_and_a_silent_one_holds_back_no_other() {
     );
     for (listener, _, _) in &silent {
         let (mut peer, _) = listener.accept().unwrap();
-        let (head, _) = super::delivery::whole_request(&mut peer).unwrap();
+        let (head, _) = crate::overlord::whole_request(&mut peer).unwrap();
         assert!(head.starts_with("get /api/sessions?watcher=1 "), "{head}");
         assert!(
             !head.contains("authorization") && !head.contains(commander.trim()),

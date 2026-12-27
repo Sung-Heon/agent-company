@@ -1,5 +1,5 @@
 use super::Workspace;
-use super::delivery::Overlord;
+use crate::overlord::Overlord;
 use serde_json::json;
 use std::process::Command;
 
@@ -28,7 +28,7 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
     w.stop();
     let stand = Overlord::start(
         &w,
-        vec![super::delivery::pane(
+        vec![crate::overlord::pane(
             "%1",
             "codex",
             "fixture-worker-a",
@@ -51,7 +51,7 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
         "commander",
         json!({"operation":"comment","thread":task,"body":"How far is it?"}),
     );
-    super::delivery::until("the closed pane", || {
+    crate::overlord::until("the closed pane", || {
         let seen = w.show()["delivery"]["receivers"].to_string();
         seen.contains("unmatched").then_some(())
     });

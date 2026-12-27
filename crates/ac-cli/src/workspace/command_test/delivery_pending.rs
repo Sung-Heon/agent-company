@@ -15,7 +15,7 @@ fn main_pending(view: &Value) -> Vec<Value> {
 #[test]
 fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_manual_reads() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-c", "idle", json!({"state_approx":true}))]);
-    super::super::delivery_relief::main_and_worker(&w, &thread);
+    super::super::main_and_worker(&w, &thread);
     let main_thread = w.apply(
         "main-intent",
         "commander",

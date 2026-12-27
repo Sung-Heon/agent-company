@@ -1,6 +1,7 @@
 //! Peer CLI readiness, model routes and evidence of automatic starts.
 use super::*;
-use crate::seat_tick_test::discovery::{enter, entry::{self, Case}};
+use crate::seat_entry::{enter, install};
+use crate::seat_tick_test::discovery::entry::{self, Case};
 
 fn peer_entry(case: Case) {
     let w = controller(&["fixture"], &[]);
@@ -28,8 +29,8 @@ fn a_changed_login_refuses_a_peer_entry_and_a_reading_that_expires_meanwhile_kee
 fn the_survey_board_reservation_and_launch_read_the_allowance_of_the_listed_models() {
     let w = controller(&["fixture"], &[]);
     let peer = Peer::new(&w);
-    crate::seat_tick_test::discovery::install(&peer.root, &peer.stand, "agy");
-    let at = time();
+    install(&peer.root, &peer.stand, "agy");
+    let at = now();
     let windows = |left: u64| json!([{"label":"5h","remaining":left,"resets_at":at / 1000 + 600},{"label":"7d","remaining":left,"resets_at":at / 1000 + 600}]);
     peer.stand.quotas(json!({"accounts":[{"id":"google:1a40d318853e04e906f7","provider":"google","gemini":true,
         "updated_at":at,"windows":windows(0),"other_windows":windows(70)}]}));
@@ -80,60 +81,6 @@ pub(super) fn check_delivery(w: &Workspace, task: &str) {
         assert_eq!(row["last"]["seat_start"], true);
     }
     fs::remove_file(path).unwrap();
-}
-
-/// One authenticated GET as the peer sends it, without decoding; ENCODING asks for compression.
-pub(super) fn get(w: &Workspace, key: &str, route: &str, encoding: &str) -> (u16, Vec<u8>) {
-    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-    let mut request = agent.get(format!("{}/api/{route}", w.endpoint)).header("authorization", format!("Bearer {}", key.trim()));
-    if !encoding.is_empty() {
-        request = request.header("accept-encoding", encoding);
-    }
-    let mut response = request.call().unwrap();
-    let status = response.status().as_u16();
-    (status, response.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap())
-}
-
-/// Check the compact reply against `/state` for this fixture's own session and take.
-pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
-    let key = fs::read_to_string(w.credential(name)).unwrap();
-    let (status, small) = get(w, &key, &format!("worker-facts?task={task}"), "");
-    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&small));
-    let (_, whole) = get(w, &key, "state", "");
-    let (facts, view): (Value, Value) = (serde_json::from_slice(&small).unwrap(), serde_json::from_slice(&whole).unwrap());
-    let find = |list: &Value, field: &str, id: &Value| list.as_array().unwrap().iter().find(|i| i[field] == *id).cloned();
-    let me = json!(name);
-    let entry = find(&view["journal"]["tasks"], "id", &json!(task));
-    let did = |list: &str, field: &str| entry.as_ref().is_some_and(|t| find(&t[list], field, &me).is_some());
-    let grant = find(&view["grants"], "id", &json!(format!("{name}-grant")));
-    let session = find(&view["sessions"], "id", &me).unwrap();
-    let assigned = view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task}));
-    let live_grant = grant.as_ref().is_some_and(|g| {
-        g["revoked_at"].is_null()
-            && g["issuer"] == "administration"
-            && g["scope"] == json!({"kind":"target","key":format!("task:{task}")})
-            && g["capabilities"] == json!(["work"])
-    });
-    let mut expected = json!({
-        "grant": grant.is_some(),
-        "taken": did("sorties", "owner"),
-        "reported": did("reports", "actor"),
-        "assigned": assigned,
-        "routed": live_grant && assigned,
-        "phase": entry.as_ref().map(|t| t["state"]["phase"].clone()).unwrap_or(Value::Null),
-        "provider_session": session["provider_session"],
-    });
-    if let Some(t) = entry.filter(|t| t["state"]["phase"] == "running")
-        && let Some(take) = find(&t["sorties"], "id", &t["current_sortie"])
-        && take["owner"] == me
-    {
-        expected["engine"] = session["engine"].clone();
-        expected["sortie"] = take;
-        // These Codex takes have had no native observation yet.
-        expected["idle"] = json!({"finished":0,"stage":null});
-    }
-    assert_eq!(facts, expected, "the compact reply must describe only this worker");
-    facts
 }
 
 #[path = "queue_pass_peer.rs"]

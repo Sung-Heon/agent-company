@@ -1,7 +1,6 @@
 use super::{Workspace, hook, said};
 use crate::{
     conversation::{binding, start},
-    delivery::delivery_relief::key,
     success,
 };
 #[path = "../../../../ac-threads/src/threads/owed_messages.rs"]
@@ -69,7 +68,7 @@ fn the_hook_sees_every_debt_the_board_shows_main_the_moment_it_exists() {
     let w = Workspace::new();
     let thread = start(&w);
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-worker-c","label":"worker-c"}));
-    key(&w, "worker-c");
+    w.issue_key("worker-c");
     let others = ["worker-b", "worker-c"];
     let intent = agree(&w, "worker-a", &others, "the commander's first message");
     assert_eq!(intent, 1);

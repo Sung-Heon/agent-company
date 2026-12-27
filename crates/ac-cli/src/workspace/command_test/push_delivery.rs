@@ -17,7 +17,7 @@ fn serve(listener: TcpListener, state: Arc<Mutex<Stand>>) {
             let Ok(mut stream) = stream else {
                 break;
             };
-            let Some((head, body)) = crate::delivery::whole_request(&mut stream) else {
+            let Some((head, body)) = crate::overlord::whole_request(&mut stream) else {
                 continue;
             };
             let response = if head.starts_with("post /api/push/readiness ") {
@@ -83,16 +83,7 @@ fn only_decisions_are_handed_off_and_an_unknown_outcome_is_not_retried() {
     w.start();
     for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
         w.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
-        assert!(
-            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "key"])
-                .arg(&w.store)
-                .arg(id)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+        w.issue_key(id);
     }
     let main = start(&w);
     let (_, task) = create_work(&w, &main);

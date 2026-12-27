@@ -19,13 +19,7 @@ fn accepted_for_main(w: &Workspace, thread: &str) -> String {
         "commander",
         json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}),
     );
-    let key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key"])
-        .arg(&w.store)
-        .arg("worker-c")
-        .output()
-        .unwrap();
-    assert!(key.status.success());
+    w.issue_key("worker-c");
     let task = w.apply(
         "nudges",
         "commander",

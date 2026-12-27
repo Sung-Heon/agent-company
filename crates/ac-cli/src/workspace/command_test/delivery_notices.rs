@@ -1,5 +1,5 @@
 use super::*;
-use super::delivery_relief::{delivered, install_main, receive, register, rotate_main, taken_by_b};
+use super::delivery_relief::{delivered, receive, rotate_main, taken_by_b};
 
 fn notice_to_main(w: &Workspace, stand: &Overlord, message: &str, details: &[&str]) {
     let from = Instant::now();

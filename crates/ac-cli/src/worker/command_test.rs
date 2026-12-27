@@ -31,6 +31,23 @@ fn serve(ready: Arc<AtomicUsize>) -> u16 {
 }
 
 fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
+    listen(move |n, _| as_wake(&body(n)))
+}
+
+fn serve_overlord() -> u16 {
+    listen(|_, request| {
+        if !request.starts_with("get /api/quotas ") {
+            return br#"{"self":"host-a","peers":[]}"#.to_vec();
+        }
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+        let account = |provider: &str| json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":75}]});
+        json!({"accounts":[account("codex"),account("claude")]})
+            .to_string()
+            .into_bytes()
+    })
+}
+
+fn listen(body: impl Fn(usize, &str) -> Vec<u8> + Send + 'static) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -41,7 +58,7 @@ fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
                 seen.push(byte[0]);
             }
-            let body = as_wake(&body(n));
+            let body = body(n, &String::from_utf8_lossy(&seen).to_ascii_lowercase());
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -83,7 +100,7 @@ fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
             let _ = fs::write(root.join(file), login);
         }
     }
-    let overlord = admission::serve_overlord();
+    let overlord = serve_overlord();
     let (bin, rest) = (root.join("bin"), std::env::var("PATH").unwrap());
     let path = format!("{}:{rest}", bin.display());
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));

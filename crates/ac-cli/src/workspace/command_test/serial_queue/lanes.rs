@@ -108,7 +108,7 @@ fn when_both_pass_one_merges_and_the_other_is_checked_and_judged_again_on_new_ma
     ] {
         fs::write(q.root.join("builtin-landing"), refused).unwrap();
         q.restart();
-        review_wait::deliver(&mut q.w, &q.repo, name, "main", &[name]);
+        arrival::deliver(&mut q.w, &q.repo, name, "main", &[name]);
         q.restart();
         q.logged("Landing serves only the ac queue");
     }

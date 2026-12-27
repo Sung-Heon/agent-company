@@ -2,17 +2,14 @@ use super::Workspace;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
-#[path = "conversation_helpers.rs"]
-mod conversation_helpers;
-#[path = "handoff.rs"]
-mod handoff;
-use conversation_helpers::{commission_main, create_mission, upload_image};
 #[path = "decisions.rs"]
 mod decisions;
 #[path = "first_read.rs"]
 mod first_read;
 #[path = "grounds.rs"]
 mod grounds;
+#[path = "handoff.rs"]
+mod handoff;
 #[path = "install_question.rs"]
 mod install_question;
 #[path = "intent.rs"]
@@ -33,6 +30,27 @@ mod push_delivery;
 mod push_events;
 #[path = "question_premise.rs"]
 mod question_premise;
+pub(crate) fn upload_image(w: &Workspace) -> Value {
+    let path = w.directory.path().join("fixture.png");
+    fs::write(&path, b"\x89PNG\r\n\x1a\nfixture").unwrap();
+    super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "upload-image", &w.endpoint])
+            .arg(w.credential("commander"))
+            .arg(path)
+            .output()
+            .unwrap(),
+    )
+}
+pub(crate) fn create_mission(w: &Workspace, main: &str) -> String {
+    w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+pub(crate) fn commission_main(w: &Workspace, id: &str) {
+    w.apply(id,"commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
+}
 pub(super) fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     commission_main(w, "commission");

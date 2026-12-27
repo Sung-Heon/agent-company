@@ -2,7 +2,7 @@ use super::*;
 
 use crate::fixture::without_messages;
 
-use super::delivery_relief::{delivered, main_and_worker, receive};
+use super::delivery_relief::{delivered, receive};
 
 #[test]
 fn progress_stays_in_history_across_assignment_and_return() {

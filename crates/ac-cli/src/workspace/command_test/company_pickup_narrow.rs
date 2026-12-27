@@ -6,7 +6,7 @@ use std::{os::unix::fs::PermissionsExt, process::Command};
 #[test]
 fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     let w = Workspace::new();
-    let stand = crate::delivery::Overlord::start(&w, vec![]);
+    let stand = crate::overlord::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     w.open();
     let apply = |key: &str, actor: &str, command: Value| w.apply(key, actor, command);

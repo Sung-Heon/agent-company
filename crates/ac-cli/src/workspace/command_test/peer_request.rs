@@ -1,7 +1,7 @@
 use super::{Workspace, hook, said};
 use crate::{
     conversation::{binding, start},
-    delivery::{delivery_relief::key, say},
+    delivery::say,
     success,
 };
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ fn peer_requests_survive_receipt_and_handoff_without_displacing_commander_input(
     let w = Workspace::new();
     let thread = start(&w);
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}));
-    key(&w, "worker-c");
+    w.issue_key("worker-c");
     let send = |actor: &str, id: &str, args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .arg("workspace")
@@ -99,7 +99,7 @@ fn peer_requests_survive_receipt_and_handoff_without_displacing_commander_input(
 
 #[test]
 fn assigning_the_requester_moves_only_the_commander_debt() {
-    use crate::delivery::{Overlord, pane};
+    use crate::overlord::{Overlord, pane};
     let mut w = Workspace::new();
     w.stop();
     let stand = Overlord::start(&w, vec![]);

@@ -1,8 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::{
-    conversation::Workspace,
-    delivery::{Overlord, worker_helpers::age_take},
-};
+use crate::{conversation::Workspace, delivery::worker_helpers::age_take, overlord::Overlord};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -100,8 +97,6 @@ impl Machine {
     }
 }
 
-use crate::fixture::expected;
-
 fn switch(w: &Workspace, version: u64, enabled: bool, skip: &[&str]) {
     w.apply(
         &format!("switch-{version}"),
@@ -134,7 +129,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         w.apply(
             key,
             "worker-a",
-            json!({"operation":"take","task":task,"expected":expected(&w, task)}),
+            json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
         );
     }
     let root = w.directory.path().to_path_buf();
@@ -241,7 +236,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     fs::write(
         &request,
         json!({"key":"turn-take","command":{"operation":"take","task":"ws-third-task",
-            "expected":expected(&w, "ws-third-task")}})
+            "expected":w.basis_for("ws-third-task")}})
         .to_string(),
     )
     .unwrap();

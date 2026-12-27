@@ -80,10 +80,7 @@ fn pass(w: &Workspace) -> Value {
 
 pub(in super::super) fn register_starter(w: &Workspace) {
     w.apply("starter", "commander", json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}));
-    let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key", w.store.to_str().unwrap(), STARTER])
-        .output();
-    assert!(keyed.unwrap().status.success());
+    w.issue_key(STARTER);
 }
 
 fn fixture() -> (Workspace, Overlord, PathBuf) {

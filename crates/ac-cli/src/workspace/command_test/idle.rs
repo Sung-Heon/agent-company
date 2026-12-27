@@ -1,4 +1,4 @@
-use super::{super::Workspace, sql, started, until};
+use super::{super::Workspace, counter, sql, started, until};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -65,37 +65,6 @@ fn push_route_changes_refresh_the_board_even_at_constant_registration_count() {
     assert_eq!(view["push_devices"], 1);
     assert_eq!(view["push_decisions"], 1);
     assert!(!view.to_string().contains("push.example.test"));
-}
-
-pub(super) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> Value {
-    let version = counter(w);
-    let mut last = None;
-    until(detail.unwrap_or(word), || {
-        // Only a commit can change the saved observation. Sample before show to keep racing writes visible.
-        let now = version();
-        if last.replace(now) == Some(now) {
-            return None;
-        }
-        w.show()["delivery"]["receivers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| {
-                r["session"] == "worker-a"
-                    && r["receiver"] == word
-                    && detail.is_none_or(|d| r["detail"] == d)
-            })
-            .cloned()
-    })
-}
-
-fn counter(w: &Workspace) -> impl Fn() -> i64 {
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.busy_timeout(Duration::from_secs(5)).unwrap();
-    move || {
-        db.query_row("PRAGMA data_version", [], |r| r.get(0))
-            .unwrap()
-    }
 }
 
 #[cfg(target_os = "linux")]
