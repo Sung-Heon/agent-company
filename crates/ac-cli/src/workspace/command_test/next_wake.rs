@@ -7,7 +7,7 @@ use std::process::Command;
 
 fn wake(
     w: &Workspace,
-    stand: &crate::delivery::Overlord,
+    stand: &crate::overlord::Overlord,
     root: &std::path::Path,
     actor: &str,
 ) -> Value {
@@ -90,7 +90,7 @@ fn select(w: &Workspace, actor: &str) -> Value {
 #[test]
 fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_takes_it() {
     let w = Workspace::new();
-    let stand = crate::delivery::Overlord::start(&w, vec![]);
+    let stand = crate::overlord::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     let wakes = tempfile::tempdir().unwrap();
     wake_fixture(wakes.path());
@@ -329,7 +329,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     w.apply(
         "revise-away",
         "commander",
-        json!({"operation":"revise","task":task,"expected":super::expected(&w,&task),
+        json!({"operation":"revise","task":task,"expected":w.basis_for(&task),
         "title":"Another result","requirements":"1. Check a different result",
         "consumer":"commander","reason":"Change the planned outcome"}),
     );
@@ -380,7 +380,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     w.apply(
         "revise-reopened-away",
         "commander",
-        json!({"operation":"revise","task":new,"expected":super::expected(&w,new),
+        json!({"operation":"revise","task":new,"expected":w.basis_for(new),
         "title":"Another result","requirements":"1. Check a third result",
         "consumer":"commander","reason":"Change the planned outcome"}),
     );

@@ -10,10 +10,10 @@ fn a_merge_that_main_has_moved_past_is_installed_once_unless_a_newer_build_holds
         q.wait("merge request", || q.sent().is_some());
         let (merge, tree) = q.merge_of(&first);
         let hand = ["commit-tree", &tree, "-p", &merge, "-m", "By hand"];
-        let newer = run(&q.repo, &hand);
+        let newer = git(&q.repo, &hand);
         let current = q.w.store.join("runtime/current");
         if newer_runs {
-            run(&q.repo, &["merge", "-q", "--ff-only", &newer]);
+            git(&q.repo, &["merge", "-q", "--ff-only", &newer]);
             fs::create_dir_all(&current).unwrap();
             fs::write(current.join("revision"), &newer).unwrap();
         }

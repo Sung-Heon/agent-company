@@ -13,6 +13,11 @@
           "name": "Browser source cannot depend on test or build entry points",
           "pattern": "src/**",
           "deny": ["tests/**", "render.ts", "*.config.ts"]
+        },
+        {
+          "name": "Plain modules cannot depend on components",
+          "pattern": "src/**/*.ts",
+          "deny": ["src/**/*.svelte"]
         }
       ]
     }

@@ -1,22 +1,29 @@
-use super::independent_inbox_test::inbox_tasks;
 use super::*;
 use std::process::Command;
 
 pub(super) const AUTHORITY: &str = "lacks authority";
 pub(super) const CONSUMER: &str = "must be the consumer";
 
+pub(crate) fn inbox_tasks(w: &Workspace, who: &str) -> Vec<String> {
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "inbox"])
+        .arg(&w.endpoint)
+        .arg(w.credential(who))
+        .arg(who)
+        .output()
+        .unwrap();
+    let view: Value = serde_json::from_slice(&out.stdout).unwrap();
+    view["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 pub(super) fn session(w: &Workspace, id: &str) {
     w.apply(&format!("register-{id}"),"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(id)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    w.issue_key(id);
 }
 
 pub(super) fn grant(w: &Workspace, key: &str, who: &str, task: &str, capabilities: Value) {

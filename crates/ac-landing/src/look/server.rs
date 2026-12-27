@@ -1,4 +1,5 @@
-use super::{CaptureFailure, Result};
+use super::failure::CaptureFailure;
+use crate::Result;
 #[cfg(not(target_os = "linux"))]
 use std::process::Stdio;
 use std::{

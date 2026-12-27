@@ -3,22 +3,13 @@ use super::{
     duty::{main, posts_by, stored, until},
 };
 use serde_json::{Value, json};
-use std::{
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const TITLES: [&str; 2] = ["first check", "second check"];
 
 fn register(w: &Workspace, id: &str) {
     w.apply(id,"commander",json!({"operation":"register","session":id,"engine":"watch","provider_session":format!("fixture-{id}"),"label":id}));
-    let key = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key"])
-        .arg(&w.store)
-        .arg(id)
-        .output()
-        .unwrap();
-    assert!(key.status.success());
+    w.issue_key(id);
 }
 
 /// A whole-set report; `valid` seconds of validity, three to become an outage, four to settle.

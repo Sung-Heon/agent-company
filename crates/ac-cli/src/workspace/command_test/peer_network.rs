@@ -1,22 +1,6 @@
 //! Change the peer restriction after the controller has committed a reply.
 use super::*;
 
-pub(super) fn command(peer: &Peer, w: &Workspace) -> Vec<String> {
-    let mut command = host_command(w, "fixture");
-    if peer.root.join("change-path").exists() {
-        command.splice(0..0, [
-            "/bin/sh".into(), "-ec".into(), r#"
-change=$1
-shift
-"$@"
-if test -s "$change"; then : > "$change"; else : > "$0"; fi"#.into(),
-            peer.store.join("network-hold").display().to_string(),
-            peer.root.join("change-path").display().to_string(),
-        ]);
-    }
-    command
-}
-
 #[test]
 fn restriction_during_reserve_and_replay_then_one_start() {
     let w = controller(&["fixture", "other"], &["second"]);
@@ -90,11 +74,6 @@ fn restriction_during_reserve_and_replay_then_one_start() {
     assert_eq!(peer.follow(&w)["act"], "register");
     assert!(key.exists());
     assert_eq!(peer.stand.posts(201).len(), 1);
-}
-
-// Git itself creates the restriction while preparing the worktree, after the reservation.
-pub(super) fn trace(peer: &Peer) -> Option<(&'static str, PathBuf)> {
-    peer.root.join("hold-on-git").exists().then(|| ("GIT_TRACE", peer.store.join("network-hold")))
 }
 
 #[test]

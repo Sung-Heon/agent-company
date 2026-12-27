@@ -1,13 +1,22 @@
 use super::{Result, bounded, bounded_for, oid};
 use crate::slots::{git::command, line};
 use std::{
-    env,
+    env, fs,
+    io::Write,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
 };
 
 pub(super) const PENDING: &str = ".git/ac-landing-pending";
+
+pub(super) fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
+    let mut file = fs::File::create_new(path)?;
+    writeln!(file, "{value}")?;
+    file.sync_all()?;
+    fs::File::open(path.parent().ok_or("Missing reservation directory")?)?.sync_all()?;
+    Ok(())
+}
 
 pub(super) fn primary() -> Result<PathBuf> {
     let repo = PathBuf::from(env::var("AC_LANDING_GITHUB_CHECKOUT")?).canonicalize()?;
