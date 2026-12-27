@@ -1,4 +1,4 @@
-use super::{Delivery, NOW, Receiver, Result, generated, overlord};
+use super::{Delivery, Receiver, Result, generated, observation::NOW, overlord};
 use rusqlite::Connection;
 
 pub mod reach;

@@ -1,7 +1,5 @@
-use super::undo::undo_failed_problem;
-use super::{
-    Attempt, Delivery, Notices, Refusal, UNREAD, Unread, View, WATCHED, pending, recorded, unseen,
-};
+use super::{Attempt, Delivery, Notices, Refusal, UNREAD, Unread, View, pending, recorded, unseen};
+use super::{backlog::WATCHED, undo::undo_failed_problem};
 use crate::journal::store::{MIGRATIONS, begin};
 use rusqlite::Connection;
 use serde_json::json;
