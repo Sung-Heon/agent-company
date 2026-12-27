@@ -1,4 +1,4 @@
-import { segment } from '../repository.generated.ts';
+import { segment } from './repository.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from '../journal/journal.ts';
 import { safeLink, type ImageRef } from '../shared/basics.ts';
 import { oneLine } from '../shared/messageText.ts';

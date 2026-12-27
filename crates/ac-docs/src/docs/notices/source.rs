@@ -260,7 +260,7 @@ pub fn audit_source(
                         &mut issues,
                         file,
                         line_at(&chars, i),
-                        "<Notice> needs a static id from src/notices.json".into(),
+                        "<Notice> needs a static id from src/shared/notices.json".into(),
                     ),
                     Some((_, value, offset)) => {
                         let position = i + 1 + k + offset;
@@ -273,7 +273,9 @@ pub fn audit_source(
                                         &mut issues,
                                         file,
                                         line_at(&chars, position),
-                                        format!("<Notice id=\"{id}\"> is not in src/notices.json"),
+                                        format!(
+                                            "<Notice id=\"{id}\"> is not in src/shared/notices.json"
+                                        ),
                                     );
                                 }
                             }
@@ -427,7 +429,7 @@ pub fn audit_source(
                 1 + source[..found.get(0).unwrap().start()]
                     .matches('\n')
                     .count(),
-                format!("data-notice=\"{id}\" is not in src/notices.json"),
+                format!("data-notice=\"{id}\" is not in src/shared/notices.json"),
             );
         }
     }

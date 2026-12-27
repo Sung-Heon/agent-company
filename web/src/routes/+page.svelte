@@ -15,7 +15,7 @@
   import Notice from '../shared/Notice.svelte';
   import Sidebar from '../page/Sidebar.svelte';
   import RailPanel from '../worker/RailPanel.svelte';
-  import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated.ts';
+  import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../threads/compose.generated.ts';
   import QuestionCard from '../threads/QuestionCard.svelte'; import { chosen } from '../threads/answer-target.svelte.ts'; import { composing, forgetHeld, spend } from '../threads/drafts.svelte.ts';
   import Composer from '../threads/Composer.svelte';
   import Decisions from '../board/Decisions.svelte'; import DecisionPush from '../page/DecisionPush.svelte';

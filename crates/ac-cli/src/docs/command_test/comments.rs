@@ -365,7 +365,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     let excluded = tempfile::tempdir().unwrap();
     let only_excluded = Tree(excluded.path());
     only_excluded.write("docs/design/placeholder.txt", "x\n");
-    only_excluded.write("web/src/repository.generated.ts", "// generated\n");
+    only_excluded.write("web/src/threads/repository.generated.ts", "// generated\n");
     only_excluded.write("vendor/overlord/web/src/A.svelte", "<!-- vendor -->\n");
     let (passed, stdout) = only_excluded.run();
     assert!(passed, "generated and vendor files without git: {stdout}");

@@ -369,6 +369,6 @@ def rustSource : String :=
 
 def outputs : List (String × String) := [
   ("crates/ac-board/src/board/generated.rs", rustSource),
-  ("web/src/board.generated.ts", tsSource)]
+  ("web/src/board/board.generated.ts", tsSource)]
 
 end AcBoard

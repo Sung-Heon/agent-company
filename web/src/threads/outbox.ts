@@ -1,4 +1,4 @@
-import { echo, keyAction } from '../compose.generated.ts';
+import { echo, keyAction } from './compose.generated.ts';
 import type { ImageRef } from '../shared/basics.ts';
 import { targetKey, type Draft, type ThreadsState } from './threads.ts';
 

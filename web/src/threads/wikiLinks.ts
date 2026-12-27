@@ -1,4 +1,4 @@
-import { inferPage } from '../repository.generated.ts';
+import { inferPage } from './repository.generated.ts';
 import { oneLine } from '../shared/messageText.ts';
 import { labelOf } from './boardScope.ts';
 import { addressOf, placeOf, threadTitle, type ThreadsListing, type Question } from './threads.ts';
