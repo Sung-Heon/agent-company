@@ -1,16 +1,13 @@
 use super::super::delivery::overlord;
-use super::{Actor, ApiResult, App, Arc, Extension, Json, State, StatusCode, blocking, json};
+use super::{Actor, ApiResult, App, Arc, Extension, State, blocking, commander, json, leads};
+
+const TERMINALS: &str = "Only the commander can view terminals.";
 
 pub(super) async fn snapshot(
     State(app): State<Arc<App>>,
-    Extension(Actor(actor)): Extension<Actor>,
+    Extension(actor): Extension<Actor>,
 ) -> ApiResult {
-    if actor != "commander" {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({"error":"Only the commander can view terminals."})),
-        ));
-    }
+    commander(&actor, TERMINALS)?;
     blocking(move || {
         let (base, _) = app.overlord.as_ref().ok_or("overlord is not configured")?;
         let hosts = overlord::hosts(base)?;
@@ -40,14 +37,9 @@ pub(super) async fn snapshot(
 
 pub(super) async fn quotas(
     State(app): State<Arc<App>>,
-    Extension(Actor(actor)): Extension<Actor>,
+    Extension(actor): Extension<Actor>,
 ) -> ApiResult {
-    if actor != "commander" {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({"error":"Only the commander can view terminals."})),
-        ));
-    }
+    commander(&actor, TERMINALS)?;
     blocking(move || {
         let (base, _) = app.overlord.as_ref().ok_or("overlord is not configured")?;
         let snapshot = overlord::quotas(base)?;
@@ -65,15 +57,10 @@ pub(super) struct Interval {
 
 pub(super) async fn usage(
     State(app): State<Arc<App>>,
-    Extension(Actor(actor)): Extension<Actor>,
+    Extension(actor): Extension<Actor>,
     super::Query(interval): super::Query<Interval>,
 ) -> ApiResult {
-    if actor != "commander" {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({"error":"Commander only"})),
-        ));
-    }
+    commander(&actor, "Commander only")?;
     blocking(move || {
         let home = std::env::var_os("HOME").ok_or("no home")?;
         super::super::worker::usage::report(
@@ -102,8 +89,7 @@ pub(super) async fn reach(
 ) -> ApiResult {
     blocking(move || {
         let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
-        let main = super::super::lifecycle::main_session(&db)?;
-        if actor != "commander" && main.as_deref() != Some(actor.as_str()) {
+        if !leads(&db, &actor)? {
             return Err("Only the commander and the current main read every machine".into());
         }
         let seat = super::super::worker::seat_settings::settings(&db)?;

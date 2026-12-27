@@ -1,13 +1,13 @@
 use super::super::response_perf::RawBytes;
-use super::{Arc, Failure, IntoResponse, Ready, Response, StatusCode, Value, broken, json};
+use super::{Arc, Failure, IntoResponse, Json, Ready, Response, StatusCode, broken, json};
 
 pub(super) fn still_building() -> Failure {
     let body = json!({"building": true, "error": "The board is still being prepared; it is read again shortly."});
-    (StatusCode::SERVICE_UNAVAILABLE, body)
+    (StatusCode::SERVICE_UNAVAILABLE, Json(body))
 }
 
-pub(in crate::workspace::server) fn building(status: StatusCode, body: &Value) -> bool {
-    status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
+pub(in crate::workspace::server) fn building((status, body): &Failure) -> bool {
+    *status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
 }
 
 pub(super) fn takes_gzip(headers: &axum::http::HeaderMap) -> bool {

@@ -18,11 +18,7 @@ pub(super) async fn read(
     .await
     {
         Ok(Ok((mime, bytes))) => ([("content-type", mime)], bytes).into_response(),
-        Ok(Err(error)) => (StatusCode::CONFLICT, Json(json!({"error":error}))).into_response(),
-        Err(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":"Image read unavailable"})),
-        )
-            .into_response(),
+        Ok(Err(error)) => refused(StatusCode::CONFLICT, &error).into_response(),
+        Err(_) => broken("Image read unavailable").into_response(),
     }
 }

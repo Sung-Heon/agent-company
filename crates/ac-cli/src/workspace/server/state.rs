@@ -1,6 +1,7 @@
 use super::{
-    Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, first, json, reading, response_perf::BuildTime, share, store, views,
+    Actor, App, Arc, Extension, Failure, IntoResponse, Json, Query, Response, State, StatusCode,
+    Value, blocking, blocking_value, first, json, reading, refused, response_perf::BuildTime,
+    share, store, views,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -313,7 +314,7 @@ pub(super) async fn snapshot(
     Extension(actor): Extension<Actor>,
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
-) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+) -> std::result::Result<Response, Failure> {
     if selection.select == Some(true) {
         return blocking(move || store::selection_view(&app.root, &actor.0))
             .await
@@ -332,11 +333,9 @@ pub(super) async fn snapshot(
                 && !matches!(name, "schema" | "actor" | "journal" | "omitted")
         };
         if !whole || !omit.split(',').all(named) {
-            return Err((
+            return Err(refused(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(
-                    json!({"error":"omit names top-level sections of the whole snapshot other than schema, actor and journal, and takes no other selection"}),
-                ),
+                "omit names top-level sections of the whole snapshot other than schema, actor and journal, and takes no other selection",
             ));
         }
     }
@@ -352,7 +351,7 @@ pub(super) async fn snapshot(
         return share::wake(app, actor, &headers).await;
     }
     if headers.get("ac-view").is_some_and(|view| view == "stats") {
-        return Err((StatusCode::GONE, Json(json!({"error":"reload the page"}))));
+        return Err(refused(StatusCode::GONE, "reload the page"));
     }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match (
@@ -392,16 +391,16 @@ pub(super) async fn snapshot(
         let refresh = kind == "board" && screen.refresh;
         let screen = if refresh { screen } else { Default::default() };
         let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {
-            Ok(read) => read,
-            Err((status, body)) if views::building(status, &body) => {
+            Err(failure) if views::building(&failure) => {
                 let later = [("retry-after", "1"), ("cache-control", "no-store")];
                 let spent = BuildTime::since(started);
-                return Ok((status, later, Extension(spent), Json(body)).into_response());
+                let (status, body) = failure;
+                return Ok((status, later, Extension(spent), body).into_response());
             }
-            Err(failure) => return Err(views::refuse(failure)),
+            read => read?,
         };
-        let answer = app.views.answer(&actor.0, ready, known, &headers).await;
-        let mut response = answer.map_err(views::refuse)?;
+        let answer = app.views.answer(&actor.0, ready, known, &headers);
+        let mut response = answer.await?;
         if stale {
             let one = axum::http::HeaderValue::from_static("1");
             response.headers_mut().insert("ac-stale", one);
@@ -413,13 +412,9 @@ pub(super) async fn snapshot(
     if matches!(kind, "full" | "look") {
         return share::read(app, actor, selection, kind, known, screen, &headers).await;
     }
-    let turn = match kind {
-        "first" | "board" => Some(app.views.turn(kind).await),
-        _ => None,
-    };
+    let turn = app.views.turn(kind).await;
     let (tag, view) = blocking_value(move || {
-        let under = turn.as_ref().map_or(Under::Alone, Under::Turn);
-        let known = known.as_deref();
+        let (known, under) = (known.as_deref(), Under::Turn(&turn));
         build(&app, &actor, &selection, kind, known, &screen, under)
     })
     .await?;

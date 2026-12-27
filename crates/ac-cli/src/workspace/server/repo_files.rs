@@ -1,5 +1,5 @@
 use super::{
-    Actor, ApiResult, App, Arc, Extension, Json, Query, State, StatusCode, blocking, json,
+    Actor, ApiResult, App, Arc, Extension, Query, State, StatusCode, blocking, json, refused,
 };
 use serde::Deserialize;
 
@@ -34,10 +34,8 @@ pub(super) async fn read(
 
 async fn serve(app: Arc<App>, actor: String, request: Request, read: bool) -> ApiResult {
     if !super::super::repositories::generated::file_access(actor == "commander", true, true) {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({"error":"Only the commander can read repository files."})),
-        ));
+        let text = "Only the commander can read repository files.";
+        return Err(refused(StatusCode::FORBIDDEN, text));
     }
     blocking(move || access(&app, &request, read)).await
 }

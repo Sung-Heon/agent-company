@@ -1,13 +1,10 @@
 use super::state::{ScreenHeaders, Selection, Under, VARY, build};
-use super::views::{self, Failure, Ready, Views, broken, refuse, respond};
+use super::views::{self, Ready, Views, respond};
 use super::{
-    Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, blocking, blocking_value,
-    failure,
+    Actor, App, Arc, Failure, IntoResponse, Response, StatusCode, blocking, blocking_value, broken,
+    failed, leads,
 };
-use crate::workspace::{
-    lifecycle,
-    store::{self, WakeReads, WorkerRows},
-};
+use crate::workspace::store::{self, WakeReads, WorkerRows};
 use std::{
     collections::HashMap,
     sync::{Mutex, Weak},
@@ -171,7 +168,7 @@ pub(super) async fn workers(
     actor: Actor,
     loops: Loops,
     headers: &axum::http::HeaderMap,
-) -> Result<Response, (StatusCode, Json<Value>)> {
+) -> Result<Response, Failure> {
     let Some(rows) = loops.asked() else {
         return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
@@ -199,17 +196,17 @@ pub(super) async fn workers(
         Ok(answer)
     })
     .await?;
-    respond(answer, None, headers).await.map_err(refuse)
+    respond(answer, None, headers).await
 }
 
 pub(super) async fn wake(
     app: Arc<App>,
     actor: Actor,
     headers: &axum::http::HeaderMap,
-) -> Result<Response, (StatusCode, Json<Value>)> {
+) -> Result<Response, Failure> {
     let key = format!("wake {:?}", actor.0);
     let (opened, source) = (app.clone(), app.clone());
-    let open = move || WakeReads::open(&opened.root).map_err(|e| failure(e.as_ref()));
+    let open = move || WakeReads::open(&opened.root).map_err(failed);
     let build = move |reads: &WakeReads| {
         let view = reads.view(&source.root, &actor.0);
         view.and_then(|view| {
@@ -220,13 +217,11 @@ pub(super) async fn wake(
             Ready::new(tag, &view)
         })
         .map(Arc::new)
-        .map_err(|e| failure(e.as_ref()))
+        .map_err(failed)
     };
     let asked = (key.as_str(), false, Instant::now());
     let answer = app.share.read_over(&app.share.wakes, asked, open, build);
-    respond(answer.await.map_err(refuse)?, None, headers)
-        .await
-        .map_err(refuse)
+    respond(answer.await?, None, headers).await
 }
 
 pub(super) async fn read(
@@ -237,7 +232,7 @@ pub(super) async fn read(
     known: Option<String>,
     screen: ScreenHeaders,
     headers: &axum::http::HeaderMap,
-) -> Result<Response, (StatusCode, Json<Value>)> {
+) -> Result<Response, Failure> {
     let arrived = Instant::now();
     let key = format!("{kind} {:?} {selection:?} {screen:?}", actor.0);
     let asked = (
@@ -249,8 +244,7 @@ pub(super) async fn read(
     let (lead, same) = blocking_value(move || {
         let (app, actor, selection, screen) = asked;
         let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
-        let lead = actor.0 == "commander"
-            || lifecycle::main_session(&db)?.as_deref() == Some(actor.0.as_str());
+        let lead = leads(&db, &actor.0)?;
         let Some(known) = known else {
             return Ok((lead, None));
         };
@@ -283,12 +277,10 @@ pub(super) async fn read(
         )
         .and_then(|(tag, view)| Ready::new(tag, &view.ok_or("Missing view")?))
         .map(Arc::new)
-        .map_err(|e| failure(e.as_ref()))
+        .map_err(failed)
     };
-    let answer = app.share.read(&key, lead, arrived, make).await;
-    respond(answer.map_err(refuse)?, None, headers)
-        .await
-        .map_err(refuse)
+    let answer = app.share.read(&key, lead, arrived, make).await?;
+    respond(answer, None, headers).await
 }
 
 #[cfg(test)]
