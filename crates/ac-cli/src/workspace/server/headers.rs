@@ -91,16 +91,12 @@ pub(super) async fn apply(
     response
 }
 
-pub(super) async fn page(
-    app: std::sync::Arc<super::App>,
-    index: Vec<u8>,
-    headers: axum::http::HeaderMap,
-) -> axum::response::Response {
-    if text(&headers, "accept").is_some_and(|accept| accept.contains("text/html")) {
-        app.views.opened();
+pub(super) fn page(views: &super::views::Views, index: Vec<u8>, headers: &HeaderMap) -> Response {
+    if text(headers, "accept").is_some_and(|accept| accept.contains("text/html")) {
+        views.opened();
         axum::response::Html(index).into_response()
     } else {
-        axum::http::StatusCode::NOT_FOUND.into_response()
+        StatusCode::NOT_FOUND.into_response()
     }
 }
 

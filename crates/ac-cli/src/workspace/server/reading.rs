@@ -1,7 +1,7 @@
 use super::{Actor, ApiResult, App, Arc, Extension, Json, State, blocking, json};
 use crate::{
     journal, storage,
-    workspace::{Result, wiki},
+    workspace::{Result, conversation, threads, types::Question, wiki},
 };
 use axum::extract::Path as Route;
 use serde::Deserialize;
@@ -40,6 +40,41 @@ pub(super) async fn read_proposal(
         let html = wiki::render(&proposal.content, false)?;
         Ok(json!({"id": proposal.id, "thread": proposal.thread, "digest": proposal.digest, "content": proposal.content, "html": html}))
     }).await
+}
+
+pub(super) async fn evidence(State(app): State<Arc<App>>, Route(id): Route<String>) -> ApiResult {
+    blocking(move || {
+        let page = asked(&app.root, &id)?.evidence_html;
+        if page.len() > 262144 {
+            return Err("Evidence page exceeds its read limit".into());
+        }
+        Ok(json!({"evidence_html": page}))
+    })
+    .await
+}
+
+pub(super) async fn table(State(app): State<Arc<App>>, Route(id): Route<String>) -> ApiResult {
+    blocking(move || {
+        let q = asked(&app.root, &id)?;
+        let (_, whole) = conversation::split_rule_changes(&q.rule_changes);
+        let html = wiki::markdown_grounds(whole.ok_or("No whole table")?);
+        Ok(json!({"evidence_html": html}))
+    })
+    .await
+}
+
+fn asked(root: &Path, id: &str) -> Result<Question> {
+    journal::store::validate_key(id)?;
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let q: Question = journal::store::load(
+        &db,
+        "SELECT document FROM workspace_questions WHERE id=?1",
+        id,
+    )?;
+    if !threads::all(&db)?.iter().any(|t| t.id == q.thread) {
+        return Err("Evidence unavailable".into());
+    }
+    Ok(q)
 }
 
 /// GET handler: one published page's text as JSON.

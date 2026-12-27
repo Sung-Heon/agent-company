@@ -65,7 +65,6 @@ pub(super) struct App {
     direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
     share: share::Share,
     views: views::Views,
-    response_perf: response_perf::Monitor,
 }
 
 pub(super) const CHECKS: Checks = Checks {
@@ -146,7 +145,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         direct: std::sync::Mutex::new(None),
         share: share::Share::beside(&views),
         views,
-        response_perf: response_perf::Monitor::start(root),
     });
     state.mark(Mark::Startup)?;
     every(
@@ -202,7 +200,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             super::terminal::sync::run(store, super::recorded_deliveries, super::delivery::given)
         },
     );
-    push::start(state.clone());
+    push::schedule::start(state.clone());
     let resume_endpoint = local.clone();
     clock::every_beside(
         "resume",
@@ -219,9 +217,21 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         super::tailscale::tick,
     );
     clock::landing(&state);
-    let (kept, opened) = (state.clone(), state.clone());
+    let (kept, opened) = (state.clone(), state.views.clone());
+    let monitor = response_perf::Monitor::start(root);
     let api = Router::new()
-        .merge(response_perf::routes(&state))
+        .route(
+            "/state",
+            response_perf::observed(get(state::snapshot), &monitor),
+        )
+        .route(
+            "/response-performance",
+            response_perf::report(&monitor, false),
+        )
+        .route(
+            "/response-performance/trend",
+            response_perf::report(&monitor, true),
+        )
         .route("/sidebar", get(sidebar::snapshot))
         .route("/reach", get(sidebar::reach))
         .route("/connect", get(connect::choices).post(connect::connect))
@@ -242,8 +252,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/hook-claims", post(hook_claim))
         .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
-        .route("/evidence/{id}", get(super::evidence::read))
-        .route("/evidence/{id}/table", get(super::evidence::table))
+        .route("/evidence/{id}", get(reading::evidence))
+        .route("/evidence/{id}/table", get(reading::table))
         .route(
             "/proposals/{id}",
             get(reading::read_proposal).layer(CompressionLayer::new()),
@@ -264,8 +274,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let files = ServeDir::new(assets).fallback(get(move |fields| {
-        headers::page(opened.clone(), index.clone(), fields)
+    let files = ServeDir::new(assets).fallback(get(async move |fields: axum::http::HeaderMap| {
+        headers::page(&opened, index.clone(), &fields)
     }));
     let app = Router::new()
         .nest("/agent-company/api", api)

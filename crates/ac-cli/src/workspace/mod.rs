@@ -1,6 +1,5 @@
 mod ask_command;
 mod describe;
-mod evidence;
 pub mod look;
 mod mcp;
 mod operations;

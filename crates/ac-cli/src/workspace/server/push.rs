@@ -35,8 +35,7 @@ impl App {
     }
 }
 
-mod schedule;
-pub(super) use schedule::start;
+pub(super) mod schedule;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

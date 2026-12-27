@@ -50,7 +50,6 @@ pub(super) fn app(root: &Path) -> App {
         direct: Default::default(),
         share: super::share::Share::beside(&views),
         views,
-        response_perf: super::response_perf::Monitor::start(root),
     }
 }
 
