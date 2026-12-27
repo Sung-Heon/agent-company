@@ -13,6 +13,23 @@ impl std::fmt::Display for ReviewPending {
 }
 impl std::error::Error for ReviewPending {}
 
+/// A pending external review is in-flight work: the queue keeps the publication lane for it.
+pub(super) fn review_pending(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.downcast_ref::<ReviewPending>().is_some()
+}
+
+#[derive(Debug)]
+pub(super) struct Blocker(pub String);
+
+impl std::fmt::Display for Blocker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Blocker {}
+
+pub(super) const LABEL: &str = "Internal review required after external silence";
+
 pub(super) struct Receipt {
     pub evidence: Value,
 }
@@ -180,7 +197,7 @@ impl Receipt {
     pub(super) fn internal(&self) -> bool {
         self.evidence["observation"]
             .as_str()
-            .is_some_and(|s| s.starts_with(super::absence::LABEL))
+            .is_some_and(|s| s.starts_with(LABEL))
     }
     pub(super) fn matches(&self, row: &Value) -> bool {
         self.evidence == *row

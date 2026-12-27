@@ -76,7 +76,7 @@ pub(in crate::landing) fn stale_unresolved(db: &Connection, work: &Work) -> Resu
     }
 }
 
-pub(super) fn bound(binding: &Value) -> Result<(&str, &str)> {
+pub(in crate::landing) fn bound(binding: &Value) -> Result<(&str, &str)> {
     let revision = |key: &str| binding[key].as_str().ok_or("Missing publication binding");
     Ok((revision("base")?, revision("head")?))
 }
