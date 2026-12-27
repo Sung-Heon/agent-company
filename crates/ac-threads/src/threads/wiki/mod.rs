@@ -28,8 +28,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
-pub use view::render;
-pub use view::{download, markdown, markdown_grounds, project};
+pub use view::{download, markdown, markdown_grounds, project, render};
 
 /// What a conclusion proposed on this thread now stands on: a task that is not yet accepted gives progress.
 fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {

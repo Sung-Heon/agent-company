@@ -12,11 +12,7 @@ use crate::{
 use rusqlite::Connection;
 
 pub(super) fn standing(progress: bool) -> Standing {
-    if progress {
-        Standing::Progress
-    } else {
-        Standing::Settled
-    }
+    generated::standing_of(!progress)
 }
 
 /// Previous adoption and message coverage have independent guards.

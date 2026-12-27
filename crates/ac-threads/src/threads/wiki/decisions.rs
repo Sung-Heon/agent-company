@@ -51,14 +51,12 @@ fn strip_decisions_section(markdown: &str) -> String {
             kept.push(line);
         }
     }
-    let mut joined = kept.join("\n");
-    while joined.ends_with('\n') {
-        joined.pop();
-    }
+    let joined = kept.join("\n");
+    let joined = joined.trim_end_matches('\n');
     if joined.is_empty() {
         "No conclusion stated.".to_owned()
     } else {
-        joined
+        joined.to_owned()
     }
 }
 

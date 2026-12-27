@@ -473,17 +473,8 @@ pub fn hold_detail(db: &Connection, thread: &str) -> Result<Option<(String, Stri
     };
     let value: serde_json::Value = serde_json::from_str(&document)
         .map_err(|_| format!("Hold record for {thread} is not JSON"))?;
-    let reason = value
-        .get("reason")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("기록 없음")
-        .to_owned();
-    let actor = value
-        .get("actor")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("기록 없음")
-        .to_owned();
-    Ok(Some((reason, actor)))
+    let text = |field: &str| value[field].as_str().unwrap_or("기록 없음").to_owned();
+    Ok(Some((text("reason"), text("actor"))))
 }
 
 #[test]

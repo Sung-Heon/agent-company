@@ -2,10 +2,7 @@ pub use super::{
     command_generated::Command,
     generated::{Capability, Idle},
 };
-pub use fields::{
-    Attention, Authority, Level, QuestionSubject, Reading, ReadingEdit, Scope, Target, WorkerIdle,
-    WorkerLimit,
-};
+pub use fields::*;
 
 mod fields;
 pub mod question;
