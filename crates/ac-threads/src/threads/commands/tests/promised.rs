@@ -21,7 +21,10 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
     w.reject("bad-deadline", "worker-a", invalid_date.clone());
     invalid_date["deadline"] = json!("2026-02-30T00:00:00Z");
     w.reject("impossible-deadline", "worker-a", invalid_date);
-    w.apply("promise-one", "worker-a", promise);
+    w.apply("promise-one", "worker-a", promise.clone());
+    let mut unasked = promise;
+    unasked["source"] = json!("promise-one");
+    w.reject("own-source", "worker-a", unasked);
     let view = shown(&w);
     assert_eq!(view["promises"][0]["status"], "open");
     assert_eq!(view["promises"][0]["overdue"], true);
