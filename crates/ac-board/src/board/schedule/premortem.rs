@@ -2,22 +2,20 @@
 //! samples, including temporary holds and changes of main.
 use super::{Result, generated};
 use crate::board::{
-    ReportWait, assess_key, conversation, duty,
-    episode::Episode,
-    retro, task_time, threads,
-    types::{QuestionView, Thread},
+    Landing, ReportWait, StartHold, assess_key, conversation, duty, episode::Episode, retro,
+    task_time, threads, types::Thread,
 };
-use crate::journal::{generated::Phase, outcomes};
+use crate::journal::{Journal, generated::Phase, outcomes};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 mod recorded;
 mod resumable;
 mod unconcluded;
+pub(crate) use recorded::DEVICE;
 pub use recorded::{Latest, failure, latest, latest_attempt};
-
-pub(crate) const DEVICE: &str = "goal-premortem";
+pub(crate) use resumable::pause;
 
 fn pickup(task: &str, revision: u64, generation: u64) -> String {
     let basis = json!([task, revision, generation]);
@@ -53,27 +51,17 @@ fn pickup_age_counts_only_complete_seconds() {
     assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
 }
 
-pub(crate) fn pause<C>(
-    db: &Connection,
-    threads: &[Thread<C>],
-    (questions, wait): (&[QuestionView], ReportWait),
-    task: &str,
-    report: &str,
-    pickup: bool,
-) -> Result<Option<Value>> {
-    // The pool's thread hold on ready work (`idle_offer`) pauses its pickup check alike.
-    if pickup && threads::task_held(threads, task) {
-        let (reason, by) = threads::hold_detail(db, task)?.unwrap_or_default();
-        return Ok(Some(json!({"hold":reason,"by":by})));
-    }
-    wait(db, questions, task, report)
+pub struct Above {
+    pub landing: fn(&Connection, &Journal) -> Result<Landing>,
+    pub starts: fn(&Path, &Journal) -> HashMap<String, StartHold>,
+    pub installed: fn(&Path) -> Option<String>,
 }
 
 pub(crate) fn sample(
     db: &Connection,
     root: &Path,
     now: u64,
-    above: &super::Above,
+    above: &Above,
 ) -> Result<(String, String)> {
     let journal = crate::board::history::journal(db, root)?;
     let threads = threads::all(db)?;

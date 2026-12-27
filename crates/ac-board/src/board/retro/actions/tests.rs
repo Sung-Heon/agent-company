@@ -1,5 +1,5 @@
+use super::effect::{Record, latest};
 use super::layout::{BODY_BUDGET, Row, within};
-use super::{Record, latest};
 use crate::board::generated::Effect;
 
 fn claim(effect: Effect, sequence: Option<i64>) -> Record {

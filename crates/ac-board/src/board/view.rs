@@ -1,6 +1,8 @@
 use super::generated;
 use crate::board::types::Thread;
+use crate::journal::types::{Outcome, Verdict};
 use serde::Serialize;
+use serde_json::Value;
 
 /// A conversation's standing for the one looking at it.
 #[derive(Debug, Serialize)]
@@ -45,7 +47,7 @@ pub struct ThreadView {
     pub connected: bool,
     /// The tasks `work` made from this conversation, each with its last take and result.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub derived: Vec<super::derived::Derived>,
+    pub derived: Vec<Derived>,
 }
 
 #[derive(Debug, Serialize)]
@@ -255,4 +257,77 @@ pub struct PulseTurn {
     pub since: Option<String>,
     /// Which record dates `since` (Lean `turnSince`).
     pub dated_by: generated::Since,
+}
+
+/// One task a `work` interpretation made from this conversation.
+#[derive(Debug, Serialize)]
+pub struct Derived {
+    pub task: String,
+    pub title: String,
+    /// The task's current revision: requirements may have changed since the work was made.
+    pub revision: u64,
+    pub interpretation: Made,
+    /// The task's standing as its goal shows it in the same snapshot.
+    pub phase: crate::journal::generated::Phase,
+    pub label: String,
+    pub standing: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<Acceptance>,
+    /// The last take; none when nobody ever took the task.
+    pub take: Option<Take>,
+    /// The last report or wait; none when nothing came back.
+    pub result: Option<Returned>,
+}
+
+/// The `work` interpretation: who made the task and how much of the conversation it had read.
+/// `read_up_to` is the conversation's extent then, not the message the work came from.
+#[derive(Debug, Serialize)]
+pub struct Made {
+    pub id: String,
+    pub by: Option<String>,
+    pub at: Option<String>,
+    pub read_up_to: Value,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Take {
+    pub sortie: String,
+    /// The session that took it, as the journal records the take.
+    pub by: String,
+    pub at: String,
+    /// The task revision it was taken against.
+    pub revision: u64,
+    /// Still the task's current sortie; rework, revision or cancellation ends it.
+    pub current: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Returned {
+    pub report: String,
+    /// The take this report or wait came from, which a later take does not replace.
+    pub sortie: String,
+    pub by: String,
+    pub at: String,
+    pub outcome: Outcome,
+    pub commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gate: Option<crate::journal::types::GateStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_when: Option<String>,
+    /// Still the report the task stands on.
+    pub current: bool,
+    /// The consumer's last verdict on this report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Judged>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Judged {
+    pub verdict: Verdict,
+    pub by: String,
+    pub at: String,
 }

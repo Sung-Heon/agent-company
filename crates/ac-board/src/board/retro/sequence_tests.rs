@@ -1,4 +1,8 @@
-use super::{clock_tests::*, *};
+use super::{
+    checkpoints::{COMMENT_CURSOR, JOURNAL_CURSOR, REQUEST_CURSOR},
+    clock_tests::*,
+    *,
+};
 use serde_json::Value;
 
 fn rows() -> Result<Value> {
