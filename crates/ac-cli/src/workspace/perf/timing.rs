@@ -1,56 +1,12 @@
-use super::{super::store, Result, confirmation};
-use serde::{Deserialize, Serialize};
+use super::{
+    super::store::{self, Phase},
+    Build, Result, append_sample, confirmation, incident,
+};
 use std::{
     collections::BTreeMap,
     path::Path,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(in crate::workspace) enum Phase {
-    Open,
-    Inputs,
-    Journal,
-    Conversations,
-    Wiki,
-    Board,
-    History,
-    Delivery,
-    Finish,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct Build {
-    started_unix_ms: Option<u64>,
-    run_queue_us: Option<u64>,
-    threads: usize,
-    comments: usize,
-    proposals: usize,
-    wall_us: BTreeMap<Phase, u64>,
-    thread_cpu_us: BTreeMap<Phase, Option<u64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirmation: Option<confirmation::Confirmation>,
-}
-
-impl Build {
-    #[cfg(test)]
-    pub(super) fn fixture(reproduced: bool) -> Self {
-        Self {
-            started_unix_ms: None,
-            run_queue_us: None,
-            threads: 0,
-            comments: 0,
-            proposals: 0,
-            wall_us: BTreeMap::new(),
-            thread_cpu_us: BTreeMap::new(),
-            confirmation: Some(confirmation::Confirmation::paired(
-                100_000,
-                if reproduced { 200_000 } else { 100_000 },
-            )),
-        }
-    }
-}
 
 fn thread_cpu() -> Option<Duration> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -80,7 +36,7 @@ fn run_queue_ns() -> Option<u64> {
     None
 }
 
-pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
+fn measure(root: &Path) -> Result<(f64, Build)> {
     median(|| snapshot(root))
 }
 
@@ -141,6 +97,37 @@ fn snapshot(root: &Path) -> Result<(f64, Build)> {
             confirmation: None,
         },
     ))
+}
+
+/// Upgrade hook: measure and append, degrading to a printed unknown on failure.
+/// The pending marker was written before the units started serving and is
+/// cleared only on success, so a repeat install reads unknown until its sample arrives.
+pub(crate) fn measure_and_append(
+    store: &Path,
+    revision: &str,
+    origin: Option<&str>,
+    previous: Option<&Path>,
+) {
+    let (ms, mut build) = match measure(store) {
+        Ok(sample) => sample,
+        Err(error) => {
+            eprintln!("perf measure skipped: {error}");
+            return;
+        }
+    };
+    build.confirmation = confirmation::measure(store, previous);
+    let origin = origin.filter(|id| {
+        let valid = incident::valid_origin(store, id).unwrap_or(true);
+        if !valid {
+            eprintln!(
+                "Invalid AC_PERF_ORIGIN: task or source conversation is missing or mismatched ({id})"
+            );
+        }
+        valid
+    });
+    if let Err(error) = append_sample(store, revision, ms, origin, Some(build)) {
+        eprintln!("perf append skipped: {error}");
+    }
 }
 
 #[cfg(test)]
