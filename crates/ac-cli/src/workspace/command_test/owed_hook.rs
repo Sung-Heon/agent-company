@@ -1,7 +1,6 @@
 use super::{Workspace, hook, said};
 use crate::{
     conversation::{binding, start},
-    delivery::delivery_relief::key,
     success,
 };
 #[path = "../../../../ac-threads/src/threads/owed_messages.rs"]
@@ -10,14 +9,10 @@ use serde_json::{Value, json};
 use std::{fs, process::Command};
 
 fn asked(w: &Workspace, actor: &str) -> Vec<Value> {
-    let secret = std::fs::read_to_string(w.credential(actor)).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut answer = agent
+    let mut answer = w
+        .http
         .post(format!("{}/api/hook-replies", w.endpoint))
-        .header("authorization", format!("Bearer {}", secret.trim()))
+        .header("authorization", w.authorization(actor))
         .send_json(json!({"session":format!("fixture-{actor}"),"peer_replies":true}))
         .unwrap();
     let body: Value = answer.body_mut().read_json().unwrap();
@@ -69,7 +64,7 @@ fn the_hook_sees_every_debt_the_board_shows_main_the_moment_it_exists() {
     let w = Workspace::new();
     let thread = start(&w);
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-worker-c","label":"worker-c"}));
-    key(&w, "worker-c");
+    w.issue_key("worker-c");
     let others = ["worker-b", "worker-c"];
     let intent = agree(&w, "worker-a", &others, "the commander's first message");
     assert_eq!(intent, 1);

@@ -15,7 +15,7 @@ fn main_pending(view: &Value) -> Vec<Value> {
 #[test]
 fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_manual_reads() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-c", "idle", json!({"state_approx":true}))]);
-    super::super::delivery_relief::main_and_worker(&w, &thread);
+    super::super::main_and_worker(&w, &thread);
     let main_thread = w.apply(
         "main-intent",
         "commander",
@@ -135,14 +135,8 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert_eq!(board_receiver["action"], observation["action"]);
     let first = w.show_in_view("commander", "first");
     assert_eq!(first["home"]["stalled"]["main_receiver"]["action"], observation["action"]);
-    let mut scoped_response = ureq::get(format!("{}/api/state", w.endpoint))
-        .header("Authorization", w.authorization("commander"))
-        .header("AC-View", "board")
-        .header("AC-Refresh", "1")
-        .header("AC-Scope", "other")
-        .call()
-        .unwrap();
-    let scoped: Value = scoped_response.body_mut().read_json().unwrap();
+    let headers = [("AC-View", "board"), ("AC-Refresh", "1"), ("AC-Scope", "other")];
+    let scoped = w.read("commander", "state", &headers);
     assert_eq!(scoped["scope"], "other");
     let scoped_receiver = &scoped["home"]["stalled"]["main_receiver"];
     assert_eq!(scoped_receiver["pending"], waiting_count, "{}", scoped["home"]);

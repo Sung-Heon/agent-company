@@ -1,4 +1,4 @@
-use super::{Workspace, run, workspace};
+use super::{Workspace, git, workspace};
 #[path = "serial_queue/arrival.rs"]
 mod arrival;
 use serde_json::{Value, json};
@@ -37,7 +37,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     );
     let root = q.root.clone();
     let repo = q.repo.clone();
-    let git = |args: &[&str]| run(&repo, args);
+    let git = |args: &[&str]| git(&repo, args);
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let revision = q.w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");

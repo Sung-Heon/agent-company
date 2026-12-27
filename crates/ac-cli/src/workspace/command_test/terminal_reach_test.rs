@@ -34,22 +34,9 @@ fn watched() -> (Workspace, PathBuf) {
 }
 
 fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
-    let mut request = agent
-        .get(format!("{}/api/state", w.endpoint))
-        .header("AC-View", "board")
-        .header("Authorization", format!("Bearer {}", key.trim()))
-        .config()
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build();
-    if let Some(etag) = etag {
-        request = request.header("If-None-Match", etag);
-    }
-    let mut response = request.call().unwrap();
+    let mut headers = vec![("AC-View", "board")];
+    headers.extend(etag.map(|etag| ("If-None-Match", etag)));
+    let mut response = w.get("commander", "state", &headers);
     let status = response.status().as_u16();
     let tag = response
         .headers()
@@ -294,12 +281,9 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
             rows.push(typed(A, &event, 41, "One more."));
             log(&a, &rows);
             let start = Instant::now();
-            let mut response = ureq::get(format!("{}/api/state", w.endpoint))
-                .header("AC-View", "first")
-                .header("If-None-Match", "\"older\"")
-                .header("Authorization", w.authorization(actor))
-                .call()
-                .unwrap();
+            let headers = [("AC-View", "first"), ("If-None-Match", "\"older\"")];
+            let mut response = w.get(actor, "state", &headers);
+            assert_eq!(response.status(), 200);
             response.body_mut().read_to_vec().unwrap();
             start.elapsed()
         };

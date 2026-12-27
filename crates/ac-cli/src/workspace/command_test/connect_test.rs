@@ -1,4 +1,4 @@
-use super::{delivery_relief::{install_main, key}, *};
+use super::*;
 use crate::{conversation::found, fixture::amend};
 
 const HAND: &str = "thread-by-hand";
@@ -84,7 +84,7 @@ fn hand_opened() -> (Workspace, Overlord) {
     w.start();
     w.apply("main", "commander", json!({"operation":"register","session":"main","engine":"claude","provider_session":"thread-main","label":"main"}));
     talk(&w, "Seed");
-    key(&w, "main");
+    w.issue_key("main");
     install_main(&w, "main", "commission", "bind");
     (w, stand)
 }
@@ -169,7 +169,7 @@ fn disconnecting_waits_for_text_being_typed_and_nothing_is_typed_after_it() {
     hand("working");
     assert_eq!(connect(&w, "one", &thread, HAND).0, 200);
     let session = route(&w, &thread)["session"].as_str().unwrap().to_owned();
-    key(&w, &session);
+    w.issue_key(&session);
     let claim = call(&w, &session, "hook-claims", Some(json!({"session":HAND})));
     assert_eq!(claim, (200, json!({"text":null})), "a hook that asks anyway gets nothing");
     stand.rounds();

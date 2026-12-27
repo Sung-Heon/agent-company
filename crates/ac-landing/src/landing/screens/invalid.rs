@@ -1,4 +1,7 @@
-use super::{Pair, Result, Value, fs, json};
+use super::measure::Pair;
+use crate::landing::Result;
+use serde_json::{Value, json};
+use std::fs;
 
 fn marker(git: &std::path::Path, pair: &Pair) -> std::path::PathBuf {
     git.join("ac-screens")
@@ -90,9 +93,10 @@ mod tests {
             merge: "3333333333333333333333333333333333333333",
             tree: "4444444444444444444444444444444444444444",
         };
-        super::super::write_unavailable_locked(root.path(), &pair, "browser unavailable").unwrap();
+        super::super::evidence::unavailable_locked(root.path(), &pair, "browser unavailable")
+            .unwrap();
         write(root.path(), &pair, "expected region missing").unwrap();
-        let error = super::super::read_record(root.path(), &pair, false)
+        let error = super::super::evidence::read(root.path(), &pair, false)
             .unwrap_err()
             .to_string();
         assert!(error.contains("expected region missing"), "{error}");

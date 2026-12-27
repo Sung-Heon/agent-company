@@ -4,16 +4,6 @@ use std::process::Command;
 
 const A: &str = "ws-follow-task";
 
-fn expected(w: &Workspace, task: &str) -> Value {
-    let view = w.show();
-    let thread = view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["target"] == json!({"kind":"task","id":task}))
-        .unwrap();
-    thread["basis"]["task"]["expected"].clone()
-}
 pub(super) fn row(view: &Value, list: &str, id: &str) -> Value {
     let mut rows = view[list].as_array().unwrap().iter();
     rows.find(|row| row["id"] == id).unwrap().clone()
@@ -25,14 +15,14 @@ pub(super) fn take(w: &Workspace, key: &str, actor: &str, task: &str) -> Value {
     w.apply(
         key,
         actor,
-        json!({"operation":"take","task":task,"expected":expected(w, task)}),
+        json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
     )
 }
 pub(super) fn report(w: &Workspace, key: &str, actor: &str, task: &str, sortie: &str) -> Value {
     w.apply(
         key,
         actor,
-        json!({"operation":"report","task":task,"expected":expected(w, task),
+        json!({"operation":"report","task":task,"expected":w.basis_for(task),
             "sortie":sortie,"summary":"The condition was handled.",
             "evidence":[{"reference":"fixture","observation":"The work was delivered."}]}),
     )
@@ -49,7 +39,7 @@ pub(super) fn accept(
     w.apply(
         key,
         actor,
-        json!({"operation":"assess","task":task,"expected":expected(w, task),
+        json!({"operation":"assess","task":task,"expected":w.basis_for(task),
             "report":report,"verdict":"accept","summary":"The result is checked.",
             "evidence":[{"reference":"fixture","observation":format!("Counterexample: {counterexample}\nRuled out by the fixture path.")}]}),
     )
@@ -69,11 +59,7 @@ pub(super) fn register(w: &Workspace, actor: &str) {
         "commander",
         json!({"operation":"register","session":actor,"engine":"claude","provider_session":format!("fixture-{actor}"),"label":actor}),
     );
-    let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key", w.store.to_str().unwrap(), actor])
-        .output()
-        .unwrap();
-    assert!(keyed.status.success());
+    w.issue_key(actor);
 }
 pub(super) fn look(w: &Workspace) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -147,7 +133,7 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
         .command(
             "old-take-b",
             "worker-a",
-            json!({"operation":"take","task":b,"expected":expected(&w, &b)}),
+            json!({"operation":"take","task":b,"expected":w.basis_for(&b)}),
         )
         .output()
         .unwrap();
@@ -171,12 +157,12 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
     let mut command_c = w.command(
         "take-c",
         "worker-c",
-        json!({"operation":"take","task":b,"expected":expected(&w, &b)}),
+        json!({"operation":"take","task":b,"expected":w.basis_for(&b)}),
     );
     let mut command_d = w.command(
         "take-d",
         "worker-d",
-        json!({"operation":"take","task":b,"expected":expected(&w, &b)}),
+        json!({"operation":"take","task":b,"expected":w.basis_for(&b)}),
     );
     let (c, d) = std::thread::scope(|scope| {
         let c = scope.spawn(move || command_c.output().unwrap());

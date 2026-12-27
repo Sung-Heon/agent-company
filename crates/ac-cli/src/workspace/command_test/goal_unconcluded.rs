@@ -1,6 +1,6 @@
 use super::super::*;
 use super::goal_outcome::{accept, goal, open_goal, take_report};
-use super::{main_pending, sample, until};
+use super::{main_pending, registered, sample};
 
 fn notices(w: &Workspace, mission: &str) -> Vec<String> {
     w.show()["comments"]
@@ -13,17 +13,6 @@ fn notices(w: &Workspace, mission: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn registered(w: &Workspace) {
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    until("premortem registration", || {
-        db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
-            .unwrap()
-            .exists([])
-            .unwrap()
-            .then_some(())
-    });
-}
-
 #[test]
 fn main_hears_once_that_finished_work_lacks_an_outcome_and_can_apply_the_offered_request() {
     let mut w = Workspace::new();
@@ -31,7 +20,7 @@ fn main_hears_once_that_finished_work_lacks_an_outcome_and_can_apply_the_offered
     let (mission, task) = open_goal(&w, "finished", "Finished goal");
     take_report(&w, "finished", &task, "worker-a");
     accept(&w, "finished", &task);
-    registered(&w);
+    registered(&Connection::open(w.store.join("journal.sqlite3")).unwrap());
     let before = main_pending(&w);
 
     let first = sample(&mut w, 1);

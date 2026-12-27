@@ -2,62 +2,6 @@ use super::*;
 
 pub(super) use crate::fixture::without_messages;
 
-pub(super) fn key(w: &Workspace, id: &str) {
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(id)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-}
-pub(super) fn install_main(w: &Workspace, session: &str, commission: &str, bind: &str) {
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        commission,
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[session],"scope":{"kind":"company"},"capabilities":["manage","work","assess"],"source":source,"reason":"Main handles returned work"}),
-    );
-    w.apply(
-        bind,
-        session,
-        json!({"operation":"bind","commission":commission,"generation":0,"session":session,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-}
-
-pub(super) fn register(w: &Workspace, letter: &str) {
-    let id = format!("worker-{letter}");
-    w.apply(
-        &format!("register-{letter}"),
-        "commander",
-        json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{letter}"),"label":id}),
-    );
-    key(w, &id);
-}
-
-pub(super) fn bind_main(w: &Workspace) {
-    key(w, "worker-a");
-    register(w, "c");
-    install_main(w, "worker-c", "main-duty", "main-binding");
-}
-
-pub(super) fn main_and_worker(w: &Workspace, thread: &str) {
-    bind_main(w);
-    let source = w.show()["comments"][0]["source"].clone();
-    register(w, "b");
-    let grant = json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"});
-    w.apply("worker-b-grant", "commander", grant);
-    let t = w.show()["threads"][0].clone();
-    w.apply(
-        "assign-b",
-        "worker-c",
-        json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}),
-    );
-}
-
 pub(super) fn receive(w: &Workspace, stand: &Overlord, index: usize, provider: &str) -> Value {
     let post = stand.post(200, index);
     assert_eq!(post["expect_session_id"], provider);

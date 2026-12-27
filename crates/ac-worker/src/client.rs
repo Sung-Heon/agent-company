@@ -84,8 +84,8 @@ pub(crate) fn json_call_timed(
 mod patrol;
 pub use patrol::patrol;
 mod rows;
+pub(crate) use rows::WORKERS;
 pub use rows::{READINGS, RESUME, worker_rows};
-pub(crate) const WORKERS: &str = "state?workers=true";
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
     let route = format!("state?task={task}");

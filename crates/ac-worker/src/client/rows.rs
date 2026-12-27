@@ -1,5 +1,4 @@
-use super::WORKERS;
-
+pub(crate) const WORKERS: &str = "state?workers=true";
 pub const RESUME: &str = "state?workers=true&rows=resume";
 pub const READINGS: &str = "state?workers=true&rows=readings";
 

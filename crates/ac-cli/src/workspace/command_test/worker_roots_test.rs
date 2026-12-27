@@ -19,16 +19,7 @@ pub(super) fn project(w: &Workspace, root: &std::path::Path) {
     w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
     let id = "worker-a";
     w.apply(id, "commander", json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(id)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    w.issue_key(id);
 }
 
 pub(super) fn marker_for(slots: &std::path::Path, token: &str) -> String {

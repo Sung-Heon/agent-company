@@ -1,4 +1,4 @@
-use super::{Pair, fixture, read, record};
+use super::{Pair, fixture, measure::record, read};
 use serde_json::json;
 use std::fs;
 

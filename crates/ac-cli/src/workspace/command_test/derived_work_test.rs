@@ -58,13 +58,7 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     let mut w = Workspace::new();
     let main = start(&w);
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}));
-    let key = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key"])
-        .arg(&w.store)
-        .arg("worker-c")
-        .output()
-        .unwrap();
-    assert!(key.status.success());
+    w.issue_key("worker-c");
     // The participant proposes in words only; nothing records that as work.
     w.apply("proposal","worker-c",json!({"operation":"comment","thread":main,"body":"I could build the parser on my machine."}));
     let mission = create_mission(&w, &main);

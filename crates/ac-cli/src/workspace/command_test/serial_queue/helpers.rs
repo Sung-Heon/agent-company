@@ -1,4 +1,4 @@
-use super::{Workspace, run};
+use super::{Workspace, git};
 #[path = "silence.rs"]
 mod silence;
 use serde_json::{Value, json};
@@ -241,13 +241,13 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     w.apply("withdraw-own","worker-b",json!({"operation":"withdraw_question","thread":task,"question":"own-choice","reason":"Defer to commander"}));
     let repo = root.join("builtin-checkout");
     let origin = "refs/remotes/origin/main";
-    let base = run(&repo, &["rev-parse", origin]);
+    let base = git(&repo, &["rev-parse", origin]);
     // An unrelated main, not a descendant: a moved base would instead let decision-a re-enter.
-    let tree = run(&repo, &["rev-parse", &format!("{head}^{{tree}}")]);
-    let unrelated = run(&repo, &["commit-tree", &tree, "-m", "unrelated"]);
-    run(&repo, &["update-ref", origin, &unrelated]);
+    let tree = git(&repo, &["rev-parse", &format!("{head}^{{tree}}")]);
+    let unrelated = git(&repo, &["commit-tree", &tree, "-m", "unrelated"]);
+    git(&repo, &["update-ref", origin, &unrelated]);
     assert_eq!(pending(w), 0, "a changed base retires both delayed notices");
-    run(&repo, &["update-ref", origin, &base]);
+    git(&repo, &["update-ref", origin, &base]);
     assert_eq!(pending(w), 2);
     let (told, review): (String, String) = db.query_row("SELECT l.report,json_extract(l.snapshot,'$.review')
         FROM landing_checks l JOIN landing_progress p ON p.report=l.report WHERE p.task='ws-decision-a-task'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();

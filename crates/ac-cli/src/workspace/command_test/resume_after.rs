@@ -13,8 +13,6 @@ pub(super) struct Pair {
     pub composer_sortie: Value,
 }
 
-use crate::fixture::expected;
-
 fn take(task: &str, expected: Value) -> Value {
     json!({"operation":"take","task":task,"expected":expected})
 }
@@ -26,7 +24,7 @@ pub(super) fn wait(
     after: Value,
     uncertain: bool,
 ) -> Value {
-    json!({"operation":"wait","task":task,"expected":expected(w, task),"sortie":sortie,
+    json!({"operation":"wait","task":task,"expected":w.basis_for(task),"sortie":sortie,
         "reason":"The draft client needs the composer's recovery code on main",
         "resume_when":"ws-main-1219-composer is accepted","uncertain":uncertain,"after":after})
 }
@@ -53,7 +51,7 @@ fn turn(w: &Workspace, task: &str) -> Value {
 }
 
 fn report(w: &Workspace, task: &str, sortie: &Value) -> Value {
-    json!({"operation":"report","task":task,"expected":expected(w,task),"sortie":sortie,"summary":"Draft client done","evidence":[{"reference":"fixture","observation":"Done"}]})
+    json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Draft client done","evidence":[{"reference":"fixture","observation":"Done"}]})
 }
 
 fn goal_row(w: &Workspace, task: &str) -> Value {
@@ -90,11 +88,11 @@ pub(super) fn pair(w: &Workspace) -> Pair {
     let composer_sortie = w.apply(
         "take-composer",
         "worker-a",
-        take(&composer, expected(w, &composer)),
+        take(&composer, w.basis_for(&composer)),
     )["result"]["key"]
         .clone();
     let draft_sortie =
-        w.apply("take-draft", "worker-a", take(&draft, expected(w, &draft)))["result"]["key"]
+        w.apply("take-draft", "worker-a", take(&draft, w.basis_for(&draft)))["result"]["key"]
             .clone();
     Pair {
         composer,
@@ -106,11 +104,11 @@ pub(super) fn pair(w: &Workspace) -> Pair {
 
 pub(super) fn accept(w: &Workspace, task: &str, sortie: &Value, key: &str) {
     w.apply(&format!("{key}-judge"),"commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["assess"],"source":w.show()["comments"][0]["source"],"reason":"The named consumer judges this task."}));
-    w.apply(&format!("{key}-report"),"worker-a",json!({"operation":"report","task":task,"expected":expected(w,task),"sortie":sortie,"summary":"Recovery code delivered.","evidence":[{"reference":"fixture","observation":"Delivered."}]}));
-    w.apply(&format!("{key}-accept"),"worker-b",json!({"operation":"assess","task":task,"expected":expected(w,task),"report":format!("ws-{key}-report"),"verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
+    w.apply(&format!("{key}-report"),"worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Recovery code delivered.","evidence":[{"reference":"fixture","observation":"Delivered."}]}));
+    w.apply(&format!("{key}-accept"),"worker-b",json!({"operation":"assess","task":task,"expected":w.basis_for(task),"report":format!("ws-{key}-report"),"verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
 }
 
-fn wake(w: &Workspace, stand: &crate::delivery::Overlord, actor: &str) -> Value {
+fn wake(w: &Workspace, stand: &crate::overlord::Overlord, actor: &str) -> Value {
     let root = w.directory.path();
     let output = w
         .wake_command(
@@ -157,7 +155,7 @@ fn company(w: &Workspace, key: &str, session: &str) {
 #[test]
 fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     let mut w = Workspace::new();
-    let stand = crate::delivery::Overlord::start(&w, vec![]);
+    let stand = crate::overlord::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
@@ -208,17 +206,9 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
 
     company(&w, "standing-b", "worker-b");
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-worker-c","label":"worker-c"}));
-    assert!(
-        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-c")
-            .status()
-            .unwrap()
-            .success()
-    );
+    w.issue_key("worker-c");
     w.apply("draft-only-c","commander",json!({"operation":"grant","session":"worker-c","scope":{"kind":"target","key":format!("task:{draft}")},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Approved for this one task."}));
-    let held = expected(&w, draft);
+    let held = w.basis_for(draft);
     refuse(
         &w,
         "early-take",
@@ -244,13 +234,13 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     w.reject("comment-restart", "worker-a", restart);
 
     assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
-    w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":expected(&w,composer),"session":"worker-a","reason":"The same member starts again"}));
-    assert_eq!(expected(&w, composer)["revision"], 2);
+    w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":w.basis_for(composer),"session":"worker-a","reason":"The same member starts again"}));
+    assert_eq!(w.basis_for(composer)["revision"], 2);
     assert_eq!(standing(&w, draft), format!("Waits for {composer} · Ready"));
     let retaken = w.apply(
         "retake-composer",
         "worker-a",
-        take(composer, expected(&w, composer)),
+        take(composer, w.basis_for(composer)),
     );
     w.apply("composer-judge","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{composer}")},"capabilities":["assess"],"source":w.show()["comments"][0]["source"],"reason":"The named consumer judges this task."}));
     w.apply(
@@ -272,7 +262,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     assert_eq!(blocked(&w, draft)["who"], "commander");
     assert_eq!(turn(&w, draft)["who"], "commander");
     w.apply("composer-decide","commander",json!({"operation":"answer","thread":composer,"question":"composer-ask","basis":thread(&w,composer)["basis"],"body":"Whole first use"}));
-    w.apply("composer-done-accept","worker-b",json!({"operation":"assess","task":composer,"expected":expected(&w,composer),"report":"ws-composer-done-report","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
+    w.apply("composer-done-accept","worker-b",json!({"operation":"assess","task":composer,"expected":w.basis_for(composer),"report":"ws-composer-done-report","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
     assert_eq!(
         standing(&w, draft),
         "Prerequisites accepted · any member resumes it"
@@ -345,7 +335,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     w.reject("resume-a", "worker-a", take(draft, held.clone()));
     assert_eq!(w.apply("resume-b", "worker-b", take(draft, held)), won);
     assert_eq!(thread(&w, draft)["session"], "worker-b");
-    let resumed = expected(&w, draft);
+    let resumed = w.basis_for(draft);
     assert_eq!(resumed["generation"], 2);
     w.reject(
         "stale-report",
@@ -360,7 +350,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     w.stop();
     w.start();
     assert_eq!(wake(&w, &stand, "worker-b")["ready"], 1);
-    let again = w.apply("resume-again", "worker-b", take(draft, expected(&w, draft)));
+    let again = w.apply("resume-again", "worker-b", take(draft, w.basis_for(draft)));
     assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
     w.apply(
         "resumed-report",

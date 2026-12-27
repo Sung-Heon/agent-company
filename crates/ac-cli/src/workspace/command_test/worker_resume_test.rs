@@ -13,9 +13,7 @@ fn project(root: &Path, message: &str) -> PathBuf {
 
 fn join(w: &Workspace, name: &str) {
     w.apply(name, "commander", json!({"operation":"register","session":name,"engine":"codex","provider_session":name,"label":name}));
-    let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
-    let key = key.args(["workspace", "key"]).arg(&w.store).arg(name).output();
-    assert!(key.unwrap().status.success());
+    w.issue_key(name);
 }
 
 fn prepare(w: &Workspace, root: &Path, project: &Path, title: &str) -> Value {
