@@ -152,21 +152,6 @@ export async function readingPosition(page: Page, box: Locator) {
   });
 }
 
-// Request interception runs later than fetch. Measure both intervals on the page clock.
-export function markSend(page: Page) {
-  return send(page).evaluate(button => {
-    button.addEventListener('click', () => performance.mark('send'), { once: true });
-    const fetch = window.fetch;
-    window.fetch = (...args) => {
-      if (String(args[0]).endsWith('/api/commands')) {
-        performance.mark('command');
-        window.fetch = fetch;
-      }
-      return fetch(...args);
-    };
-  });
-}
-
 /** A choice of a decision once it has stood still on the screen long enough to be read, as a person presses it. */
 export async function stood(button: Locator) {
   await button.scrollIntoViewIfNeeded();
