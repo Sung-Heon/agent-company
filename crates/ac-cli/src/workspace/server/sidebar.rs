@@ -9,7 +9,7 @@ pub(super) async fn snapshot(
 ) -> ApiResult {
     commander(&actor, TERMINALS)?;
     blocking(move || {
-        let (base, _) = app.overlord.as_ref().ok_or("overlord is not configured")?;
+        let base = app.overlord().ok_or("overlord is not configured")?;
         let hosts = overlord::hosts(base)?;
         // Each host is read at once and alone: a slow or absent one costs its own timeout only.
         let sessions: Vec<Option<serde_json::Value>> = std::thread::scope(|scope| {
@@ -41,7 +41,7 @@ pub(super) async fn quotas(
 ) -> ApiResult {
     commander(&actor, TERMINALS)?;
     blocking(move || {
-        let (base, _) = app.overlord.as_ref().ok_or("overlord is not configured")?;
+        let base = app.overlord().ok_or("overlord is not configured")?;
         let snapshot = overlord::quotas(base)?;
         Ok(super::super::worker::machines::limits::panel(
             &app.root, &snapshot,
@@ -67,7 +67,7 @@ pub(super) async fn usage(
             &app.root,
             std::path::Path::new(&home),
             interval.hours,
-            app.overlord.as_ref().map(|(base, _)| base.as_str()),
+            app.overlord(),
             super::super::landing::board::installs,
         )
         .map_err(|_| "Usage unavailable".into())
@@ -94,12 +94,7 @@ pub(super) async fn reach(
         }
         let seat = super::super::worker::seat_settings::settings(&db)?;
         let settings = super::super::worker::machines::settings(&app.root, &seat);
-        super::super::delivery::reach(
-            &app.root,
-            app.overlord.as_ref().map(|(base, _)| base.as_str()),
-            host.as_deref(),
-            settings,
-        )
+        super::super::delivery::reach(&app.root, app.overlord(), host.as_deref(), settings)
     })
     .await
 }

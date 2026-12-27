@@ -2,7 +2,10 @@
 use super::{Actor, ApiResult, App, blocking, commander};
 use crate::workspace::{
     Result,
-    push::devices::{self, Device, Route},
+    push::{
+        devices::{self, Device, Route},
+        dispatch::loopback,
+    },
 };
 use axum::{
     Json,
@@ -10,7 +13,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 impl App {
     fn direct(&self) -> Result<Arc<crate::workspace::push::direct::Direct>> {
@@ -167,23 +170,6 @@ pub(super) fn selected(root: &std::path::Path) -> Result<Vec<String>> {
         .collect())
 }
 
-fn loopback(base: &str) -> bool {
-    let Ok(uri) = base.parse::<axum::http::Uri>() else {
-        return false;
-    };
-    uri.scheme_str() == Some("http")
-        && uri.path() == "/"
-        && uri.query().is_none()
-        && uri.authority().is_some_and(|a| !a.as_str().contains('@'))
-        && uri.host().is_some_and(|host| {
-            host == "localhost"
-                || host
-                    .trim_matches(['[', ']'])
-                    .parse::<IpAddr>()
-                    .is_ok_and(|ip| ip.is_loopback())
-        })
-}
-
 fn verify_overlord(base: &str, endpoint: &str, origin: &str) -> Result<()> {
     if !loopback(base) {
         return Err("Overlord push enrollment requires a loopback HTTP endpoint".into());
@@ -278,11 +264,7 @@ pub(super) async fn save(
                             .and_then(|d| d.endpoint.clone())
                     })
                     .ok_or("Enroll this device with Overlord first")?;
-                let base = app
-                    .overlord
-                    .as_ref()
-                    .map(|(base, _)| base.as_str())
-                    .ok_or("Overlord is not configured")?;
+                let base = app.overlord().ok_or("Overlord is not configured")?;
                 verify_overlord(base, &endpoint, &app.origin)?;
                 Some(endpoint)
             }
@@ -449,26 +431,6 @@ mod tests {
                 None => result.unwrap(),
             }
             server.join().unwrap();
-        }
-    }
-
-    #[test]
-    fn only_local_overlord_can_verify_subscriptions() {
-        for base in [
-            "http://localhost:1111",
-            "http://127.0.0.1:1111",
-            "http://[::1]:1111",
-        ] {
-            assert!(loopback(base), "{base}");
-        }
-        for base in [
-            "https://localhost:1111",
-            "http://127.0.0.1.evil:1111",
-            "http://example.test",
-            "http://localhost/x",
-            "http://user@localhost",
-        ] {
-            assert!(!loopback(base), "{base}");
         }
     }
 }

@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Body, CompressionLayer, Extension, Json, Next, Response, Router, State,
-    StatusCode, get, middleware,
+    StatusCode, get, headers::text, middleware,
 };
 use axum::http::Request;
 use http_body::{Body as HttpBody, Frame};
@@ -163,12 +163,7 @@ async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next
         .get::<RequestStart>()
         .map_or_else(Instant::now, |v| v.0);
     let actor = request.extensions().get::<Actor>().map(|a| a.0.as_str()) == Some("commander");
-    let view = request
-        .headers()
-        .get("ac-view")
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("")
-        .to_owned();
+    let view = text(request.headers(), "ac-view").unwrap_or("").to_owned();
     let drawn = request.headers().contains_key("if-none-match");
     let eligible = actor
         && !(drawn && view == "first")
@@ -189,8 +184,7 @@ async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next
     let encoding = if unready {
         model::BUILDING
     } else {
-        let coding = response.headers().get("content-encoding");
-        coding.and_then(|v| v.to_str().ok()).unwrap_or("identity")
+        text(response.headers(), "content-encoding").unwrap_or("identity")
     }
     .to_owned();
     let raw = response.extensions().get::<RawBytes>().map(|v| v.0);

@@ -27,6 +27,18 @@ pub(super) fn takes_gzip(headers: &axum::http::HeaderMap) -> bool {
         })
 }
 
+pub(in crate::workspace::server) const VARY: &str =
+    "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope, AC-Base";
+
+pub(in crate::workspace::server) fn holds(known: Option<&str>, tag: &str) -> bool {
+    known.is_some_and(|known| known == "*" || known.contains(tag))
+}
+
+pub(in crate::workspace::server) fn unchanged(tag: String) -> Response {
+    let head = [("etag", tag), ("vary", VARY.into())];
+    (StatusCode::NOT_MODIFIED, head).into_response()
+}
+
 pub(in crate::workspace::server) async fn respond(
     ready: Arc<Ready>,
     known: Option<&str>,
@@ -35,7 +47,7 @@ pub(in crate::workspace::server) async fn respond(
     let tag = [
         ("etag", ready.tag.clone()),
         ("ac-base", ready.body.clone()),
-        ("vary", super::super::state::VARY.into()),
+        ("vary", VARY.into()),
     ];
     if known.is_some_and(|known| known.contains(&ready.tag)) {
         return Ok((StatusCode::NOT_MODIFIED, tag).into_response());

@@ -18,7 +18,7 @@ pub(super) use content::Ready;
 use keep::{FOLLOWED, start};
 pub(super) use keep::{Turn, follow, keep_open};
 use respond::still_building;
-pub(super) use respond::{building, respond};
+pub(super) use respond::{VARY, building, holds, respond, unchanged};
 
 const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);

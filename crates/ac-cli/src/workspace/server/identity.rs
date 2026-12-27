@@ -14,8 +14,7 @@ use std::{
 };
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
-    !headers.contains_key("origin")
-        || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
+    !headers.contains_key("origin") || super::headers::text(headers, "origin") == Some(origin)
 }
 
 pub(super) async fn identity(

@@ -60,9 +60,8 @@ fn local_panes(app: &App, actor: &str) -> Result<Vec<Pane>> {
     if actor != "commander" {
         return Err("Only the commander connects a terminal.".into());
     }
-    let (base, _) = app
-        .overlord
-        .as_ref()
+    let base = app
+        .overlord()
         .ok_or("The terminal server is not configured.")?;
     let mut panes = overlord::sessions(base)
         .map_err(|error| format!("Terminals were not read: {}", overlord::problem(&*error)))?;
@@ -142,8 +141,7 @@ pub(super) async fn connect(
         let command = json!({"operation":"assign","thread":choice.thread,"generation":generation,
             "expected":null,"session":session,"reason":"The commander connected this terminal session."});
         let receipt = apply("connect", command, Some(connection::ORIGIN))?;
-        let local = format!("http://{}/agent-company", app.address);
-        super::refresh_markers(&app.root, &local, super::Mark::Refresh)?;
+        app.mark(super::Mark::Refresh)?;
         Ok(receipt)
     })
     .await

@@ -116,7 +116,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .build()?;
     let listener = runtime.block_on(tokio::net::TcpListener::bind(address))?;
     let address = listener.local_addr()?;
-    let local = format!("http://{address}/agent-company");
+    let local = endpoint(address);
     // Some loopback aliases can bind but cannot receive credentials from local clients.
     super::delivery::validate_endpoint(&local)
         .map_err(|_| "Bind to 127.0.0.1 or [::1] so workspace clients can connect")?;
@@ -148,7 +148,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         views,
         response_perf: response_perf::Monitor::start(root),
     });
-    refresh_markers(&state.root, &local, Mark::Startup)?;
+    state.mark(Mark::Startup)?;
     every(
         "schedules",
         1,
@@ -170,7 +170,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "write daily retros",
         super::retro::tick,
     );
-    let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
+    let login_base = state.overlord().map(str::to_owned);
     let login_page = (!terminals.is_empty()).then_some(terminals);
     every(
         "logins",
@@ -369,21 +369,31 @@ async fn command(
             "authenticated_workspace",
             patrol.then_some("patrol"),
         )?;
-        let local = format!("http://{}/agent-company", app.address);
-        refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| uncertain::ReceiptUncertain(
+        app.mark(Mark::Refresh).map_err(|e| uncertain::ReceiptUncertain(
             format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
         Ok(receipt)
     })
     .await
 }
 
-fn refresh_markers(root: &Path, endpoint: &str, scope: Mark) -> Result<()> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope, &CHECKS.notices)?;
-    if super::lifecycle::main_session(&db)?.is_some() && !marked {
-        return Err("The main session's hook marker could not be written".into());
+fn endpoint(address: SocketAddr) -> String {
+    format!("http://{address}/agent-company")
+}
+
+impl App {
+    fn overlord(&self) -> Option<&str> {
+        self.overlord.as_ref().map(|(base, _)| base.as_str())
     }
-    Ok(())
+
+    fn mark(&self, scope: Mark) -> Result<()> {
+        let (root, endpoint) = (&self.root, endpoint(self.address));
+        let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        let (_, marked) = super::delivery::mark(&db, root, &endpoint, scope, &CHECKS.notices)?;
+        if super::lifecycle::main_session(&db)?.is_some() && !marked {
+            return Err("The main session's hook marker could not be written".into());
+        }
+        Ok(())
+    }
 }
 
 async fn hook_claim(

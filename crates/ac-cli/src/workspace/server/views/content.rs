@@ -27,6 +27,11 @@ impl Ready {
         })
     }
 
+    pub fn whole(view: &Value) -> crate::workspace::Result<Self> {
+        let digest = crate::storage::digest(view.to_string().as_bytes());
+        Self::new(format!("\"{digest}\""), view)
+    }
+
     pub fn by_content(
         stamp: String,
         reader: &str,
