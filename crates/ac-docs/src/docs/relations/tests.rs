@@ -51,6 +51,7 @@ fn invalid_declarations_and_cycles_withhold_inference() {
     let input = root.join("Input.md");
     let cases = [
         ("---\nrelations: text\n---\nBody.\n", "relation.list"),
+        ("[B](Missing%20Page.md#part)", "document.link"),
         (
             "---\nrelations:\n  - kind: depends_on\n    target: Target.md\n    scope: a\n---\nBody.\n",
             "relation.target",

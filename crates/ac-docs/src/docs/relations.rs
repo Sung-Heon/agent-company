@@ -150,9 +150,6 @@ impl Graph {
             let Event::Start(Tag::Link { dest_url, .. }) = event else {
                 continue;
             };
-            let Some(attributes) = relation_attributes(&body[range.end..]) else {
-                continue;
-            };
             let start = offset + range.start;
             let mut origin = Origin {
                 path: origin.path.clone(),
@@ -161,6 +158,12 @@ impl Graph {
                 byte_start: start,
                 byte_end: offset + range.end,
                 pointer: None,
+            };
+            let Some(attributes) = relation_attributes(&body[range.end..]) else {
+                if let Err(message) = linked(&origin.path, &dest_url) {
+                    self.reject(&origin, "document.link", &message, vec![]);
+                }
+                continue;
             };
             let mut attributes = match attributes {
                 Ok(parsed) => {
@@ -322,6 +325,19 @@ fn markdown_target(text: &str) -> Result<String, String> {
             Err("Use exactly one Markdown link, for example [Decision](<Decision Name.md>).".into())
         }
     }
+}
+
+fn linked(source: &Path, destination: &str) -> Result<(), String> {
+    let path = destination.split('#').next().unwrap_or_default();
+    if destination.contains(':')
+        || source
+            .with_file_name("")
+            .join(percent_decode(path)?)
+            .exists()
+    {
+        return Ok(());
+    }
+    Err(format!("No file is at link target {destination:?}."))
 }
 
 fn endpoint(source: &Path, destination: &str, revision: Option<&str>) -> Result<Endpoint, String> {

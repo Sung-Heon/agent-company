@@ -34,6 +34,7 @@ Rich-link attributes follow the link immediately and stay on one line.
 Use `rel`, `scope`, and optionally `revision`; values are strings, quoted values use JSON string escapes, and unquoted values end at whitespace or `}`.
 Duplicate attributes and unknown relation properties are errors.
 The common metadata profile checks frontmatter declarations; `ac docs graph` also checks inline declarations, resolves targets, and checks the combined graph.
+It also refuses an ordinary relative link when no file or folder is at its target.
 
 ## Derived views
 
