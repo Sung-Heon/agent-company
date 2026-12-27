@@ -1,0 +1,127 @@
+<script lang="ts">
+  import DecisionHistory from './DecisionHistory.svelte';
+  import Message from '../threads/Message.svelte';
+  import { firstLine, oneLine } from '../shared/messageText.ts';
+  import DecisionSubject from '../threads/DecisionSubject.svelte';
+  import { productOfThread } from './products.ts';
+  import { onMount, untrack, type Snippet } from 'svelte';
+  import { actorName, addressOf, elapsed, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, inside, type Listing, type Question, type Target, type Workspace } from '../page/workspace.ts';
+  // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
+  let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: Snippet<[Listing, boolean]>; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  let expanded = $state(false);
+  export function showHistory() { expanded = true; }
+  const reviewing = $derived(expanded && !!archive);
+  $effect(() => { if (reviewing) untrack(() => fresh?.()); });
+  let opened = $state<string[]>([]);
+  let clock = $state(Date.now());
+  onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
+  // At the company every repository's decisions are listed; inside a repository, its own.
+  const cards = $derived((data.decisions ?? []).filter(listed => !repository || listed.repository === repository).flatMap(listed => {
+    const question = data.questions.find(q => q.id === listed.question); const thread = data.threads.find(t => t.id === listed.thread);
+    return question && thread ? [{ question, thread, goal: data.goals.find(g => g.mission === listed.goal), repository: listed.repository }] : [];
+  }));
+  const proposals = $derived((data.goal_proposals ?? data.owed_replies ?? []).flatMap(reply => {
+    if (!reply.goal_proposal || (repository && productOfThread(data, reply.thread) !== repository)) return [];
+    const thread = data.threads.find(t => t.id === reply.thread);
+    return thread ? [{ ...reply.goal_proposal, thread, id: reply.comment, owner: reply.session }] : [];
+  }));
+  const also = $derived(data.threads.filter(t => t.status.also_needs_me && (!repository || productOfThread(data, t.id) === repository)));
+  function rootSince(question: Question): string {
+    let current = question;
+    for (let i = 0; i < 64 && current.supersedes; i++) {
+      const prior = data.questions.find(q => q.id === current.supersedes);
+      if (!prior) break;
+      current = prior;
+    }
+    return current.recorded_at;
+  }
+  function navigate(event: MouseEvent, href: string, question: Question) {
+    inside(event, () => {
+      history.pushState(history.state, '', href);
+      open(question.thread, question.id);
+    });
+  }
+</script>
+
+<section class="decisions board-section" aria-label="Decisions waiting for you">
+  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else if !proposals.length}<span class="none">No decision is waiting for you{repository ? ' here' : ''}.</span>{/if}
+    {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => { if (expanded) expanded = false; else showHistory(); })}>History</button>{/if}
+  </p>
+  {@render push?.(data, cards.length > 0)}
+  {#if expanded && archive}
+    <DecisionHistory data={archive} {root} {repository} {navigate} />
+  {/if}
+  {#each cards as { question, thread, goal, repository: home } (question.id)}
+    {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
+    {@const href = `${addressOf(data, root, placeOf(data, thread), thread.id)}?decision=${encodeURIComponent(question.id)}`}
+    {@const since = rootSince(question)}
+    {@const excerpt = firstLine(question.body).slice(0, 100)}
+    {@const whole = !!grounds && opened.includes(question.id)}
+    <article class="decision board-card" data-decision={question.id}>
+      {#if whole}<div class="ask whole"><Message text={question.body} {data} {root} /></div>
+      {:else}<p class="ask"><span id={`preview-${question.id}`}>{excerpt}</span>{oneLine(question.body).slice(excerpt.length)}</p>{/if}
+      <DecisionSubject {root} {data} {question} />
+      <a class="grounds" class:fold={whole} {href} aria-describedby={whole ? undefined : `preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
+        ? inside(e, () => { const was = whole; opened = was ? opened.filter(id => id !== question.id) : [...opened, question.id]; follow?.(question, !was); })
+        : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
+      {#if whole}{@render grounds!(question)}{/if}
+      <p class="facts">
+        {#if question.supersedes}<span class="replaces">This question replaces an earlier one.</span>{/if}
+        <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {elapsed(since, at ?? clock)}</time>
+        {#if home && !repository}
+          {@const middle = Math.ceil(home.length / 2)}
+          <span class="name"><span class="label">Repository</span> <a class="product" aria-label={home} href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}><span>{home.slice(0, middle)}</span><span><bdi dir="ltr">{home.slice(middle)}</bdi></span></a></span>
+        {/if}
+        <span class="name"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} title={goal?.title ?? parentTitle(data, thread.target)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
+      </p>
+    </article>
+  {/each}
+  {#each proposals as proposal (proposal.id)}
+    {@const thread = proposal.thread}
+    <article class="proposal" data-goal-proposal={proposal.id}>
+      <a href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{proposal.title}</a>
+      <span>New goal proposed · {actorName(data, proposal.owner)} decides · {proposal.intent}</span>
+    </article>
+  {/each}
+  {#each also as thread (thread.id)}
+    <a class="board-alert" data-also={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{thread.status.label}</b><span>{threadTitle(data, thread)}</span></a>
+  {/each}
+</section>
+
+<style>
+  .head { gap: 0 var(--g3); align-items: center; }
+  .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
+  .none { color: var(--dim); }
+  @media (max-width: 500px) { .none { order: 1; flex-basis: 100%; } }
+  .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
+  .proposal, .board-alert { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g4); padding: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .proposal span { color: var(--dim); }
+  .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
+  .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { .grounds:hover { background: var(--fg); color: var(--bg); } }
+  .grounds.fold { padding-inline: 0; border-color: transparent; font-weight: 400; text-decoration: underline; }
+  .grounds:focus-visible { background: var(--fg); color: var(--bg); }
+  .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
+  .facts a { overflow-wrap: anywhere; }
+  time { white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
+  @media (max-width: 650px), (pointer: coarse) {
+    .facts { display: grid; grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr); }
+    .facts:has(.name + .name) { grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); }
+    .facts .replaces { grid-column: 1 / -1; }
+    .facts .name { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
+    .facts .label { flex: none; white-space: nowrap; }
+    .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* When the name cannot fit, give each end the full width of the same touch target. */
+    .facts .product { display: flex; flex-wrap: wrap; align-content: center; min-height: var(--tap); line-height: calc(var(--tap) / 2); }
+    .product span { overflow: hidden; text-overflow: ellipsis; }
+    .product span + span { direction: rtl; }
+    .proposal, .board-alert { min-height: var(--tap); align-content: center; }
+  }
+  @media (max-width: 375px) {
+    .facts:has(.name + .name) { column-gap: var(--g1); grid-template-columns: max-content minmax(0, 2fr) minmax(var(--tap), 1fr); }
+  }
+  @media (max-width: 650px) {
+    .facts .label { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+</style>

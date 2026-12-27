@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
-import { reviewLine, type Comment, type Thread, type Workspace } from '../src/workspace.ts';
+import { reviewLine, type Comment, type Thread, type Workspace } from '../src/page/workspace.ts';
 import { shot } from './comment-fixture.ts';
 
 const head = 'a'.repeat(40);

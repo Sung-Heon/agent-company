@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterLayout, stood } from './comment-fixture.ts';
 import { expectState, Fixture, hurry, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
-import { mergeScreen, type Workspace } from '../src/workspace.ts';
+import { mergeScreen, type Workspace } from '../src/page/workspace.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
 const handset = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };

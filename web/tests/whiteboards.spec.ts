@@ -2,7 +2,7 @@ import { rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Browser, type Page, type Route } from '@playwright/test';
 import { Fixture, workspaceTest } from './workspace-fixture.ts';
-import { workspaceAccessKey } from '../src/workspace.ts';
+import { workspaceAccessKey } from '../src/page/workspace.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64');
 

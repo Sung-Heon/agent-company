@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { rowsOf, tallyOf } from '../src/goals.ts';
-import type { HomeBlock, Workspace } from '../src/workspace.ts';
+import { rowsOf, tallyOf } from '../src/board/goals.ts';
+import type { HomeBlock, Workspace } from '../src/page/workspace.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, readlink, symlink, stat } from 'node:fs/promises';

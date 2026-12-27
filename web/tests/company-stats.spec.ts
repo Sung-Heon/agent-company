@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { message, open, pane, started } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
-import { workspaceAccessKey, type HomeBlock, type Machine, type Workspace } from '../src/workspace.ts';
+import { workspaceAccessKey, type HomeBlock, type Machine, type Workspace } from '../src/page/workspace.ts';
 
 async function rewrite(page: Page, change: (data: Workspace) => void) {
 	await page.route('**/api/state', async route => {

@@ -6,7 +6,7 @@ export default defineConfig({
   reporter: 'list',
 });
 
-import type { Workspace } from './src/workspace.ts';
+import type { Workspace } from './src/page/workspace.ts';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';

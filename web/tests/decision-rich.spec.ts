@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { stood } from './comment-fixture.ts';
 import { Fixture, workspaceTest } from './workspace-fixture.ts';
-import { oneLine, readMessage } from '../src/messageText.ts';
+import { oneLine, readMessage } from '../src/shared/messageText.ts';
 
 test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
   test.setTimeout(120000);
