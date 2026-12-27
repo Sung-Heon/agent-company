@@ -1,4 +1,3 @@
-use super::{Kind, Lines};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -11,6 +10,15 @@ use std::{
 mod tokenizer;
 
 use tokenizer::TOKENIZER;
+
+pub(super) type Lines = [Vec<String>; 3];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Kind {
+    Rust,
+    Ts,
+    Svelte,
+}
 
 #[derive(Serialize)]
 struct WebInput<'a> {

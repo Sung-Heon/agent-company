@@ -1,10 +1,18 @@
-use super::{Audit, Issue, audit_source, validate_catalog};
+use super::{Issue, NoticeEntry, audit_source, validate_catalog};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
 };
+
+#[derive(Debug, Default)]
+pub struct Audit {
+    pub entries: BTreeMap<String, NoticeEntry>,
+    #[allow(dead_code)]
+    pub referenced: Vec<String>,
+    pub issues: Vec<Issue>,
+}
 
 fn collect_svelte(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     if !dir.is_dir() {
