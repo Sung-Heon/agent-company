@@ -113,7 +113,7 @@ fn run(
     if Path::new(".git").is_file()
         && fs::symlink_metadata(CURRENT).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
     {
-        let admin = PathBuf::from(crate::slots::git::line(
+        let admin = PathBuf::from(crate::slots::line(
             &checkout,
             &["rev-parse", "--absolute-git-dir"],
         )?);

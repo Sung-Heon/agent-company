@@ -1,7 +1,10 @@
 use std::{fs, path::Path};
 
 const PERSISTED: [(&str, &str); 3] = [
-    ("src/conversations/context_hook.rs", "codex-inputs.sqlite3"),
+    (
+        "src/conversations/context_hook/inputs.rs",
+        "codex-inputs.sqlite3",
+    ),
     ("src/conversations/context_hook.rs", "default 'codex'"),
     (
         "src/workspace/fixtures/schema3.json",
@@ -77,7 +80,7 @@ fn core_names_no_agent_outside_persisted_names() {
 
 #[test]
 fn a_persisted_name_is_allowed_only_as_itself_in_its_own_file_and_only_test_files_are_skipped() {
-    let hook = "crates/ac-sessions/src/conversations/context_hook.rs";
+    let hook = "crates/ac-sessions/src/conversations/context_hook/inputs.rs";
     let line = "const STORE: &str = \"codex-inputs.sqlite3\";\n";
     assert_eq!(named(hook, line), (vec![], vec![0]));
     assert_eq!(named("web/src/conversations/context_hook.rs", line).0, [1]);
