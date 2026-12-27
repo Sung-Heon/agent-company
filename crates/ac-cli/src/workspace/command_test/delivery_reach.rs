@@ -31,8 +31,7 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     for id in ["worker-a", "automat"] {
         w.apply(id,"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("thread-{id}"),"label":id}));
     }
-    let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
-    assert!(key.args(["workspace", "key"]).arg(&w.store).arg("automat").output().unwrap().status.success());
+    w.issue_key("automat");
     let (listener, remote_base, remote) = Overlord::unreachable(vec![]);
     stand.set_peers(vec![json!({"name":"build","url":remote_base})]);
     w.apply("skip","commander",json!({"operation":"seat_loop","enabled":false,"skip":["codex@fixture","claude@nowhere"],"reason":"Fixture","expected":0}));

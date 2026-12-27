@@ -1,3 +1,4 @@
+use super::fixture_log::{append, record_request};
 use serde_json::json;
 use std::{fs, io::Write, path::Path, thread::sleep, time::Duration};
 
@@ -18,12 +19,7 @@ pub fn launch(dir: &Path, args: &[&str]) {
     }
     names.sort_unstable();
     assert_eq!(names, ["AC_SETTINGS", "AC_STORE", "PATH"]);
-    writeln!(
-        super::append(&dir.join("launches")),
-        "{}",
-        args.last().unwrap()
-    )
-    .unwrap();
+    writeln!(append(&dir.join("launches")), "{}", args.last().unwrap()).unwrap();
     #[expect(clippy::zombie_processes, reason = "emulate detached systemd launch")]
     job.args(&args[7..])
         .process_group(0)
@@ -105,7 +101,7 @@ pub fn lane(dir: &Path, method: &str, path: &str) -> bool {
             if query.contains("event=pull_request") =>
         {
             if dir.join("count-polls").exists() {
-                writeln!(super::append(&dir.join("polls")), "poll").unwrap();
+                writeln!(append(&dir.join("polls")), "poll").unwrap();
             }
             let head = query.split("head_sha=").nth(1).unwrap();
             format!("ci-{}", head.split('&').next().unwrap())
@@ -113,7 +109,7 @@ pub fn lane(dir: &Path, method: &str, path: &str) -> bool {
         ("POST", ["actions", "runs", run, "cancel"]) => {
             let refused = dir.join("refuse-cancel").exists();
             let log = dir.join(if refused { "refused" } else { "cancelled" });
-            writeln!(super::append(&log), "{run}").unwrap();
+            writeln!(append(&log), "{run}").unwrap();
             if refused {
                 std::process::exit(1);
             }
@@ -123,8 +119,8 @@ pub fn lane(dir: &Path, method: &str, path: &str) -> bool {
         ("PUT", ["pulls", _, "merge"]) => {
             let hold = dir.join("builtin-checkout/.git/ac-landing-pending");
             assert!(hold.metadata().unwrap().len() > 0);
-            writeln!(super::append(&dir.join("merges")), "{path}").unwrap();
-            super::record_request(dir, "sent");
+            writeln!(append(&dir.join("merges")), "{path}").unwrap();
+            record_request(dir, "sent");
         }
         _ => return false,
     };

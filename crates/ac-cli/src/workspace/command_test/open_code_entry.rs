@@ -1,4 +1,5 @@
 use super::*;
+use crate::seat_discovery::{assert_login_refused, set_go_key};
 use std::time::Duration;
 
 const ACCOUNT: &str = "go:1a40d318853e04e906f7";
@@ -15,20 +16,6 @@ fn fresh_through(last_fresh_ms: u64) -> Value {
     reply
 }
 
-pub(super) fn assert_login_refused(root: &Path, name: &str) {
-    let output = try_enter(root, name);
-    let files = root.join("slots/1/tree/.worker");
-    for file in ["config", "seen", ".ac/entered"] {
-        let missing = fs::read_to_string(files.join(file)).unwrap_err();
-        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound, "{file}");
-    }
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.code() == Some(2) && error.contains("login does not match"),
-        "{output:?}"
-    );
-}
-
 // The old account still has credit when the login changes during the quota request.
 pub(crate) fn swap_during_read(root: &Path, home: &Path, stand: &Overlord, name: &str) {
     let login = home.join(".local/share/opencode/opencode.db");
@@ -39,13 +26,6 @@ pub(crate) fn swap_during_read(root: &Path, home: &Path, stand: &Overlord, name:
     });
     assert_login_refused(root, name);
     set_go_key(&login, "account-private");
-}
-
-pub(super) fn set_go_key(login: &Path, key: &str) {
-    let db = rusqlite::Connection::open(login).unwrap();
-    let value = json!({"type":"key","key":key}).to_string();
-    let set = "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1";
-    assert_eq!(db.execute(set, [value]).unwrap(), 1);
 }
 
 #[derive(Clone, Copy, Debug)]

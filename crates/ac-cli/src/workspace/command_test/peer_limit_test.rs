@@ -3,7 +3,7 @@ use crate::delivery::worker_helpers::peer_entry;
 
 fn go_left(peer: &Peer, remaining: u64) {
     peer.stand.quotas(json!({"accounts":[{
-        "id":"go:1a40d318853e04e906f7","provider":"go","updated_at":time(),
+        "id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now(),
         "windows":[{"label":"5h","remaining":remaining},{"label":"7d","remaining":90},{"label":"month","remaining":90}]
     }]}));
 }
@@ -28,7 +28,7 @@ fn a_peer_shows_a_blocked_free_limit_switches_once_per_episode_and_clears_its_bo
     fs::write(&record_path, record.to_string()).unwrap();
     fs::write(files.join("agent"), "124").unwrap();
     let limited = |after_seq: u64| {
-        let now = time();
+        let now = now();
         let terminal = json!({"kind":"free_limit","after_seq":after_seq,"failed_at":now,"retry_after_ms":1000});
         let facts = json!({"pid":124,"started":8,"cwd":tree,"task":{"finished_at":now,"terminal":terminal}});
         peer.stand.set(vec![pane("%5", "opencode", "native-peer", "idle", facts)]);

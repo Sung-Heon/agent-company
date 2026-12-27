@@ -1,4 +1,4 @@
-use super::{Result, output};
+use super::{Result, system::output};
 use serde::Serialize;
 use std::{collections::BTreeMap, fs, process::Command};
 

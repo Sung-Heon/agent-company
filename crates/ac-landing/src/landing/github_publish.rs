@@ -1,6 +1,10 @@
 //! Exact-report GitHub branch and pull-request publication. The caller serializes each report's
 //! publication and retains its reservation across uncertain outcomes.
-use super::{Result, bounded_nested, oid};
+use super::{
+    Result, bounded_nested,
+    github::{GitHub, repository},
+    oid,
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -33,30 +37,19 @@ impl std::error::Error for ClosedUnmerged {}
 
 pub(super) const REPO: &str = "spilist/agent-company";
 
-pub(super) fn ours() -> super::github::GitHub<'static> {
-    super::github::GitHub {
+pub(super) fn ours() -> GitHub<'static> {
+    GitHub {
         repository: REPO,
         executable: Path::new("gh"),
     }
 }
 
-pub(super) fn identity(report: &str, base: &str) -> String {
-    crate::storage::digest(format!("{report}:{base}").as_bytes())
+pub(super) fn get(gh: &GitHub, path: &str) -> Result<Value> {
+    gh.request("GET", &format!("repos/{REPO}/{path}"), None)
 }
 
-pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
-    let mut parts = repo.split('/');
-    let owner = parts.next().unwrap_or_default();
-    let name = parts.next().unwrap_or_default();
-    let valid = |s: &str| {
-        !s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    };
-    if !valid(owner) || !valid(name) || parts.next().is_some() {
-        return Err("GitHub repository must be OWNER/REPOSITORY".into());
-    }
-    Ok((owner, name))
+pub(super) fn identity(report: &str, base: &str) -> String {
+    crate::storage::digest(format!("{report}:{base}").as_bytes())
 }
 
 fn run(executable: &Path, checkout: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
@@ -245,7 +238,7 @@ fn push_report(
 /// Returns a validated PR after observing it. None means an effect was attempted and a later
 /// observation must confirm it. A failed or timed-out remote operation has unknown outcome.
 pub(super) fn publish_checked(
-    client: &super::github::GitHub<'_>,
+    client: &GitHub,
     report: &str,
     commit: &str,
     checkout: &Path,

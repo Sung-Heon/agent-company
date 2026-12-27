@@ -199,6 +199,7 @@ fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary()
     expected["hosts"] = json!({"other": "100.64.0.9"});
     assert_eq!(api.policy(), expected, "overwrite must be refused");
     assert!(noticed(&w, "덮어쓰지 않았"));
+    assert!(noticed(&w, &format!("결정 `{second}`를 열었습니다")));
     let asked = question(&w, &second);
     assert!(asked["grounds"].as_str().unwrap().contains("svc:ac"));
     answer(&w, &second, "적용");
@@ -324,6 +325,14 @@ fn missing_or_rejected_oauth_repeats_the_exact_steps_and_continues_once_the_vaul
     let card = question(&w, &acl);
     assert!(card["grounds"].as_str().unwrap().contains("svc:ac"));
     assert_eq!(api.policy().get("grants"), None);
+    assert!(noticed(&w, &format!("결정 `{acl}`를 열었습니다")));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let plan =
+        "SELECT json_extract(document,'$.status') FROM workspace_tailscale_plans WHERE question=?1";
+    let status: String = db
+        .query_row(plan, [id_of(&again)], |row| row.get(0))
+        .unwrap();
+    assert_eq!(status, "applied");
     answer(&w, &acl, "적용");
     wait_for_acl(&w, &api, THREAD, 1, 10000, "적용했습니다");
 }

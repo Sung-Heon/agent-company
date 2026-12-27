@@ -9,7 +9,7 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
     fs::write(q.root.join("output-mode"), "partial-after-cleanup-failure").unwrap();
     let (merge, _) = q.merge_of(&lane);
     let photographed = format!("+{merge}:refs/pull/7/merge");
-    run(&q.repo, &["push", "-q", "origin", &photographed]);
+    git(&q.repo, &["push", "-q", "origin", &photographed]);
     q.verify(&lane);
     let private = "later browser unavailable";
     let kept = "Screen browser failed; raw output stays on this host as host-output-";
@@ -68,7 +68,7 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
 
 #[test]
 fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
-    let (mut w, _) = review_wait::setup_with(&["first"], true, "none");
+    let (mut w, _) = arrival::setup_with(&["first"], true, "none");
     let repo = w.directory.path().join("builtin-checkout");
     let task_of = |view: &Value, id: &str| -> Value {
         let mut tasks = view["journal"]["tasks"].as_array().unwrap().iter();
@@ -87,7 +87,7 @@ fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
             "worker-a",
             json!({"operation":"take","task":last,"expected":w.basis_for(&last)}),
         );
-        let commit = run(
+        let commit = git(
             &repo,
             &["commit-tree", "main^{tree}", "-p", "main", "-m", &last],
         );

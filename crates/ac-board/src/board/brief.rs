@@ -1,5 +1,6 @@
 use super::{
     Result, delivery, lifecycle,
+    officer::OpenWork,
     threads::generated,
     types::{QuestionView, Target, Thread},
 };
@@ -27,13 +28,6 @@ pub struct SupersededText {
     pub body: String,
     pub digest: String,
     pub reason: String,
-}
-
-#[derive(Serialize)]
-pub struct OpenWork {
-    pub id: String,
-    pub title: String,
-    pub phase: Phase,
 }
 
 #[derive(Serialize)]
@@ -236,16 +230,7 @@ pub fn project(
         let phase = task.state.phase;
         let done = matches!(phase, Phase::Accepted | Phase::Cancelled);
         if !done {
-            let title = task
-                .revisions
-                .last()
-                .map(|r| r.title.clone())
-                .unwrap_or_default();
-            open_work.push(OpenWork {
-                id: task.id.clone(),
-                title,
-                phase,
-            });
+            open_work.push(OpenWork::of(task));
             if phase == Phase::Waiting {
                 waiting_tasks.push(task.id.clone());
             }

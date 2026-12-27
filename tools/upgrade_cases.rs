@@ -1,4 +1,4 @@
-use super::append;
+use super::fixture_log::append;
 use std::{env, fs, io::Write, path::Path, process::exit};
 
 pub(super) fn build(program: &str, args: &[&str]) {

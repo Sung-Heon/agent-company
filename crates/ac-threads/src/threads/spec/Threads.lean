@@ -7,6 +7,7 @@ namespace AcThreads
 
 def outputs : List (String × String) := [
   ("crates/ac-threads/src/threads/generated.rs", AcWorkspace.rustSource),
+  ("crates/ac-threads/src/threads/command_generated.rs", AcWorkspace.rustCommandSource),
   ("crates/ac-threads/src/threads/promise_generated.rs", AcPromise.rustSource),
   ("crates/ac-threads/src/threads/repositories/generated.rs", AcRepository.rustSource),
   ("web/src/repository.generated.ts", AcRepository.tsSource),

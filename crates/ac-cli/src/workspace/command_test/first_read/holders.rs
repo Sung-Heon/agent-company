@@ -49,6 +49,14 @@ fn work_beyond_the_shown_turns_names_who_must_answer_and_who_holds_it() {
         assert_eq!(of(&asked, task)["undecided"], true);
         assert_eq!(of(&asked, task)["holder"]["who"], "commander");
     }
+    w.apply("other-goal", "worker-a", interpret(&w, &main));
+    let goals = w.show_as("worker-a")["goals"].clone();
+    let answers = goals.as_array().unwrap().iter().map(|goal| {
+        let answers = &goal["pulse"]["pending_answers"];
+        (goal["mission"] == mission, answers[0]["question"].clone())
+    });
+    let answers: Vec<_> = answers.collect();
+    assert_eq!(answers, [(true, json!("offer")), (false, Value::Null)]);
     w.apply("choose", "commander", json!({"operation":"answer","thread":last,"question":"offer","basis":basis(&last),"body":"Hold"}));
     w.apply(
         "hold",

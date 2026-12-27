@@ -1,10 +1,9 @@
-use super::{
-    Result, command, env, fs,
-    heard::{self, Heard, Running},
-    overlap::stopped,
-};
+use super::heard::{self, Heard, Running};
+use super::lanes::machine_dir;
+use super::process::{Result, command, stopped};
 use std::{
     collections::BTreeMap,
+    env, fs,
     path::{Path, PathBuf},
     sync::{Condvar, Mutex, mpsc},
     time::{Duration, Instant},
@@ -199,7 +198,7 @@ pub fn run(
     mut skipped: Vec<String>,
 ) -> Result {
     let launcher = env::current_dir()?.join("target/isolated");
-    let dir = super::verify::machine_dir();
+    let dir = machine_dir();
     let known = durations(&dir);
     let last = |check: &Check| known.get(&check.name).copied().unwrap_or(f64::MAX);
     checks.sort_by(|a, b| last(a).total_cmp(&last(b)));
@@ -390,13 +389,8 @@ fn gap_cases() -> Result {
 }
 
 pub(super) fn cases() -> Result {
-    super::passed::cases()?;
     gap_cases()?;
     heard::cases()?;
-    super::formal::cases()?;
-    super::prepare::cases()?;
-    super::overlord::cases()?;
-    super::overlap::cases()?;
     let check = |name: &str, shares| Check {
         name: name.into(),
         dir: PathBuf::new(),

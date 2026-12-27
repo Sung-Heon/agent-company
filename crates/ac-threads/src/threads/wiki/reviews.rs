@@ -332,6 +332,6 @@ pub(crate) fn dispose(
         params![request.key, review, serde_json::to_string(&record)?],
     )?;
     Ok(
-        serde_json::json!({"disposition":request.key,"review":review,"ready":ready(db,&super::load(db,&entry.proposal)?)?}),
+        serde_json::json!({"disposition":request.key,"review":review,"ready":ready(db,&super::records::load(db,&entry.proposal)?)?}),
     )
 }

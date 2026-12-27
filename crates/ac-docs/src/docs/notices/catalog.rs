@@ -1,6 +1,45 @@
-use super::{ID_RE, Lifetime, NoticeEntry, Trigger, blank, positive_ms};
+use regex::Regex;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::LazyLock,
+};
+
+static ID_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9-]*$").expect("valid notice id pattern"));
+
+#[derive(Debug, Clone)]
+pub enum Lifetime {
+    Cause,
+    NextInput,
+    Time(f64),
+    FirstOf(Vec<Trigger>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Trigger {
+    pub kind: String,
+    pub ms: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NoticeEntry {
+    pub role: String,
+    pub lifetime: Lifetime,
+    #[allow(dead_code)]
+    pub where_: String,
+    pub disappears: String,
+}
+
+fn blank(value: Option<&Value>) -> bool {
+    !matches!(value, Some(Value::String(text)) if !text.trim().is_empty())
+}
+
+fn positive_ms(value: Option<&Value>) -> Option<f64> {
+    value
+        .and_then(Value::as_f64)
+        .filter(|number| number.is_finite() && *number > 0.0)
+}
 
 pub fn validate_catalog(raw: &Value) -> (BTreeMap<String, NoticeEntry>, Vec<String>) {
     let mut entries = BTreeMap::new();

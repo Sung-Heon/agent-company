@@ -1,10 +1,14 @@
-use super::{
-    API_BASE_ENV, CLIENT_ID, CLIENT_SECRET, DEFAULT_API_BASE, Result, VAULT_DESTINATION, VAULT_SLUG,
-};
+use super::Result;
 use crate::workspace::vault;
 use serde_json::Value;
 use std::{env, fmt, path::Path, time::Duration};
 
+const VAULT_SLUG: &str = "ac";
+const VAULT_DESTINATION: &str = "tailscale";
+const CLIENT_ID: &str = "TAILSCALE_OAUTH_CLIENT_ID";
+const CLIENT_SECRET: &str = "TAILSCALE_OAUTH_CLIENT_SECRET";
+const API_BASE_ENV: &str = "AC_TAILSCALE_API";
+const DEFAULT_API_BASE: &str = "https://api.tailscale.com";
 const API_LIMIT: u64 = 4 * 1024 * 1024;
 
 pub struct Credentials {

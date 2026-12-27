@@ -1,12 +1,18 @@
 //! A local index over the prompt log. No workspace write or transcript access.
-use super::{Connection, Env, Hook, Result, input_db, json, params};
+use super::{Connection, Hook, Result, inputs::input_db, json, params};
 
-pub(super) fn capture(db: &Connection, env: &Env, provider: &str, hook: &Hook) -> Result<()> {
+pub(super) fn capture(
+    db: &Connection,
+    provider: &str,
+    hook: &Hook,
+    checkout: &str,
+    now: i64,
+) -> Result<()> {
     let Some(text) = &hook.prompt else {
         db.execute(
             "INSERT INTO input_gap(provider, session, checkout, goal, at) VALUES (?1, ?2, ?3, '', ?4)
              ON CONFLICT(provider, session, checkout, goal) DO UPDATE SET at=excluded.at",
-            params![provider, hook.session, env.checkout, env.now],
+            params![provider, hook.session, checkout, now],
         )?;
         return Err("missing prompt".into());
     };
@@ -23,9 +29,9 @@ pub(super) fn capture(db: &Connection, env: &Env, provider: &str, hook: &Hook) -
             hook.turn,
             text,
             provider,
-            env.checkout,
+            checkout,
             hook.transcript,
-            env.now
+            now
         ],
     )?;
     Ok(())

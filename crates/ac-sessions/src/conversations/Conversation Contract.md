@@ -13,7 +13,7 @@ Real-boundary tests cover exact content, question context, concurrent import, re
 
 ## Agent adapters
 
-Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/agents/mod.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT`.
+Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/agents/adapter.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT`.
 The crate exposes the trait, the registry and the record types and keeps each adapter module private, so this crate does not compile when it names one.
 A [word check](../../../ac-cli/src/testing/agent_words.rs) in `cargo xtask verify` is the second guard: it fails when a registry name appears, in any letter case, in a file of `crates`, `web/src` or `deploy` that is neither Markdown nor a Rust test file, which is a file or folder named `tests` or `testing` or with a `test_` prefix or a `_test` or `_tests` suffix.
 It permanently allows three persisted names, each only as that phrase in its own file: the input log's file name `codex-inputs.sqlite3` and that log's column default `DEFAULT 'codex'` in the hook, and the engine recorded in the frozen `schema3.json` fixture; it fails when one of them no longer occurs.

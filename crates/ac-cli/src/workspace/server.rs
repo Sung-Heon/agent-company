@@ -24,9 +24,10 @@ use tower_http::{
 
 mod app;
 mod clock;
-use app::{
-    Actor, ApiResult, App, CHECKS, Failure, blocking, blocking_value, broken, commander, endpoint,
-    failed, leads, refused,
+mod handler;
+use app::{App, CHECKS, endpoint};
+use handler::{
+    Actor, ApiResult, Failure, blocking, blocking_value, broken, commander, failed, leads, refused,
 };
 #[cfg(test)]
 mod compare_tests;
@@ -156,7 +157,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         state.clone(),
         "deliver installation evidence",
         move |store| {
-            super::perf::tick(store, &perf_endpoint, &mut idle_series)?;
+            super::perf::incident::tick(store, &perf_endpoint, &mut idle_series)?;
             Ok(None) // An install appends to a file without changing the journal revision.
         },
     );
@@ -267,8 +268,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .layer(middleware::from_fn_with_state(policy, headers::apply));
     runtime.block_on(async {
         println!("Workspace listening on {address} at /agent-company; browser origin {origin}");
-        tokio::spawn(views::follow(kept.clone()));
-        tokio::spawn(views::keep_open(kept));
+        tokio::spawn(state::follow(kept.clone()));
+        tokio::spawn(state::keep_open(kept));
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),

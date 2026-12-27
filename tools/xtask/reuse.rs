@@ -1,5 +1,6 @@
-use super::{Result, command, git, output};
-use crate::generated;
+use super::process::{Result, clean_tree, command, git, output};
+use super::scope::{DOCS_SCOPE, local_playwright_scope};
+use super::{formal, generated, passed};
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
@@ -138,10 +139,10 @@ pub(super) fn fingerprint_for(slot: bool, scope: &str) -> Option<String> {
         hash.update([0]);
     };
     add("scope", scope.to_owned());
-    add("playwright-scope", super::ci::local_playwright_scope());
+    add("playwright-scope", local_playwright_scope());
     add(
         "worktree",
-        super::git(&["rev-parse", "--show-toplevel"]).unwrap_or_default(),
+        git(&["rev-parse", "--show-toplevel"]).unwrap_or_default(),
     );
     add("os", env::consts::OS.to_owned());
     add("arch", env::consts::ARCH.to_owned());
@@ -213,13 +214,13 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> 
         return Ok(false);
     };
     let not_forced = env::var_os("AC_VERIFY_NO_REUSE").is_none_or(|v| v.is_empty());
-    if !not_forced || super::passed::hosted() {
+    if !not_forced || passed::hosted() {
         return Ok(false);
     }
     let seen = Now {
         fingerprint: || fingerprint_for(slot, scope),
-        clean: || super::clean_tree().as_ref() == Some(tree),
-        models: super::formal::kept,
+        clean: || clean_tree().as_ref() == Some(tree),
+        models: formal::kept,
     };
     Ok(seen.stands(&directory()?, tree, scope))
 }
@@ -254,7 +255,7 @@ where
                 clean,
                 true,
             )
-            || (scope != super::docscope::DOCS_SCOPE && !self.models_stand())
+            || (scope != DOCS_SCOPE && !self.models_stand())
         {
             return false;
         }
@@ -321,7 +322,7 @@ pub(super) fn record(
     if fingerprint_for(slot, scope).as_ref() != Some(&key) {
         return Ok(());
     }
-    let counts = super::passed::counts();
+    let counts = passed::counts();
     let took = took(millis, counts.ran, counts.reused);
     write_marker(&directory()?, tree, &key, &took, scope)
 }
@@ -335,7 +336,7 @@ fn write_marker(dir: &Path, tree: &str, key: &str, took: &str, scope: &str) -> R
 }
 
 fn model_cases() -> Result {
-    use super::{docscope::DOCS_SCOPE, passed::Book};
+    use passed::Book;
     let temp = tempfile::tempdir()?;
     let (markers, records) = (temp.path().join("markers"), temp.path().join("records"));
     let tree = "a".repeat(40);

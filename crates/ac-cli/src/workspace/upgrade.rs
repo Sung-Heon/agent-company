@@ -1,7 +1,4 @@
-use super::{
-    Result, settings_write,
-    types::{Condition, Level},
-};
+use super::{Result, settings_write};
 use std::{
     collections::BTreeMap,
     fs,
@@ -126,34 +123,6 @@ fn install_path_ac(path: &Path, source: &Path, backup: &Path) -> Result<()> {
     file.as_file().sync_all()?;
     file.persist(path).map_err(|e| e.error)?;
     Ok(())
-}
-
-pub(super) fn pending(store: &Path) -> Option<Condition> {
-    let marker = match fs::read_to_string(store.join("runtime/upgrade-pending")) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(_) => String::new(),
-    };
-    let (since, revision) = marker
-        .trim()
-        .split_once(' ')
-        .filter(|(_, revision)| crate::journal::oid(revision))
-        .unwrap_or(("", "unknown revision"));
-    Some(Condition {
-        session: "installer".into(),
-        subject: "Workspace upgrade".into(),
-        level: Level::Attention,
-        reported: Level::Attention,
-        stale: false,
-        summary: format!(
-            "Installation incomplete. Check ./install.sh before continuing. Revision {revision:.12}."
-        ),
-        since: since.into(),
-        observed_at: since.into(),
-        report_sequence: None,
-        valid_seconds: 0,
-        occurrence: None,
-    })
 }
 
 pub fn run(args: &[&str]) -> Result<()> {
@@ -323,7 +292,12 @@ pub fn run(args: &[&str]) -> Result<()> {
     let origin =
         super::settings::environment_value(&text, "AC_PERF_ORIGIN").filter(|id| !id.is_empty());
     let previous_ac = previous.as_ref().map(|release| release.join("ac"));
-    super::perf::measure_and_append(store, revision, origin.as_deref(), previous_ac.as_deref());
+    super::perf::timing::measure_and_append(
+        store,
+        revision,
+        origin.as_deref(),
+        previous_ac.as_deref(),
+    );
     for old in entries(&releases)? {
         if old != release && Some(old.as_path()) != previous.as_deref() {
             fs::remove_dir_all(old)?;

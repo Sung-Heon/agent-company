@@ -1,4 +1,4 @@
-use super::*;
+use super::{super::conditional_snapshot, *};
 
 fn store_in_child_environment() -> Result<Option<tempfile::TempDir>> {
     let root = tempfile::tempdir()?;

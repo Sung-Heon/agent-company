@@ -1,7 +1,7 @@
 //! Only the serial queue may offer main an alternative after observed silence.
 use super::{
     Result, Work,
-    external::{self, Receipt, ReviewPending},
+    external::{self, LABEL, Receipt, ReviewPending},
     generated,
     github::GitHub,
 };
@@ -13,8 +13,6 @@ use std::{
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
-
-pub(super) const LABEL: &str = "Internal review required after external silence";
 
 fn boot_id() -> Result<String> {
     if cfg!(target_os = "linux") {

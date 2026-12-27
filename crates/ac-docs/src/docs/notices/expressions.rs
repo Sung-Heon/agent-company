@@ -1,4 +1,23 @@
-use super::{ERROR_IDENTIFIER, error_text};
+use regex::Regex;
+use std::sync::LazyLock;
+
+static ERROR_STRONG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(failed|unavailable|not found|not kept|not saved|not open|refused|disconnected|did not|could not|couldn't|not answering|not accepted|limit reached|is missing|missing from|unreachable|error)\b"#)
+        .expect("valid notice error pattern")
+});
+static ERROR_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(could not|cannot|can't|couldn't|failure|problem|error|unavailable|failed|missing|refused|not found)")
+        .expect("valid notice start pattern")
+});
+static ERROR_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(error|problem|failure|failed|warning|unavailable)")
+        .expect("valid notice identifier pattern")
+});
+
+pub(super) fn error_text(text: &str) -> bool {
+    let value = text.trim();
+    !value.is_empty() && (ERROR_START.is_match(value) || ERROR_STRONG.is_match(value))
+}
 
 pub(super) fn expression_error(expression: &str) -> Option<String> {
     let chars: Vec<char> = expression.chars().collect();

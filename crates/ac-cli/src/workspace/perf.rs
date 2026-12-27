@@ -1,19 +1,19 @@
 //! Installed state-build samples with optional timings for the same Git tree.
 
-use super::{Result, landing::manual::Ci, types::Level};
+use super::{Result, landing::manual::Ci, store::Phase, types::Level};
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 mod confirmation;
-mod incident;
-mod timing;
-pub(crate) use incident::tick;
-pub(super) use timing::Phase;
+pub(super) mod incident;
+pub(super) mod timing;
+use confirmation::REGRESSION;
 
 fn ratio(ms: f64, baseline: f64) -> Option<f64> {
     (baseline >= FLOOR_MS).then(|| ms / baseline)
@@ -23,7 +23,6 @@ fn slow(ratio: Option<f64>) -> bool {
     ratio.is_some_and(|r| r > REGRESSION)
 }
 
-pub const REGRESSION: f64 = 1.5;
 pub const FLOOR_MS: f64 = 100.0;
 pub const MAX_AGE_SECS: i64 = 30 * 24 * 3600;
 pub const STALE_SECS: i64 = 48 * 3600;
@@ -74,9 +73,41 @@ struct Row {
     ms: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Build {
+    started_unix_ms: Option<u64>,
+    run_queue_us: Option<u64>,
+    threads: usize,
+    comments: usize,
+    proposals: usize,
+    wall_us: BTreeMap<Phase, u64>,
+    thread_cpu_us: BTreeMap<Phase, Option<u64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<confirmation::Confirmation>,
+}
+
+impl Build {
+    #[cfg(test)]
+    pub(super) fn fixture(reproduced: bool) -> Self {
+        Self {
+            started_unix_ms: None,
+            run_queue_us: None,
+            threads: 0,
+            comments: 0,
+            proposals: 0,
+            wall_us: BTreeMap::new(),
+            thread_cpu_us: BTreeMap::new(),
+            confirmation: Some(confirmation::Confirmation::paired(
+                100_000,
+                if reproduced { 200_000 } else { 100_000 },
+            )),
+        }
+    }
+}
+
 impl Row {
     fn confirmation(&self) -> Option<confirmation::Confirmation> {
-        serde_json::from_str::<timing::Build>(self.build.as_deref()?.get())
+        serde_json::from_str::<Build>(self.build.as_deref()?.get())
             .ok()?
             .confirmation
     }
@@ -232,7 +263,7 @@ fn append_sample(
     revision: &str,
     ms: f64,
     origin: Option<&str>,
-    build: Option<timing::Build>,
+    build: Option<Build>,
 ) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
@@ -274,37 +305,6 @@ fn append_sample(
     write_rows_atomic(&file, &rows[start as usize..])?;
     let _ = fs::remove_file(pending_file(store));
     Ok(())
-}
-
-/// Upgrade hook: measure and append, degrading to a printed unknown on failure.
-/// The pending marker was written before the units started serving and is
-/// cleared only on success, so a repeat install reads unknown until its sample arrives.
-pub(crate) fn measure_and_append(
-    store: &Path,
-    revision: &str,
-    origin: Option<&str>,
-    previous: Option<&Path>,
-) {
-    let (ms, mut build) = match timing::measure(store) {
-        Ok(sample) => sample,
-        Err(error) => {
-            eprintln!("perf measure skipped: {error}");
-            return;
-        }
-    };
-    build.confirmation = confirmation::measure(store, previous);
-    let origin = origin.filter(|id| {
-        let valid = incident::valid_origin(store, id).unwrap_or(true);
-        if !valid {
-            eprintln!(
-                "Invalid AC_PERF_ORIGIN: task or source conversation is missing or mismatched ({id})"
-            );
-        }
-        valid
-    });
-    if let Err(error) = append_sample(store, revision, ms, origin, Some(build)) {
-        eprintln!("perf append skipped: {error}");
-    }
 }
 
 /// Current board line from the series file. Missing, first-sample, stale,

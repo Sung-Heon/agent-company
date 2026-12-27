@@ -17,7 +17,7 @@ fn serve(listener: TcpListener, state: Arc<Mutex<Stand>>) {
             let Ok(mut stream) = stream else {
                 break;
             };
-            let Some((head, body)) = crate::delivery::whole_request(&mut stream) else {
+            let Some((head, body)) = crate::overlord::whole_request(&mut stream) else {
                 continue;
             };
             let response = if head.starts_with("post /api/push/readiness ") {
@@ -50,13 +50,8 @@ fn serve(listener: TcpListener, state: Arc<Mutex<Stand>>) {
     });
 }
 fn settings(w: &Workspace, route: &str, decisions: bool, comments: bool) {
-    let token = fs::read_to_string(w.credential("commander")).unwrap();
     let url = format!("{}/api/push/settings/test_device_123456", w.endpoint);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut result = agent.put(&url).header("authorization",format!("Bearer {}",token.trim())).send_json(json!({"route":route,"decisions":decisions,"comments":comments,"overlordEndpoint":if route == "overlord" {Some("https://push.example.test/phone")} else {None::<&str>}})).unwrap();
+    let mut result = w.http.put(&url).header("authorization",w.authorization("commander")).send_json(json!({"route":route,"decisions":decisions,"comments":comments,"overlordEndpoint":if route == "overlord" {Some("https://push.example.test/phone")} else {None::<&str>}})).unwrap();
     let status = result.status().as_u16();
     let body: Value = result.body_mut().read_json().unwrap();
     assert_eq!(status, 200, "settings failed: {body}");
@@ -83,16 +78,7 @@ fn only_decisions_are_handed_off_and_an_unknown_outcome_is_not_retried() {
     w.start();
     for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
         w.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
-        assert!(
-            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "key"])
-                .arg(&w.store)
-                .arg(id)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+        w.issue_key(id);
     }
     let main = start(&w);
     let (_, task) = create_work(&w, &main);

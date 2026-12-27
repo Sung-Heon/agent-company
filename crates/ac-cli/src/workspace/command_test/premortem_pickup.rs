@@ -121,16 +121,6 @@ fn premortem_pickup_restarts_at_each_rejection_and_revision() {
     assert_eq!(check["state"], "watching");
 }
 
-pub(super) fn goal_check(w: &Workspace, mission: &str) -> Value {
-    w.show()["home"]["goals"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["mission"] == mission)
-        .unwrap()["check"]
-        .clone()
-}
-
 #[test]
 fn a_goal_check_covers_only_the_work_and_hold_it_sampled_and_only_for_the_commander() {
     let mut w = Workspace::new();

@@ -17,55 +17,15 @@ use std::{
 };
 
 pub use ac_agents::Event;
-pub use context_hook::input_db_path;
+pub use context_hook::inputs::input_db_path;
 pub use launcher::retire_session_state;
 pub(crate) use launcher::retire_slot_hooks;
-pub use reader::{Reply, history, preserved, replies};
+pub use reader::{Conversation, Entry, Reply, Source, history, preserved, replies};
 pub use sources::{Stored, open_snapshot};
 pub use statements::{Found, Statement, statements};
-pub use store::import;
+pub use store::{Receipt, import};
 
 use ac_agents::Result;
-
-#[derive(Debug, Serialize)]
-pub struct Source {
-    pub snapshot: String,
-    pub line: i64,
-    #[serde(skip)]
-    pub agent: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Entry {
-    pub event: Event,
-    pub sources: Vec<Source>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Conversation {
-    pub session: String,
-    pub total_events: usize,
-    pub first_event: usize,
-    pub entries: Vec<Entry>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Receipt {
-    pub session: String,
-    pub snapshot: String,
-    pub source_bytes: usize,
-    pub consumed_bytes: usize,
-    pub deferred_bytes: usize,
-    pub selected_events: usize,
-    pub inserted: usize,
-    pub replayed: usize,
-    /// What storing the bytes did: known, refer, extend, by_length, open or apart.
-    pub stored: &'static str,
-    pub container: i64,
-    pub added_bytes: u64,
-    /// The earlier container of this source that these bytes do not continue.
-    pub apart_from: Option<i64>,
-}
 
 pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations migrate-sources STORE [--check]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json] [--status]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
@@ -131,10 +91,6 @@ Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
 Receipts report deferred_bytes when a writer has not finished its last record;
 repeat the import after it finishes.";
 
-fn agents() -> String {
-    ac_agents::ids().collect::<Vec<_>>().join(", ")
-}
-
 pub fn run(
     args: &[String],
     ask: context_hook::Ask,
@@ -146,7 +102,10 @@ pub fn run(
         | [
             "recent" | "import" | "history" | "statements" | "migrate-sources",
             "--help" | "-h",
-        ] => println!("{USAGE}\n\n{}", HELP.replace("{AGENTS}", &agents())),
+        ] => println!(
+            "{USAGE}\n\n{}",
+            HELP.replace("{AGENTS}", &context_hook::agents())
+        ),
         ["import", agent, root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             deliver_receipt(&import(agent, Path::new(root), &paths)?)?;
@@ -197,7 +156,7 @@ pub fn run(
             }
             let sender = serde_json::from_value(Value::String(sender.replace('-', "_")))
                 .map_err(|_| USAGE)?;
-            let outcome = statements::read_fresh(
+            let outcome = statements::fresh::read_fresh(
                 Path::new(root),
                 (Path::new(deliveries), recorded),
                 session,
@@ -208,14 +167,14 @@ pub fn run(
                     "No delivery table was read from {deliveries}; a message naming a delivery is unknown, not sent by ac."
                 );
             }
-            for warning in statements::warnings(&outcome.freshness) {
+            for warning in statements::fresh::warnings(&outcome.freshness) {
                 eprintln!("{warning}");
             }
             let found = outcome.found.statements;
             if status {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&statements::status(
+                    serde_json::to_string_pretty(&statements::fresh::status(
                         session,
                         found,
                         outcome.freshness

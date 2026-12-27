@@ -11,10 +11,15 @@ mod cache;
 pub mod generated;
 pub mod git;
 mod moved;
+mod settings;
 mod trust;
 
 use git::git;
+pub use git::line;
+pub(crate) use git::shared;
 pub use moved::{moved, wait_moved};
+use settings::count;
+pub use settings::root;
 
 use ac_agents::Result;
 
@@ -73,36 +78,6 @@ struct State {
     /// One identity per root stamped on worker rows. Legacy files have none.
     #[serde(default)]
     inventory: Option<String>,
-}
-
-pub fn root() -> Result<PathBuf> {
-    match std::env::var_os("AC_SLOTS") {
-        Some(path) => Ok(path.into()),
-        None => Ok(
-            PathBuf::from(std::env::var_os("HOME").ok_or("Set AC_SLOTS or HOME")?)
-                .join(".cache/agent-company/slots"),
-        ),
-    }
-}
-
-fn count() -> Result<usize> {
-    let count = match std::env::var("AC_SLOT_COUNT") {
-        Ok(text) => text.parse().map_err(|_| "AC_SLOT_COUNT must be a number")?,
-        Err(_) => generated::default_slots(),
-    };
-    if !generated::valid_count(count) {
-        return Err(format!("AC_SLOT_COUNT must be 1 to {}", generated::maximum_slots()).into());
-    }
-    Ok(usize::try_from(count)?)
-}
-pub fn line(directory: &Path, args: &[&str]) -> Result<String> {
-    Ok(String::from_utf8(git(directory, args)?)?.trim().to_owned())
-}
-pub(crate) fn shared(directory: &Path) -> Result<String> {
-    line(
-        directory,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
 }
 
 fn save(root: &Path, state: &State) -> Result<()> {

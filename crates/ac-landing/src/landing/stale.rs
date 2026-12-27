@@ -101,7 +101,7 @@ pub(super) fn yielded(
                     "review_detail":format!("{detail}. Main has since moved past {base}")});
             }
         }
-        Err(error) if super::manual::review_pending(&*error) => (),
+        Err(error) if super::external::review_pending(&*error) => (),
         Err(error) => return Err(error),
     }
     facts["observed_publication"] = observed.clone();

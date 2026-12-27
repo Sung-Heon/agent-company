@@ -1,5 +1,5 @@
-use super::super::super::super::delivery::{Overlord, pane, until};
 use super::*;
+use crate::overlord::{Overlord, pane, until};
 
 #[test]
 fn coordination_reads_are_current_scoped_skip_other_comments_and_name_a_missing_thread() {

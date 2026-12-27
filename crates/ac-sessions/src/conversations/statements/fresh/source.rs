@@ -77,16 +77,69 @@ fn archive_head(root: &Path, canon: &str) -> Result<Option<ArchivedHead>, String
         )
         .optional()
         .map_err(|e| format!("archive source heads could not be read ({e})"))?;
-    match head {
-        None => Ok(None),
-        Some((session, digest, agent, source_bytes, consumed_bytes)) => Ok(Some(ArchivedHead {
-            session,
-            digest,
-            agent,
-            source_bytes: u64::try_from(source_bytes).map_err(|e| e.to_string())?,
-            consumed_bytes: u64::try_from(consumed_bytes).map_err(|e| e.to_string())?,
-        })),
+    let Some((session, digest, agent, source_bytes, consumed_bytes)) = head else {
+        return Ok(None);
+    };
+    Ok(Some(ArchivedHead {
+        session,
+        digest,
+        agent,
+        source_bytes: u64::try_from(source_bytes).map_err(|e| e.to_string())?,
+        consumed_bytes: u64::try_from(consumed_bytes).map_err(|e| e.to_string())?,
+    }))
+}
+
+fn heads(head: &ArchivedHead, session: &str, source: &Verified) -> bool {
+    head.session == session
+        && head.digest == source.digest
+        && head.agent.as_deref() == Some(source.agent.as_str())
+        && head.source_bytes == source.stamp.len
+        && head.consumed_bytes == source.stamp.len
+}
+
+fn import_whole(
+    root: &Path,
+    agent: &str,
+    log: &str,
+    session: &str,
+) -> Result<(&'static str, Verified), String> {
+    let path = PathBuf::from(log);
+    let before = source_stamp(&path)?;
+    let receipts =
+        import(agent, root, std::slice::from_ref(&path)).map_err(|error| error.to_string())?;
+    let receipt = receipts.last().ok_or("import produced no receipt")?;
+    let stamp = source_stamp(&path)?;
+    if receipt.session != session {
+        return Err("recorded source log holds a different session".into());
     }
+    if before != stamp {
+        return Err("recorded source changed during import".into());
+    }
+    if receipt.deferred_bytes > 0 {
+        return Err(format!(
+            "recorded source has {} deferred bytes after its last complete record",
+            receipt.deferred_bytes
+        ));
+    }
+    let canon = fs::canonicalize(&path)
+        .map_err(|error| format!("recorded source path could not be resolved ({error})"))?
+        .to_str()
+        .ok_or("recorded source path is not UTF-8")?
+        .to_owned();
+    let head =
+        archive_head(root, &canon)?.ok_or("archive has no source head for the recorded source")?;
+    let source = Verified {
+        path,
+        canon,
+        agent: agent.to_owned(),
+        stamp,
+        digest: receipt.snapshot.clone(),
+    };
+    if !heads(&head, session, &source) {
+        return Err("archive source head did not match the imported complete snapshot".into());
+    }
+    let known = receipt.stored == "known";
+    Ok((if known { "current" } else { "imported" }, source))
 }
 
 pub(super) fn catch_up(
@@ -95,147 +148,33 @@ pub(super) fn catch_up(
     log: &str,
     session: &str,
 ) -> (SourceState, Option<Verified>) {
-    let log_path = PathBuf::from(log);
-    let failed = |import: &'static str, error: String| SourceState {
+    let (import, error, verified) = match import_whole(root, agent, log, session) {
+        Ok((import, source)) => (import, None, Some(source)),
+        Err(error) => ("failed", Some(error), None),
+    };
+    let state = SourceState {
         agent: agent.to_owned(),
         log: log.to_owned(),
         import,
-        error: Some(error),
+        error,
     };
-    let before = match source_stamp(&log_path) {
-        Ok(stamp) => stamp,
-        Err(error) => return (failed("failed", error), None),
-    };
-    let receipts = match import(agent, root, std::slice::from_ref(&log_path)) {
-        Ok(receipts) => receipts,
-        Err(error) => return (failed("failed", error.to_string()), None),
-    };
-    let Some(receipt) = receipts.last() else {
-        return (failed("failed", "import produced no receipt".into()), None);
-    };
-    let import_state = if receipt.stored == "known" {
-        "current"
-    } else {
-        "imported"
-    };
-    let after = match source_stamp(&log_path) {
-        Ok(stamp) => stamp,
-        Err(error) => return (failed("failed", error), None),
-    };
-    if receipt.session != session {
-        return (
-            failed(
-                "failed",
-                "recorded source log holds a different session".into(),
-            ),
-            None,
-        );
-    }
-    if before != after {
-        return (
-            failed("failed", "recorded source changed during import".into()),
-            None,
-        );
-    }
-    if receipt.deferred_bytes > 0 {
-        return (
-            failed(
-                "failed",
-                format!(
-                    "recorded source has {} deferred bytes after its last complete record",
-                    receipt.deferred_bytes
-                ),
-            ),
-            None,
-        );
-    }
-    let canon = match fs::canonicalize(&log_path) {
-        Ok(path) => match path.to_str() {
-            Some(path) => path.to_owned(),
-            None => {
-                return (
-                    failed("failed", "recorded source path is not UTF-8".into()),
-                    None,
-                );
-            }
-        },
-        Err(error) => {
-            return (
-                failed(
-                    "failed",
-                    format!("recorded source path could not be resolved ({error})"),
-                ),
-                None,
-            );
-        }
-    };
-    let head = match archive_head(root, &canon) {
-        Ok(Some(head)) => head,
-        Ok(None) => {
-            return (
-                failed(
-                    "failed",
-                    "archive has no source head for the recorded source".into(),
-                ),
-                None,
-            );
-        }
-        Err(error) => return (failed("failed", error), None),
-    };
-    if head.session != session
-        || head.digest != receipt.snapshot
-        || head.agent.as_deref() != Some(agent)
-        || head.source_bytes != after.len
-        || head.consumed_bytes != after.len
-    {
-        return (
-            failed(
-                "failed",
-                "archive source head did not match the imported complete snapshot".into(),
-            ),
-            None,
-        );
-    }
-    (
-        SourceState {
-            agent: agent.to_owned(),
-            log: log.to_owned(),
-            import: import_state,
-            error: None,
-        },
-        Some(Verified {
-            path: log_path,
-            canon,
-            agent: agent.to_owned(),
-            stamp: after,
-            digest: receipt.snapshot.clone(),
-        }),
-    )
+    (state, verified)
 }
 
 pub(super) fn still_current(root: &Path, session: &str, source: &Verified) -> Result<(), String> {
-    let stamp = source_stamp(&source.path)?;
-    if stamp != source.stamp {
+    if source_stamp(&source.path)? != source.stamp {
         return Err(format!(
             "source {} changed during the read; freshness is unknown",
             source.path.display()
         ));
     }
-    match archive_head(root, &source.canon)? {
-        Some(head)
-            if head.session == session
-                && head.digest == source.digest
-                && head.agent.as_deref() == Some(source.agent.as_str())
-                && head.source_bytes == source.stamp.len
-                && head.consumed_bytes == source.stamp.len =>
-        {
-            Ok(())
-        }
-        _ => Err(format!(
+    if !archive_head(root, &source.canon)?.is_some_and(|head| heads(&head, session, source)) {
+        return Err(format!(
             "archive source head changed during the read for {}",
             source.path.display()
-        )),
+        ));
     }
+    Ok(())
 }
 
 #[cfg(test)]

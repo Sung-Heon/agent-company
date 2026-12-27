@@ -1,4 +1,4 @@
-use super::Result;
+use super::{Result, document::LIMIT};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::termios::{
     InputModes, LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
@@ -157,14 +157,14 @@ impl Prompt {
                     3 | 4 => return Err(CANCELLED.into()),
                     b'\r' | b'\n' => {
                         if index + 1 != count
-                            || line.len() > super::LIMIT
+                            || line.len() > LIMIT
                             || line.iter().any(u8::is_ascii_control)
                         {
                             return Err("Expected one value up to 1 MiB without control characters; nothing changed".into());
                         }
                         return String::from_utf8(line).map_err(|_| "Value must be UTF-8".into());
                     }
-                    _ if line.len() <= super::LIMIT => line.push(byte),
+                    _ if line.len() <= LIMIT => line.push(byte),
                     _ => (),
                 }
             }

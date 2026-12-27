@@ -1,11 +1,19 @@
-use super::*;
-use crate::landing::{
+use super::{
+    Result, Work,
+    checks::{
+        Pass, Priority, bound, claim, confirm, default_rank, publish, reenter, snapshot,
+        stale_unresolved, unresolved, yield_lane,
+    },
+    generated,
     github::GitHub,
     github_publish::{self, REPO, ours},
-    rerun, stale,
+    manual, rerun, stale,
 };
+use rusqlite::{Connection, params};
+use serde_json::Value;
+use std::path::Path;
 
-pub(in crate::landing) fn single_lane() -> Result<bool> {
+pub(super) fn single_lane() -> Result<bool> {
     match std::env::var("AC_LANDING_LANES").as_deref() {
         Err(std::env::VarError::NotPresent) | Ok("2") => Ok(false),
         Ok("1") => Ok(true),
@@ -13,7 +21,7 @@ pub(in crate::landing) fn single_lane() -> Result<bool> {
     }
 }
 
-pub(in crate::landing) fn orphaned(
+pub(super) fn orphaned(
     db: &Connection,
     prior: &Work,
     candidates: &mut Vec<(String, Work)>,
@@ -42,7 +50,7 @@ fn withdraw(
 ) -> Result<()> {
     let (base, head) = bound(binding)?;
     let identity = github_publish::identity(&work.report, base);
-    let repo = super::super::checkout::primary()?;
+    let repo = super::checkout::primary()?;
     let found = github_publish::lookup(REPO, &identity, head, &repo, gh.executable);
     let runless = match found {
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => true,
@@ -80,7 +88,7 @@ fn withdraw(
     }
 }
 
-pub(in crate::landing) fn stop_withdrawn(
+pub(super) fn stop_withdrawn(
     db: &Connection,
     store: &Path,
     withdrawn: Vec<(Work, Value)>,
@@ -102,6 +110,17 @@ pub(in crate::landing) fn stop_withdrawn(
     Ok(())
 }
 
+fn position(db: &Connection, work: &Work) -> Result<(u64, u64)> {
+    let (seq, turn): (i64, i64) = db.query_row(
+        "SELECT coalesce(p.after_sequence,j.sequence), coalesce(p.turn,0)
+         FROM journal j LEFT JOIN landing_progress p ON p.task=?1 AND p.report=j.key
+         WHERE j.key=?2",
+        params![work.task, work.report],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok((seq.try_into()?, turn.try_into()?))
+}
+
 struct Waiting {
     rank: u64,
     reentry: bool,
@@ -109,7 +128,7 @@ struct Waiting {
     item: (String, Work),
 }
 
-pub(in crate::landing) fn select(
+pub(super) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
     guarded: bool,

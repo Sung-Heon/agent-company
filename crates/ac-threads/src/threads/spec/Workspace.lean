@@ -416,6 +416,10 @@ def rustSource : String :=
   "// Generated from threads/spec/Workspace.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
   "pub const COMMAND_DESCRIPTIONS: &str = " ++ (Lean.Json.str commandDescriptions.compress).compress ++ ";\n\n" ++
-  "use crate::journal::generated::Phase;\n\n" ++ rules.rust ++ rustCommands
+  "use crate::journal::generated::Phase;\n\n" ++ rules.rust
+
+def rustCommandSource : String :=
+  "// Generated from threads/spec/Workspace.lean.\n" ++
+  "use super::generated::{Action, Capability};\n\n" ++ rustCommands
 
 end AcWorkspace

@@ -30,7 +30,7 @@ fn controller_whose_claims_answer(
             let (status, claims, replies) = (status.clone(), claims.clone(), replies.clone());
             std::thread::spawn(move || {
                 let mut stream = stream.unwrap();
-                let (head, _) = crate::delivery::whole_request(&mut stream).unwrap();
+                let (head, _) = crate::overlord::whole_request(&mut stream).unwrap();
                 let (status, body) = if head.contains("/api/hook-claims ") {
                     claims.fetch_add(1, Ordering::SeqCst);
                     (status.load(Ordering::SeqCst), r#"{"text":null}"#)

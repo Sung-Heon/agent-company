@@ -1,4 +1,4 @@
-use super::{AclEffect, Effect, Result, SetupEffect, VAULT_RECIPE, api, policy};
+use super::{AclEffect, Effect, Result, SetupEffect, api, plan::VAULT_RECIPE, policy};
 use crate::workspace::{client, credentials};
 use serde_json::{Value, json};
 use std::{env, path::Path};

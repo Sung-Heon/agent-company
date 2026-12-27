@@ -1,4 +1,4 @@
-use super::{Workspace, delivery};
+use super::{Workspace, overlord};
 use serde_json::{Value, json};
 use std::{
     path::PathBuf,
@@ -21,9 +21,7 @@ impl Probe {
     }
     fn settling(w: &Workspace, owner: Option<&str>, settle: u64) -> Self {
         w.apply("probe","commander",json!({"operation":"register","session":"probe","engine":"watch","provider_session":"fixture-probe","label":"probe"}));
-        let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
-        key.args(["workspace", "key"]).arg(&w.store).arg("probe");
-        assert!(key.output().unwrap().status.success());
+        w.issue_key("probe");
         let level = w.directory.path().join("level");
         let checks = w.directory.path().join("duty-checks.json");
         let check = json!({"subject":"probe unit","owner":owner,"command":["sh","-c",format!("echo probing; exit $(cat {})", level.display())]});
@@ -254,15 +252,15 @@ fn a_check_without_an_eligible_owner_waits_until_it_opts_in_to_telling_main_once
     assert!(told.get("sessions").is_none() && told.get("conversations").is_none());
 }
 
-fn restart_with_main(w: &mut Workspace) -> delivery::Overlord {
+fn restart_with_main(w: &mut Workspace) -> overlord::Overlord {
     w.stop();
-    let receiver = delivery::pane("%1", "codex", "fixture-worker-a", "idle", json!({}));
-    let stand = delivery::Overlord::start(w, vec![receiver]);
+    let receiver = overlord::pane("%1", "codex", "fixture-worker-a", "idle", json!({}));
+    let stand = overlord::Overlord::start(w, vec![receiver]);
     w.start();
     stand
 }
 
-fn delivered_once(stand: &delivery::Overlord, subject: &str) {
+fn delivered_once(stand: &overlord::Overlord, subject: &str) {
     let alert = |p: &Value| p["text"].as_str().unwrap().contains(subject);
     until("main's pane", 20, || stand.posts(200).iter().any(alert));
     stand.rounds();

@@ -387,7 +387,7 @@ fn a_body_older_than_its_limit_is_made_again_under_an_unchanged_tag() {
             }
             assert_eq!(fake.builds.load(SeqCst), builds);
             let mut slots = lock(&fake.views.0);
-            slots.get_mut("k").unwrap().held.as_mut().unwrap().made -= MAX_BODY_AGE;
+            slots.get_mut("k").unwrap().held.as_mut().unwrap().made -= slots::MAX_BODY_AGE;
         }
     });
 }

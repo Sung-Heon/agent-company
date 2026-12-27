@@ -1,5 +1,5 @@
-use super::{Result, brief::OpenWork, relay, threads};
-use crate::journal;
+use super::{Result, relay, threads};
+use crate::journal::{self, generated::Phase};
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -32,6 +32,24 @@ pub struct Latest {
     pub source: serde_json::Value,
     pub reply: Option<Reply>,
     pub work: Vec<OpenWork>,
+}
+
+#[derive(Serialize)]
+pub struct OpenWork {
+    pub id: String,
+    pub title: String,
+    pub phase: Phase,
+}
+
+impl OpenWork {
+    pub(super) fn of(task: &journal::types::Task) -> Self {
+        let title = task.revisions.last().map(|r| r.title.clone());
+        Self {
+            id: task.id.clone(),
+            title: title.unwrap_or_default(),
+            phase: task.state.phase,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -212,15 +230,7 @@ pub fn project(db: &Connection, journal: &journal::Journal, main: Option<&str>) 
             for id in tasks.query_map([&thread], |r| r.get::<_, String>(0))? {
                 let id = id?;
                 if let Some(task) = journal.tasks.iter().find(|t| t.id == id) {
-                    work.push(OpenWork {
-                        title: task
-                            .revisions
-                            .last()
-                            .map(|r| r.title.clone())
-                            .unwrap_or_default(),
-                        phase: task.state.phase,
-                        id,
-                    });
+                    work.push(OpenWork::of(task));
                 }
             }
             Some(Latest {

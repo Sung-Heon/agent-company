@@ -1,50 +1,5 @@
-use super::{Record, label};
-use serde::{Deserialize, Serialize};
+use super::{Record, SubagentExpected, label};
 use serde_json::Value;
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct SubagentExpected {
-    pub mode: String,
-    pub agents: Vec<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct SubagentResult {
-    pub mode: String,
-    pub agents: Vec<Option<String>>,
-    pub steps: Vec<Option<u64>>,
-    pub terminal_failure: bool,
-}
-
-impl SubagentResult {
-    pub fn completes(&self, expected: &SubagentExpected) -> bool {
-        let count = self.agents.len();
-        if self.mode != expected.mode
-            || count == 0
-            || count > expected.agents.len()
-            || self
-                .agents
-                .iter()
-                .zip(&expected.agents)
-                .any(|(actual, wanted)| actual.as_deref() != Some(wanted))
-        {
-            return false;
-        }
-        let ordered_steps = self
-            .steps
-            .iter()
-            .enumerate()
-            .all(|(index, step)| *step == Some(u64::try_from(index + 1).unwrap_or(u64::MAX)));
-        if expected.mode == "chain" && !ordered_steps {
-            return false;
-        }
-        match expected.mode.as_str() {
-            "single" | "parallel" => count == expected.agents.len(),
-            "chain" => count == expected.agents.len() || self.terminal_failure,
-            _ => false,
-        }
-    }
-}
 
 pub(super) fn subagent_expected(part: &Value) -> Option<SubagentExpected> {
     let arguments = match &part["arguments"] {
@@ -108,51 +63,5 @@ pub(super) fn pi_usage(v: &Value) -> Record {
         counts,
         gap: false,
         opens: Vec::new(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn result(steps: Vec<Option<u64>>, terminal_failure: bool) -> SubagentResult {
-        SubagentResult {
-            mode: "chain".into(),
-            agents: vec![Some("planner".into()), Some("reviewer".into())],
-            steps,
-            terminal_failure,
-        }
-    }
-
-    #[test]
-    fn every_chain_requires_consecutive_one_based_steps() {
-        let expected = SubagentExpected {
-            mode: "chain".into(),
-            agents: vec!["planner".into(), "reviewer".into()],
-        };
-        assert!(result(vec![Some(1), Some(2)], false).completes(&expected));
-        for invalid in [
-            vec![Some(1), Some(1)],
-            vec![None, Some(2)],
-            vec![Some(2), Some(1)],
-            vec![Some(1), Some(3)],
-        ] {
-            assert!(
-                !result(invalid.clone(), false).completes(&expected),
-                "{invalid:?}"
-            );
-            assert!(!result(invalid, true).completes(&expected));
-        }
-    }
-
-    #[test]
-    fn a_terminally_failed_short_chain_still_requires_ordered_steps() {
-        let expected = SubagentExpected {
-            mode: "chain".into(),
-            agents: vec!["planner".into(), "reviewer".into()],
-        };
-        let short = result(vec![Some(1)], true);
-        assert!(short.completes(&expected));
-        assert!(!result(vec![Some(2)], true).completes(&expected));
     }
 }

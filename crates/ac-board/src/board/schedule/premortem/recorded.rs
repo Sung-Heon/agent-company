@@ -1,4 +1,6 @@
-use super::{Connection, DEVICE, OptionalExtension, Result, Value, json};
+use super::{Connection, OptionalExtension, Result, Value, json};
+
+pub(crate) const DEVICE: &str = "goal-premortem";
 
 pub enum Latest {
     Sample(Value),

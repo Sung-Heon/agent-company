@@ -1,6 +1,11 @@
 use super::{
-    Result, files,
+    Result,
+    adoption::{current_at, standing},
+    decisions::{canonical_appendix, decisions_before, decisions_for},
+    files,
     generated::{self, File},
+    records::{published, resolved},
+    reviews,
     types::*,
 };
 use crate::{
@@ -117,9 +122,8 @@ pub fn current_and_covered(
     standing: generated::Standing,
 ) -> bool {
     let observed = &thread.context.basis;
-    basis.is_some_and(|b| {
-        super::current_at(task, b, standing, observed) && b.coverage == observed.coverage
-    })
+    basis
+        .is_some_and(|b| current_at(task, b, standing, observed) && b.coverage == observed.coverage)
 }
 
 pub fn task_for<'a, T: Borrow<Task>>(
@@ -136,7 +140,7 @@ pub fn shown(
     whole: Option<Vec<DecisionMade>>,
 ) -> Result<ProposalView> {
     let basis = proposal.basis.as_ref();
-    let current = current_and_covered(task, thread, basis, super::standing(proposal.progress))
+    let current = current_and_covered(task, thread, basis, standing(proposal.progress))
         && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
     let html = match whole {
         Some(_) => render(&proposal.content, false)?,
@@ -159,14 +163,14 @@ pub fn shown(
 }
 
 pub fn assess(db: &Connection, view: &mut ProposalView, task: Option<&Task>) -> Result<()> {
-    let (ready, reviews) = super::reviews::assessed(db, &view.proposal, task)?;
-    let standing = super::standing(view.proposal.progress);
+    let (ready, reviews) = reviews::assessed(db, &view.proposal, task)?;
+    let standing = standing(view.proposal.progress);
     view.review_ready = ready;
     view.status = generated::proposal_label(standing, view.current, ready);
     let required = view.proposal.critique.as_ref();
     view.critique_status =
         generated::critique_label(required.map(|c| u64::from(c.required)), ready);
-    view.reviews_digest = super::reviews::digest(&reviews)?;
+    view.reviews_digest = reviews::digest(&reviews)?;
     view.reviews = reviews;
     Ok(())
 }
@@ -219,7 +223,7 @@ pub fn publications<T: Borrow<Task>>(
                     task_for(tasks, thread),
                     thread,
                     publication.basis.as_ref(),
-                    super::standing(publication.progress),
+                    standing(publication.progress),
                 )
                 && proposal.review_ready;
             let mut decisions = vec![];
@@ -229,8 +233,8 @@ pub fn publications<T: Borrow<Task>>(
                 && let Some(text) = content
             {
                 let recorded =
-                    super::decisions_before(db, &publication.thread, Some(&publication.proposal))?;
-                let appendix = super::canonical_appendix(&publication.thread, &recorded);
+                    decisions_before(db, &publication.thread, Some(&publication.proposal))?;
+                let appendix = canonical_appendix(&publication.thread, &recorded);
                 let article = if let Some(body) = text.strip_suffix(&appendix) {
                     decisions = recorded;
                     body
@@ -242,7 +246,7 @@ pub fn publications<T: Borrow<Task>>(
             publications.push(PublicationView {
                 current: is_current,
                 status: generated::conclusion_label(
-                    super::standing(publication.progress),
+                    standing(publication.progress),
                     is_current,
                     file,
                     publication.basis.is_some(),
@@ -272,8 +276,8 @@ pub fn owed<T: Borrow<Task>>(
     let mut owed: Vec<Owed> = Vec::new();
     for thread in threads {
         let task = task_for(tasks, thread);
-        let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
-            || super::resolved(db, &thread.id)?;
+        let completed =
+            task.is_some_and(|t| t.state.phase == Phase::Accepted) || resolved(db, &thread.id)?;
         let published = thread.context.basis.previous.is_some();
         let outstanding = generated::wiki_outstanding(completed, published);
         if outstanding {
@@ -310,11 +314,15 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         if let Some(id) = task_id(thread)
             && let std::collections::hash_map::Entry::Vacant(entry) = tasks.entry(id)
         {
-            entry.insert(super::task(db, id)?);
+            entry.insert(journal::store::load(
+                db,
+                "SELECT document FROM tasks WHERE id=?1",
+                id,
+            )?);
             order.push(id);
         }
         let start = decisions_made.len();
-        decisions_made.extend(super::decisions_for(db, &thread.id)?);
+        decisions_made.extend(decisions_for(db, &thread.id)?);
         made.insert(thread.id.as_str(), start..decisions_made.len());
         visible.insert(thread.id.as_str(), (thread, true));
     }
@@ -342,7 +350,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             .filter(|p| task_id(visible[p.proposal.thread.as_str()].0) == Some(id))
             .map(|p| (&p.proposal, p.reviews.as_slice()))
             .collect();
-        report_reviews.extend(super::reviews::cards(task, &conversations));
+        report_reviews.extend(reviews::cards(task, &conversations));
     }
     Ok(Wiki {
         proposals,
@@ -360,12 +368,4 @@ pub fn download(root: &Path, id: &str) -> Result<String> {
     )?;
     let publication = published(&db, id)?;
     files::observe(root,&publication.path,&publication.digest)?.content.ok_or_else(|| "The published file is missing or changed; inspect it before using it as verified knowledge".into())
-}
-
-pub fn published(db: &Connection, id: &str) -> Result<Publication> {
-    journal::store::load(
-        db,
-        "SELECT document FROM workspace_publications WHERE id=?1 AND state='published'",
-        id,
-    )
 }
