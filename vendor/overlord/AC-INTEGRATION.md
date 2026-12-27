@@ -53,7 +53,7 @@ Upstream does none of these.
 
 ## Daily exchange
 
-Reviewed upstream `9dcf8e61bdd39335c8f6412d4572745da621c7c3` on 2026-12-27 for long pastes, control keys and the names of changed files.
+Reviewed upstream `f1a13289183e5eec65dd2edc79f6a08c3968aae3` on 2026-12-28; nothing was taken in this review, and what is worth taking is listed below for a later import.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -62,6 +62,25 @@ Keep the marker on a line of its own.
 Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.
 After an import, run the package, terminal authorization and phone keyboard checks, and keep the prior revision for rollback.
+
+### Changes since 9dcf8e6
+
+The review covers 13 commits. It was read from upstream's history without building or running it, and nothing was imported with it.
+
+| Upstream | Result |
+| --- | --- |
+| 602e186 | Worth taking, not yet taken: a Claude Code session that restarted in place or went to a background process keeps its state and session. It changes which session a pane reports, so the delivery tests run with it. |
+| 23957b9 | Worth taking, not yet taken: the previewed page that cannot read other files and the changes view that does not lock git's index. Left out the push held for the quiet time, which sits on a push split we do not have, whole-file saves and voice. |
+| 5ad7525 | Worth taking, not yet taken: the doubled `#` in a new pane's directory, raw text in 512-byte parts, the earlier look after a key, the letter committed before Enter, Space and Backspace, and seen marks kept when no pane is listed. Left out the screen sent as changed lines, typing kept across a lost connection, the separate WASM file, window moves, dialogs, quotas, voice and extensions. The turn cut short by the end of its process and the Stop hook wait change what delivery reads as idle, and are left until that is decided. |
+| 2374be7 | Worth taking, not yet taken: the compact summary that does not set a resting agent to work. Left out the 503 while tmux does not answer, request-body threads, the doorbell, bells, link ends, diffs, window restore, extensions and quota ages. |
+| db4f0ce | Left out. The rolled-key order needs the keyboard changes of 5ad7525 and collides with the local preview and modifier code; the rest is voice, drafts, the file panel, settings and Markdown. |
+| 623c6ca | Worth taking by hand, not yet taken: escaped paths in the service files. |
+| 8b712cb | Left out: a test we do not carry. |
+| 0eff74c | Our merged pull request 47. Already present. |
+| 053841d | Worth taking, not yet taken: no letter when a held key was drawn aside to no arrow. |
+| bda2f6d, 8d1b037, e7ebc65, f1a1328 | Left out. Pane names and projects, an agent inbox, reverse links, the `collab` manual and the machine load list are upstream's own way to lead agents; ac delivery does that here. They change no existing field or route for those who leave them out. |
+
+Nothing from this review is offered back upstream. Pull requests 16, 24, 33 and 40 are still open.
 
 ### Changes since 6e572b3
 
