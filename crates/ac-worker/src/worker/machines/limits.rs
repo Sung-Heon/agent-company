@@ -1,6 +1,7 @@
 use crate::worker::accounts;
 use crate::worker::machines::survey::readings;
 use crate::worker::rotation_generated as rules;
+use crate::worker::seat_settings;
 use crate::worker::this_machine::now_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -11,6 +12,7 @@ pub fn panel(root: &Path, snapshot: &Value) -> Value {
     let (local, peers) = readings(root);
     let mut surveys = Vec::new();
     let mut credits = Vec::new();
+    let settings = seat_settings::saved(root).unwrap_or_default();
     for survey in local.iter().chain(peers.values().flatten()) {
         for (cli, reading) in &survey.agents {
             if let Some(q) = &reading.quota {
@@ -30,7 +32,8 @@ pub fn panel(root: &Path, snapshot: &Value) -> Value {
                 credits.push(json!({
                     "host": survey.host, "checked_at": survey.checked_at, "cli": cli,
                     "fresh": reading.fresh(at) && rules::reading_fresh(survey.checked_at, at, None),
-                    "observed_at": reading.observed_at, "error": error, "snapshot": snapshot
+                    "observed_at": reading.observed_at, "error": error, "snapshot": snapshot,
+                    "state": snapshot.and_then(|_| reading.best(settings.models_for(cli), at))
                 }));
             }
         }
