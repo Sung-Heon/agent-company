@@ -221,7 +221,6 @@ pub fn stop_owned_group(file: &Path) {
     let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
 }
 
-#[cfg(not(target_os = "linux"))]
 pub fn stop_child_now(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
         return;

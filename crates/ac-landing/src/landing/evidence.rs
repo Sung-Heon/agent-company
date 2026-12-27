@@ -56,3 +56,22 @@ pub(super) fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Resul
         "main_decisions": main_decisions,
     }))
 }
+
+#[test]
+fn only_what_main_itself_does_ends_its_silence() {
+    let board = super::tests::Board::new(&["task"]);
+    board.register("main");
+    board.main("main");
+    let act = |key: &str, minutes: u64, origin: Option<&str>| {
+        let request =
+            serde_json::json!({"key":key,"actor":"main","command":{"operation":"comment"}});
+        board.db.execute(
+            "INSERT INTO workspace_requests(key,request,receipt) VALUES(?1,?2,json_object('origin',?3,'recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now',?4)))",
+            rusqlite::params![key, request.to_string(), origin, format!("-{minutes} minutes")],
+        ).unwrap();
+        main_state(&board.db).unwrap().0 / 60_000
+    };
+    assert_eq!(act("judged", 21, None), 21);
+    assert_eq!(act("watched", 0, Some("patrol")), 21);
+    assert_eq!(act("spoke", 0, None), 0);
+}

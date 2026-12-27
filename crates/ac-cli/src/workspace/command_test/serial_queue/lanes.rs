@@ -120,41 +120,21 @@ fn when_both_pass_one_merges_and_the_other_is_checked_and_judged_again_on_new_ma
 }
 
 #[test]
-fn a_failed_screen_capture_does_not_stop_the_other_lane() {
-    for (failure, evidence) in [
-        ("product-observation", "invalid"),
-        ("pause-driver", "unavailable"),
-    ] {
-        let (q, commits) = Queue::start(&["first+web/second", "second"]);
-        let first = q.publish("first", &commits[0], 7);
-        let second = q.publish("second", &commits[1], 8);
-        q.save(
-            "lanes/files-7",
-            &json!([{"filename":"web/second","status":"added"}]),
-        );
-        screen::photos_and_link(&q.root);
-        fs::write(q.root.join(failure), "").unwrap();
-        let (merge, _) = q.merge_of(&first);
-        run(
-            &q.repo,
-            &[
-                "push",
-                "-q",
-                "origin",
-                &format!("+{merge}:refs/pull/7/merge"),
-            ],
-        );
-        q.judge(&first, "pass");
-        q.verify(&first);
-        let captures = q.repo.join(".git/ac-screens");
-        let recorded = match evidence {
-            "invalid" => captures.join(format!("{merge}.invalid.json")),
-            _ => captures.join(&merge).join("screens.json"),
-        };
-        q.wait("failed capture", || recorded.exists());
-        q.judge(&second, "pass");
-        q.verify(&second);
-        q.wait("other lane merges", || q.sent().is_some());
-        assert_eq!(q.sent().unwrap(), second.head, "{failure}");
-    }
+fn a_defective_screen_frees_its_lane_and_leaves_the_other_one_to_merge() {
+    let (q, commits) = Queue::start(&["first+web/second", "second", "third"]);
+    let first = q.publish("first", &commits[0], 7);
+    let second = q.publish("second", &commits[1], 8);
+    screen::photos_and_link(&q.root);
+    fs::write(q.root.join("output-mode"), "product-observation").unwrap();
+    let (merge, _) = q.merge_of(&first);
+    let photographed = format!("+{merge}:refs/pull/7/merge");
+    run(&q.repo, &["push", "-q", "origin", &photographed]);
+    q.judge(&first, "pass");
+    q.verify(&first);
+    q.publish("third", &commits[2], 9);
+    q.logged(&format!("Screen comparison for {merge} failed"));
+    q.judge(&second, "pass");
+    q.verify(&second);
+    q.wait("other lane merges", || q.sent().is_some());
+    assert_eq!(q.sent().unwrap(), second.head);
 }

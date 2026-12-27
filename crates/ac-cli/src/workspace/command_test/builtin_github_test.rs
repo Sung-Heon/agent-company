@@ -22,7 +22,7 @@ fn run(dir: &Path, args: &[&str]) -> String {
 }
 
 #[path = "serial_queue.rs"]
-mod serial_queue;
+pub(crate) mod serial_queue;
 
 fn workspace() -> Workspace {
     let w = Workspace::new();
