@@ -256,6 +256,7 @@ Under discovery or with a file that cannot be read, it never starts.
 The selector, the survey and a named start take the listing from one function, and a named start reads the file before it looks up a checkout, claims a slot or asks for a window.
 Listing the account is the operator's statement that this profile may run without a reading; ac cannot tell when its provider's allowance runs out.
 The board's profile line says why in every state that shows the profile: for another provider billed through a profile, the provider bills it, so ac cannot read its usage; for Pi, its OpenGateway credit must be fresh and positive, and its account named where this machine lists accounts.
+Whether that credit can be spent is [one rule](machines/credit.rs#Reading::best) for the board and a start: some enabled model must have credit, and no hard spending limit may be used up, until a new reading says otherwise.
 A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
 The listing is read when a start is chosen; the pane's entry reads the account, the profile and the key again, and a later change to the file applies to the next start.
 

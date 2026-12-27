@@ -1,4 +1,5 @@
 use super::generated;
+use ac_agents::file_lock::FileLock;
 use std::{
     env, fs,
     os::unix::ffi::{OsStrExt, OsStringExt},
@@ -98,8 +99,8 @@ fn remove(profile: &Path, checkout: &Path, since: SystemTime) -> bool {
     }
     let mut locks = Vec::new();
     for name in LOCKS {
-        match fs::File::open(profile.join(name)) {
-            Ok(file) if file.try_lock().is_ok() => locks.push(file),
+        match fs::File::open(profile.join(name)).map(FileLock::attempt) {
+            Ok(Ok(lock)) => locks.push(lock),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             _ => return false,
         }

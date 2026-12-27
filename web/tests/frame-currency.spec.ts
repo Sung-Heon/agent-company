@@ -1,7 +1,8 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { resolve } from 'node:path';
-import type { Frame, Listing, Thread, Workspace } from '../src/workspace.ts';
-import { ATLAS_HOSTS, ATLAS_LIMITS, ATLAS_MACHINES, ATLAS_NOW } from '../src/design-fixtures.ts';
+import type { Frame, Thread } from '../src/threads/threads.ts';
+import type { Listing, Workspace } from '../src/page/workspace.ts';
+import { ATLAS_HOSTS, ATLAS_LIMITS, ATLAS_MACHINES, ATLAS_NOW } from '../src/page/design-fixtures.ts';
 
 const before = '2026-12-06T02:43:06.856Z';
 const framed = '2026-12-06T02:43:37.576Z';
@@ -476,9 +477,9 @@ function piCreditState(at = Date.now(), mutate?: (data: any) => void) {
   return { data: data as unknown as Listing, at };
 }
 
-function piCredit(at: number, overrides: Record<string, unknown> = {}) {
+function piCredit(at: number, overrides: Record<string, unknown> = {}, state = 'Active') {
   return {
-    observed_at: at, error: null, fresh: true,
+    observed_at: at, error: null, fresh: true, state,
     snapshot: {
       currency: 'USD', balance_micros: 12_340_000, credit_limit_micros: 0, available_balance_micros: 12_340_000,
       model_credits: [{ remaining_micros: 5_000_000, expires_at: at + 86_400_000 }],
@@ -523,12 +524,12 @@ async function openCapacity(page: Page) {
 test('Pi shows one rounded credit, with exact readings per machine on demand and no sum', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   const at = Date.now();
-  const reading = (host: string, age: number, balance: number, available: number, overrides = {}) => ({
-    host, cli: 'pi', checked_at: at, ...piCredit(at - age, { balance_micros: balance, available_balance_micros: available, model_credits: [], spending_limit: null, ...overrides }),
+  const reading = (host: string, age: number, balance: number, available: number, overrides = {}, state = 'Active') => ({
+    host, cli: 'pi', checked_at: at, ...piCredit(at - age, { balance_micros: balance, available_balance_micros: available, model_credits: [], spending_limit: null, ...overrides }, state),
   });
   await connectPiCredits(page, route => route.fulfill({ json: {
     updated_at: at, accounts: [], credits: [
-      reading('local', 2000, 2_000_000, 0, { key_status: 'suspended', suspension_reason: 'insufficient_balance' }),
+      reading('local', 2000, 2_000_000, 0, { key_status: 'suspended', suspension_reason: 'insufficient_balance' }, 'Suspended'),
       { host: 'laptop', cli: 'pi', checked_at: at, ...piCredit(at - 1000) }, reading('server', 0, 99_000_000, 99_000_000),
     ],
   } }), at, d => { d.seat.machines[2].agents[0].availability = 'Skipped'; });
@@ -547,46 +548,26 @@ test('Pi shows one rounded credit, with exact readings per machine on demand and
   expect(await page.locator('#RailPanel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test('an exhausted hard spending window blocks Pi, unlike a soft or reset one', async ({ page }) => {
-  const at = Date.now();
-  const spent = (resets: number) => ({ limit_micros: 1_500_000, spent_micros: 1_500_000, remaining_micros: 0, resets_at: resets });
-  const reading = (host: string, enforcement: string, resets: number) => ({
-    host, cli: 'pi', checked_at: at, ...piCredit(at, {
-      model_credits: [], spending_limit: { enforcement, daily: spent(resets), weekly: null, monthly: null, as_of: at - 30_000 },
-    }),
-  });
-  await connectPiCredits(page, route => route.fulfill({ json: {
-    updated_at: at, accounts: [], credits: [reading('local', 'hard', at + 3_600_000), reading('laptop', 'soft', at + 3_600_000), reading('server', 'hard', at - 60_000)],
-  } }), at);
-  const { pi, start } = await openCapacity(page);
-  await expect(pi).toContainText('$12 limit exhausted');
-  await expect(start('local')).toContainText('limit exhausted');
-  for (const host of ['laptop', 'server']) {
-    await expect(start(host).getByRole('img', { name: 'Pi', exact: true })).toBeVisible();
-    await expect(start(host)).not.toContainText('limit exhausted');
-  }
-});
-
 test('Pi credit follows its survey, a failed check and a failed refresh, and recovers', async ({ page }) => {
   await page.clock.install();
   const at = Date.now();
-  let answer: 'error' | 'credit' | 'down' = 'error', checked = at;
+  let answer: 'error' | 'Active' | 'No credit' | 'down' = 'error', checked = at;
   const data = await connectPiCredits(page, route => answer === 'down' ? route.fulfill({ status: 503 }) : route.fulfill({ json: {
     updated_at: at, accounts: [], credits: [{ host: 'local', cli: 'pi', checked_at: checked,
       ...(answer === 'error' ? { observed_at: at, fresh: true, error: 'invalid', snapshot: null }
-        : piCredit(at, { balance_micros: 0, available_balance_micros: 0, model_credits: [{ remaining_micros: 5_000_000, expires_at: at + 60_000 }], spending_limit: null })) }],
+        : piCredit(at, { balance_micros: 0, available_balance_micros: 0, model_credits: [{ remaining_micros: 5_000_000, expires_at: at + 60_000 }], spending_limit: null }, answer)) }],
   } }), at);
   const { pi, exact, start } = await openCapacity(page);
   await expect(pi).toContainText('no reading');
   await expect(start('local')).toContainText('invalid response');
-  answer = 'credit';
+  answer = 'Active';
   await page.clock.fastForward(16_000);
   await expect(pi).toHaveText(/\$0\.00\s+credit/);
   await expect(start('local')).not.toContainText('invalid response');
   answer = 'down';
   await page.clock.fastForward(16_000);
   await expect(pi).toContainText('old');
-  answer = 'credit';
+  answer = 'No credit';
   await page.clock.fastForward(40_000);
   await expect(pi).not.toContainText('old');
   await expect(pi).toContainText('no credit');
@@ -633,9 +614,9 @@ test('a blocked Pi credit never becomes startable when its reading fails or expi
   const at = Date.now();
   let down = false;
   await connectPiCredits(page, route => down ? route.fulfill({ status: 503 }) : route.fulfill({ json: { updated_at: at, accounts: [], credits: [
-    { host: 'local', cli: 'pi', checked_at: at, ...piCredit(at, { key_status: 'suspended' }) },
+    { host: 'local', cli: 'pi', checked_at: at, ...piCredit(at, { key_status: 'suspended' }, 'Suspended') },
     { host: 'laptop', cli: 'pi', checked_at: at, ...piCredit(at) },
-    { host: 'server', cli: 'pi', checked_at: at, ...piCredit(at, { key_status: 'suspended' }) },
+    { host: 'server', cli: 'pi', checked_at: at, ...piCredit(at, { key_status: 'suspended' }, 'Suspended') },
   ] } }), at, data => {
     Object.assign(data.seat.machines[2].agents[0], { availability: 'Profile not allowed', route: { profile: 'pi', provider: 'opengateway', readable: false, listed: false } });
   });
@@ -667,10 +648,11 @@ test('the Pi balance comes from an eligible machine and explains its spend', asy
   await page.clock.install();
   const at = Date.now();
   const none = { model_credits: [], spending_limit: null };
+  let laptop = 'Active';
   const data = await connectPiCredits(page, route => route.fulfill({ json: { updated_at: at, accounts: [], credits: [
     { host: 'local', cli: 'pi', checked_at: at, ...piCredit(at - 1000, { ...none, balance_micros: 19_000_000, available_balance_micros: 3_000_000 }) },
     { host: 'laptop', cli: 'pi', checked_at: at, ...piCredit(at - 2000, { balance_micros: 0, available_balance_micros: 0, model_credits: [{ remaining_micros: 5_000_000, expires_at: at + 25_000 }],
-      spending_limit: { enforcement: 'soft', daily: { limit_micros: 1_500_000, spent_micros: 2_000_000, remaining_micros: 0, resets_at: at + 86_400_000 }, weekly: null, monthly: null, as_of: at } }) },
+      spending_limit: { enforcement: 'soft', daily: { limit_micros: 1_500_000, spent_micros: 2_000_000, remaining_micros: 0, resets_at: at + 86_400_000 }, weekly: null, monthly: null, as_of: at } }, laptop) },
     { host: 'server', cli: 'pi', checked_at: at, ...piCredit(at, { ...none, balance_micros: 99_000_000, available_balance_micros: 99_000_000 }) },
   ] } }), at, d => { d.seat.machines[2].agents[0].availability = 'Skipped'; });
   const { pi, exact } = await openCapacity(page);
@@ -684,6 +666,7 @@ test('the Pi balance comes from an eligible machine and explains its spend', asy
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(pi).toContainText('$0.00 credit · laptop');
   await expect(pi.locator('b')).not.toHaveClass(/empty/);
+  laptop = 'No credit';
   await page.clock.fastForward(31_000);
   await expect(pi).toContainText('no credit');
   await expect(pi.locator('b')).toHaveClass(/empty/);

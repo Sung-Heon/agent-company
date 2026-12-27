@@ -20,7 +20,7 @@ The ordered-board starting point remains an operator-selected design hypothesis,
 ## Choice
 
 Use the [company vocabulary](<../Company Vocabulary.yaml>) for visible role and workflow names.
-**Organisation** in [Links](../../web/src/Company.svelte) names each role of the vocabulary, links its definition and shows who holds it now and what they are doing, from the records the board already sends; a role without a record says so.
+**Organisation** in [Links](../../web/src/page/Company.svelte) names each role of the vocabulary, links its definition and shows who holds it now and what they are doing, from the records the board already sends; a role without a record says so.
 The vocabulary supplies `ac company describe`, which keeps the relationships and selected views.
 Until 2026-12-24 an offline page drew the authored model apart from any live roster. The commander then asked that the screen be meaningful, and a diagram that named nobody answered no question.
 

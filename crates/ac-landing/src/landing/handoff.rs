@@ -1,5 +1,5 @@
 use super::{
-    Application, LandingLock, Result, Work, generated,
+    Application, Result, Work, generated,
     queue::{Scope, scope},
     repair,
 };
@@ -389,7 +389,7 @@ pub fn settle(
     holders: &dyn Fn() -> Result<Vec<holdings::HeldSince>>,
 ) -> Result<Vec<String>> {
     let reaches = observe(db, scope, holders().ok().as_deref())?;
-    let _launch = LandingLock(holdings::serialize_launches(app.root)?);
+    let _launch = holdings::serialize_launches(app.root)?;
     let mut held = Vec::new();
     let holders = holders()
         .map_err(|error| {

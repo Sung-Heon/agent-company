@@ -273,10 +273,11 @@ Deferred tools, and when to reconsider each:
 Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use the selected executable with `query crates 'all' id=ID full` to open one finding's source comparison.
 
 No two Rust files may use each other, directly or through other files, in the product or in `tools`.
-`cargo xtask cycles` refuses every such loop and prints each use that is part of one; there is no exception list.
+`cargo xtask cycles` refuses every such loop and prints one use for each pair of files in it; there is no exception list.
 Move what both files need to a file below them.
 The check reads the index of the pinned rust-analyzer, so it covers code for other systems and tests that share a file with product code.
 It cannot see a path written inside a `macro_rules!` body, or a module that is only re-exported under another name.
+The same index refuses product code that locks a `File` directly: `FileLock` also releases the lock when a child process still holds a copy of the descriptor.
 
 A further web check covers correctness lint, import cycles, unresolved imports and forbidden imports between source, tests and build files.
 Run it through `cargo xtask web-verify`, which first produces the generated company input and Svelte build.

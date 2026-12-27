@@ -18,7 +18,7 @@ Labels, buttons and records use `--mono` as overlord's lists and dialogs do, and
 A button is a borderless `--surface` shape, the send action is `--accent-bg`, an input has a `--line-strong` border on `--bg`, and a post-it is a `--row` card with a hairline.
 A board's heading is a `--row` band, as a machine's heading is in overlord's list.
 
-Overlord's Inconsolata is not copied here: when the server is told overlord's address (`AC_OVERLORD_PAGE`) the page loads `/vendor/inconsolata-3.5.1/Regular.woff2` and `Bold.woff2` from it by `FontFace` (`web/src/fonts.ts`), and the server's `font-src` is `'self'` and that one origin.
+Overlord's Inconsolata is not copied here: when the server is told overlord's address (`AC_OVERLORD_PAGE`) the page loads `/vendor/inconsolata-3.5.1/Regular.woff2` and `Bold.woff2` from it by `FontFace` (`web/src/page/fonts.ts`), and the server's `font-src` is `'self'` and that one origin.
 Overlord answers with a cross-origin header to the origin of its configured board (`OVERLORD_BOARD`) for those two files only.
 When the font does not arrive, the text shows in the device's own monospace face of `--mono`.
 
@@ -39,7 +39,7 @@ The lowest pair is 4.91 on the board in the dark mode and 4.53 on the specimen p
 A disabled control is drawn at overlord's 0.35 opacity and is outside that measure.
 
 `/agent-company/design/`, **Design atlas** in Links, is the reference for every screen change: what each sign and colour means in one line, then the board's own components in the states that break them, such as a long failure reason, an unknown or old reading, a Markdown message and a long Korean title.
-Before a screen change is handed off, look at its area there and add the state that broke to `web/src/design-fixtures.ts`; **Phone width** opens the same page in a 390 pixel window, where the real phone layout applies.
+Before a screen change is handed off, look at its area there and add the state that broke to `web/src/page/design-fixtures.ts`; **Phone width** opens the same page in a 390 pixel window, where the real phone layout applies.
 `?theme=light` or `?theme=dark` shows it in that mode from the address alone, as overlord's `/design?theme=` does, and each page links to the other: the board's remembers the overlord address its main page last saw, and overlord's reads the board address it was started with.
 `?only=AREA` shows one area and `&capture=1` hides its heading, as on overlord's page.
 
@@ -62,7 +62,7 @@ Each shape, colour, weight and container there has one meaning:
 | Grey | A fact about that thing |
 | Hairline | The next row |
 
-The column headings of [Goals](../../web/src/Goals.svelte) carry the marks, so the table is its own legend.
+The column headings of [Goals](../../web/src/board/Goals.svelte) carry the marks, so the table is its own legend.
 The marks show how much is done and left at the same size in every goal; the three numbers beside them say what state the rest is in.
 Boxes stay the sign of a whiteboard and its post-its inside a repository or a board.
 

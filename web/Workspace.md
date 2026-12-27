@@ -33,7 +33,7 @@ Confirmed requests show **Request received**, answers **Answer recorded**, and *
 Inputs belong to what they write to: conversations have **Message**, report cards take replies, goal boards **New post-it**, and home, repository and area pages **New request**.
 Answers accept images kept with the answer.
 
-Every writing place uses one [frame](src/ComposerFrame.svelte) with the same controls.
+Every writing place uses one [frame](src/threads/ComposerFrame.svelte) with the same controls.
 A conversation has one input targeting the conversation, one decision or one report.
 Only the person changes it with **Answer the decision**, **Reply on this report…** or **Write a message**.
 After the person's own answer or sending unsent words for a closed decision, an empty input returns to messages.
@@ -55,7 +55,7 @@ Closed goals stay under their owning product, and closure alone says nothing abo
 Text that is only typed can be lost when one input is open in two tabs.
 Separate browser storage calls are not atomic, and simultaneous edits are not merged.
 
-Writing, editing, drafts, send, status, scroll, attachment and keyboard details are owned by the [compose rules](<../crates/ac-cli/src/workspace/Workspace Contract.md>) and the [composer](src/ComposerFrame.svelte) components.
+Writing, editing, drafts, send, status, scroll, attachment and keyboard details are owned by the [compose rules](<../crates/ac-cli/src/workspace/Workspace Contract.md>) and the [composer](src/threads/ComposerFrame.svelte) components.
 
 ## Phone layout
 
@@ -67,7 +67,7 @@ On phones it gives the on-page keyboard one row below the frame.
 | While using | What scrolls | What stays in place |
 |---|---|---|
 | Boards | The stage | The rail and a docked board composer |
-| Conversation | The [reader](src/ThreadPane.svelte) inside the pane | The header, tabs, [composer](src/Composer.svelte) and on-page keyboard |
+| Conversation | The [reader](src/threads/ThreadPane.svelte) inside the pane | The header, tabs, [composer](src/threads/Composer.svelte) and on-page keyboard |
 | Menu or files | The open list or file contents | The frame and the covered board |
 
 Below 900 px a conversation covers and inerts the board.
@@ -76,7 +76,7 @@ Closing returns to the same board position.
 The menu covers the frame without changing width.
 Tapping Links reveals it in one tap, and an attachment or saved text alone cannot summon the keyboard when the menu closes.
 
-The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"` and commits pending composition before handoff.
+The [keyboard dock](src/shared/keyboard.svelte.ts) has one active field with `inputmode="none"` and commits pending composition before handoff.
 Below 900 px every editor supplies keys to one shell row; desktop composers keep their own keys.
 
 The field scrolls into view once.
@@ -371,7 +371,7 @@ Restart afterwards.
 A browser on that machine is not signed in by login, because Tailscale attaches the machine owner's login to every local account's connection.
 Enter the commander key in the form at the same address.
 
-The [identity reader](src/identity.ts#identityReader) keeps one ask at a time until the board read ends.
+The [identity reader](src/page/identity.ts#identityReader) keeps one ask at a time until the board read ends.
 A rejected credential is asked again next wake, and an answer overtaken by Disconnect is dropped.
 
 To install a later revision, run `./install.sh` from a clean checkout.
@@ -490,9 +490,9 @@ A Send that cannot reach the workspace returns its text to the input with the re
 Opening the page refreshes on reconnect or return from suspension.
 
 Every board read asks for narrow screen data and merges changed rows.
-The controller sends [only differences](src/screenMerge.ts) from the last received answer.
+The controller sends [only differences](src/page/workspace.ts#applyChange) from the last received answer.
 A board change on a 1 MB/s link does not wait behind a board-sized response or raise the reconnect notice.
-A read is lost only after [ten seconds without a byte](src/silence.ts), however long the answer takes.
+A read is lost only after [ten seconds without a byte](src/page/silence.ts), however long the answer takes.
 Background pages count none and restart on return, and an answer still building is waited without notice.
 
 The open conversation receives full new messages and corrections in bounded contiguous cursor order, saying the rest is loading while more remain.
@@ -595,7 +595,7 @@ Vite owns the `/agent-company` base path and generated script CSP hashes.
 The UI polls one consistent projection every three seconds while visible.
 A whiteboard address is `/agent-company/BOARD` and conversation `/agent-company/BOARD/CONVERSATION` with `mission:ID`, `area:ID` or `other`; level 0 is `/agent-company/`.
 
-[Decision alerts](src/DecisionPush.svelte) show commander retries and unconfirmed deliveries.
+[Decision alerts](src/page/DecisionPush.svelte) show commander retries and unconfirmed deliveries.
 Before the first decision the page shows when no device is enabled or count is unknown, and supported browsers offer enrollment without permission prompts until the commander taps.
 On an unregistered device, **Enable decision alerts on this device** starts Agent Company enrollment directly.
 Allow the browser’s permission request if prompted.

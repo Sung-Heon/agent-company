@@ -1,7 +1,7 @@
 ac-agents/agents/account/agy.rs	status:7c410a96	quota probe screen parsed to account and usage values; stderr is discarded
 ac-agents/agents/account/shell.rs	ask_path:6f1f9fe7	only the PATH between fixed marks is used to find a CLI; stderr is discarded
 ac-agents/runner.rs	bounded:ae533c65 bounded_diagnostic_for:dd3847b5 bounded_mode:fcdfb63a bounded_nested:ca7cfe80 key_output:f64d3f8e remember:692ce3ae	the runners; errors pass runner_output_tests, kept output goes through HostFailure, other stderr is discarded
-ac-sessions/conversations/launcher.rs	build:f560b94c run:1bbace9a	local launcher; tool version compared, build failures shown in the invoking terminal
+ac-sessions/conversations/launcher.rs	build:b61abede run:1bbace9a	local launcher; tool version compared, build failures shown in the invoking terminal
 ac-delivery/delivery/hook/capability.rs	probe_escape:ce95095c	stdout compared with a fixed token into a bool in a host file
 ac-docs/docs/comments/node.rs	web_results:f5606232	local docs check; errors print in the invoking terminal
 ac-docs/docs/checkout.rs	git_output:1ea2a631	local docs check; committed text is measured
@@ -14,7 +14,7 @@ ac-docs/mutation/switch.rs	build:a291f3a9	local mutation check; compiler errors 
 ac-sessions/slots/builds.rs	listed_by_lsof:94fedbce	stdout becomes process paths that are only compared with build folders; stderr is only checked for emptiness
 ac-sessions/slots/git.rs	git_logged:2be0b5ab	git stdout returns to callers that parse ids and paths; a failure is a HostFailure
 ac-sessions/slots/trust.rs	machine:d3c77682	hostname stays in the local slot trust state
-ac-threads/threads/promise_outcomes.rs	commit_on_main:ec0aea8a	exit status only
+ac-threads/threads/promise_outcomes.rs	commit_on_main:36e27328	exit status only
 ac-worker/worker/machines/facts.rs	hardware:b7e0eef3	pmset parsed to battery enums
 ac-worker/worker/machines/network.rs	observe:965f2a01	ip and busctl JSON parsed to booleans
 ac-worker/worker/machines/peer/transport.rs	ask:986936be	controller answer parsed JSON for the local peer CLI
@@ -30,7 +30,7 @@ ac-landing/landing/installer.rs	job:2131deb5 launch_reviewed:11103369 status:8d8
 ac-landing/landing/screens/capture.rs	command:e17aff73	build output is discarded and git ids compared; a failure is a HostFailure, checked by the queue screen tests
 ac-landing/look.rs	serve_and_capture:cf8de3f1	browser output is kept through HostFailure; server stderr enters only capture errors, which landing keeps through HostFailure and ac look prints in its terminal
 ac-landing/look/server.rs	wait_listening:fdc2beae	disposable server stdout is matched for the readiness line into a bool
-workspace/perf.rs	timings:9014b6d2	tree and parent ids compared; result is numbers
+workspace/perf.rs	timings:2b80ecc7	tree and parent ids compared; result is numbers
 workspace/reply_command.rs	ask:f5754d8a conflict:506e6c98	test-only module declared by command_test.rs
 workspace/rule_changes.rs	output:61bef075	local rule-evidence command; git paths and samples are parsed, errors print in its own terminal and the server never runs it
 workspace/settings.rs	tailscale_fact:c12a12db	tailscale JSON parsed; mismatch printed by the local check command

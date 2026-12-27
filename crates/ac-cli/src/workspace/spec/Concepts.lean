@@ -236,7 +236,7 @@ def concepts : List Concept := [
     principle := "When the requested edition changes, the successor should see the correction before reporting and the requester should be able to check the edition received. The link from a separate web correction to the original relay and its corrected result in Grok Bot is missing. The live round trip remains unverified."
     evidence := [.lean ``AcDelivery.outstanding, .lean ``AcDelivery.correction,
       .lean ``AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text,
-      .code "web/src/Conversation.svelte", .code "crates/ac-cli/src/workspace/mcp.rs",
+      .code "web/src/threads/Conversation.svelte", .code "crates/ac-cli/src/workspace/mcp.rs",
       .code "crates/ac-threads/src/threads/owed_messages.rs",
       .code "crates/ac-delivery/src/delivery/store/selection.rs",
       .code "crates/ac-delivery/src/delivery/unread.rs", .design "docs/Roadmap.md"] },

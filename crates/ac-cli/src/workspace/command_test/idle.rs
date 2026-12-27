@@ -112,7 +112,7 @@ fn a_tag_answers_only_its_unchanged_state_its_own_reader_and_its_selection() {
         ),
         (
             "worker-a",
-            json!({"operation":"observe","valid_seconds":1,"readings":[{"subject":"build","level":"ok","summary":""}]}),
+            json!({"operation":"observe","valid_seconds":3600,"readings":[{"subject":"build","level":"ok","summary":""}]}),
         ),
     ] {
         w.apply(&format!("tag-{actor}"), actor, command);
@@ -122,6 +122,10 @@ fn a_tag_answers_only_its_unchanged_state_its_own_reader_and_its_selection() {
         assert_eq!(state(&w, &changed), (304, changed.clone()));
         tag = changed;
     }
+    sql(
+        &w,
+        "UPDATE workspace_readings SET observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours')",
+    );
     until("the quiet reading turns unknown", || {
         (state(&w, &tag).0 == 200).then_some(())
     });

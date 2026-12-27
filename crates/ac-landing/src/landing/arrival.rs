@@ -4,6 +4,7 @@ use super::{
     github_publish::{REPO, verify_remote},
 };
 use crate::{slots::line, storage};
+use ac_agents::file_lock::FileLock;
 use ac_agents::worker::ARRIVAL_PROVIDERS as PROVIDERS;
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -180,10 +181,8 @@ pub(super) fn remote_main(repo: &Path) -> Result<String> {
     fetch(repo)
 }
 
-fn checkout_lock(root: &Path) -> Result<super::LandingLock> {
-    let file = super::lock_file(root)?;
-    file.lock()?;
-    Ok(super::LandingLock(file))
+fn checkout_lock(root: &Path) -> Result<FileLock> {
+    Ok(FileLock::wait(super::lock_file(root)?)?)
 }
 
 fn prepare(root: &Path, repo: &Path, work: &Work, author: &str, request: &Value) -> Result<()> {

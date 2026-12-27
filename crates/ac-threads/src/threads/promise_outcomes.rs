@@ -60,13 +60,8 @@ fn outcome_repository(db: &Connection, thread: &str) -> String {
 /// cannot answer at all (the commit is unknown here, origin/main is missing,
 /// or git failed) and the outcome stays unjudged.
 fn commit_on_main(checkout: &Path, reference: &str) -> Option<bool> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(checkout)
+    let output = ac_sessions::slots::git::command(checkout)
         .args(["merge-base", "--is-ancestor", reference, "origin/main"])
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
         .output()
         .ok()?;
     match output.status.code() {

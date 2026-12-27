@@ -1,3 +1,4 @@
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::{
@@ -222,8 +223,8 @@ fn set_succeeds_for_two_updates_of_the_same_scope() {
         let args = ["set", "fixture", "live", "ID"];
         start(home, &args, value.as_bytes(), Stdio::piped())
     };
-    let lock = fs::File::open(home.join(".config/agent-company/vault")).unwrap();
-    lock.lock().unwrap();
+    let keys = fs::File::open(home.join(".config/agent-company/vault")).unwrap();
+    let lock = FileLock::wait(keys).unwrap();
     let first = set("synthetic-first\n");
     std::thread::sleep(std::time::Duration::from_millis(200));
     let second = set("synthetic-second\n");

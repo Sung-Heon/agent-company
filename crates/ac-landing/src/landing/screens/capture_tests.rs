@@ -1,4 +1,5 @@
 use super::*;
+use ac_agents::file_lock::FileLock;
 
 const MERGE: &str = "3333333333333333333333333333333333333333";
 
@@ -51,7 +52,7 @@ fn unavailable_publication_waits_for_the_merge_capture_owner() {
     let expected = super::super::measure::fixture(root.path(), &pair(), false).unwrap();
     let held = evidence::lock(root.path(), &pair()).unwrap();
     let second = fs::File::open(root.path().join("ac-screen-locks").join(MERGE)).unwrap();
-    assert!(second.try_lock_shared().is_err());
+    assert!(FileLock::attempt_shared(second).is_err());
     let path = root.path().to_owned();
     let (tx, rx) = std::sync::mpsc::channel();
     let caller = std::thread::spawn(move || {

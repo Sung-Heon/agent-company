@@ -1,9 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { products } from '../src/products.ts';
-import { readerLinks } from '../src/readerLinks.ts';
-import type { Workspace } from '../src/workspace.ts';
+import { products } from '../src/board/products.ts';
+import { readerLinks } from '../src/threads/readerLinks.ts';
+import type { Workspace } from '../src/page/workspace.ts';
 import { Fixture, pauseClock } from './workspace-fixture.ts';
 
 async function publish(f: Fixture, thread: string, title: string, markdown: string) {

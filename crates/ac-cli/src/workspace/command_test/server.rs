@@ -1,3 +1,4 @@
+use ac_agents::file_lock::FileLock;
 use serde_json::json;
 use std::{
     io::{BufRead, BufReader},
@@ -12,7 +13,7 @@ pub(crate) struct Workspace {
     pub(crate) store: PathBuf,
     pub(crate) endpoint: String,
     pub(crate) server: Option<Child>,
-    pub(crate) no_resume: Option<std::fs::File>,
+    pub(crate) no_resume: Option<FileLock>,
     pub(crate) http: ureq::Agent,
 }
 
@@ -111,8 +112,7 @@ impl Workspace {
         self.no_resume = None;
         if !root.join("resume-enabled").exists() {
             let lock = std::fs::File::create(self.store.join("worker-resume.lock")).unwrap();
-            lock.lock().unwrap();
-            self.no_resume = Some(lock);
+            self.no_resume = Some(FileLock::wait(lock).unwrap());
         } else {
             server.env("AC_SLOTS", root.join("slots"));
             server.env("AC_SLOT_COUNT", "5");

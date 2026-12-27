@@ -159,6 +159,11 @@ fn found(root: &str) -> Result<Vec<String>> {
         .stderr(std::process::Stdio::null()))?;
     let index = fs::read(&index)?;
     let places = places(&index)?;
+    let raw = |at: &&Place| at.name.contains(" fs/impl#[File]") && at.name.contains("lock");
+    let own = |at: &&Place| !at.file.starts_with("crates/") || at.file.ends_with("/file_lock.rs");
+    if let Some(at) = places.iter().filter(raw).find(|at| !own(at)) {
+        return Err(format!("{}:{} must lock through FileLock", at.file, at.line).into());
+    }
     let uses = uses(&places);
     if uses.is_empty() {
         return Err(format!("The analyzer found no use between the files of {root}").into());

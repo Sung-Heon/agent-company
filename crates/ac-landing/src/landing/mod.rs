@@ -32,6 +32,7 @@ use crate::{
     commands::{Opening, Settled},
     journal::oid,
 };
+use ac_agents::file_lock::FileLock;
 use ac_agents::runner::{
     self, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
 };
@@ -55,16 +56,6 @@ pub struct Application<'a> {
     pub stage: screens::Stage,
 }
 
-struct LandingLock(std::fs::File);
-
-impl Drop for LandingLock {
-    fn drop(&mut self) {
-        // A concurrent fork can retain the open file description until exec.
-        // End this pass's lock even while that duplicate remains open.
-        let _ = self.0.unlock();
-    }
-}
-
 fn lock_file(store: &Path) -> Result<std::fs::File> {
     Ok(OpenOptions::new()
         .read(true)
@@ -74,9 +65,7 @@ fn lock_file(store: &Path) -> Result<std::fs::File> {
         .open(store.join("landing.lock"))?)
 }
 
-fn lock(store: &Path) -> Result<LandingLock> {
-    let lock = lock_file(store)?;
-    lock.try_lock()
-        .map_err(|_| "another landing pass holds the store lock")?;
-    Ok(LandingLock(lock))
+fn lock(store: &Path) -> Result<FileLock> {
+    Ok(FileLock::attempt(lock_file(store)?)
+        .map_err(|_| "another landing pass holds the store lock")?)
 }

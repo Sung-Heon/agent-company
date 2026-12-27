@@ -1,4 +1,5 @@
 use super::*;
+use ac_agents::file_lock::FileLock;
 use sha2_10::{Digest, Sha256};
 use std::{
     io::Read,
@@ -84,7 +85,7 @@ fn until_answered(runtime: &Path) {
     for name in ["reply-fault", "reply-hint"] {
         let memory = runtime.join("agent-company").join(name).join(OWN);
         crate::duty::until("the hook has released its memory", 30, || {
-            std::fs::File::open(&memory).map_or(true, |file| file.try_lock().is_ok())
+            std::fs::File::open(&memory).map_or(true, |file| FileLock::attempt(file).is_ok())
         });
     }
 }

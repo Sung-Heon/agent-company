@@ -2,7 +2,7 @@
    Source: github.com/corca-ai/overlord, the same ladder of cool-slate greys (hue 250); the light mode inverts it.
    Colour carries three meanings only: --need (a person must look), --err (something is wrong) and --accent-bg (the main action).
    There is no link or emphasis colour: a link is the ink with an underline. The mode follows the device and a person can set it
-   with data-theme="light" or "dark" on the root element (web/src/theme.ts). Every page takes its colours, type and control sizes
+   with data-theme="light" or "dark" on the root element (web/src/page/theme.ts). Every page takes its colours, type and control sizes
    from this file and writes none of its own. */
 :root {
   color-scheme: dark;
@@ -83,7 +83,7 @@
   --sb: env(safe-area-inset-bottom, 0px);
   --sl: env(safe-area-inset-left, 0px);
   --sr: env(safe-area-inset-right, 0px);
-  /* The stack overlord gives a page that has not loaded its font: overlord's Inconsolata is loaded by its URL (web/src/fonts.ts),
+  /* The stack overlord gives a page that has not loaded its font: overlord's Inconsolata is loaded by its URL (web/src/page/fonts.ts),
      and a device without it, or when overlord cannot be reached, shows the device's own monospace face. */
   --font-mono: 'Inconsolata Nerd Font Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --mono: var(--font-mono);
