@@ -1,4 +1,4 @@
-use super::process::{Result, command, run};
+use super::{Result, command, run};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -77,8 +77,8 @@ fn places(index: &[u8]) -> Result<Vec<Place<'_>>> {
                     _ => (),
                 }
             }
-            let module = name.ends_with('/');
-            if !name.starts_with("local ") && !module {
+            let (module, local) = (name.ends_with('/'), name.starts_with("local "));
+            if !module && !local {
                 let defines = roles & 1 == 1;
                 places.push(Place {
                     file,
