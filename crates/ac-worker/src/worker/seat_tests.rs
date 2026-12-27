@@ -49,6 +49,7 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     assert!(!available(&view, "main-1", || Ok(2)).unwrap().1);
     assert!(available(&view, "main-1", || Ok(3)).unwrap().1);
     view["journal"]["tasks"][0]["repository"] = json!("other");
+    view["journal"]["missions"] = json!([{"id":"m1","repository":"ac"}]);
     assert_eq!(
         available(&view, "main-1", || Ok(3)).unwrap(),
         (vec!["wb-ready".into()], false)
