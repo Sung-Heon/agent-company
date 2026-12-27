@@ -7,7 +7,7 @@
   import { browserTimings } from './browserTimings.svelte.ts';
   import Company from './Company.svelte';
   import Notice from './Notice.svelte';
-  import { openLists, reopen } from './release.svelte.ts';
+  import { openLists, reopen } from './reading.ts';
   const timings = browserTimings();
   const GITHUB = 'https://github.com/spilist/agent-company';
   let { data, root, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; zoom: (key: string) => void } = $props();

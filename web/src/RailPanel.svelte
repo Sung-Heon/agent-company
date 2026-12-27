@@ -4,12 +4,11 @@
   import Reach from './Reach.svelte';
   import { parseSessions, type Session } from '../../vendor/overlord/web/src/protocol';
   import { limits, type Limits } from './limits.ts';
-  import { isFirst, type First, type Workspace } from './workspace.ts';
-  let { data, root, token, open, active, whole }: {
-    data: First | Workspace; root: string; token: string;
+  import type { First, Workspace } from './workspace.ts';
+  let { data, full, root, token, open, active, whole }: {
+    data: First | Workspace; full?: Workspace; root: string; token: string;
     open: (thread: string) => void; active: boolean; whole?: () => void;
   } = $props();
-  const full = $derived(isFirst(data) || data.scope ? undefined : data);
   let quotas = $state<Limits>();
   let sessions = $state.raw<ReadonlyMap<string, Session[] | null>>();
   let usage = $state(false);

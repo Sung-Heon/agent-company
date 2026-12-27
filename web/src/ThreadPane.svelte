@@ -3,10 +3,7 @@
   import { followConversation, landOn, whenShown } from './reading.ts';
   import Conversation from './Conversation.svelte';
   import TerminalAction from './TerminalAction.svelte';
-  import InputStatus from './InputStatus.svelte';
-  import { messageDelivery } from './input-status.ts';
   import WikiPanel from './WikiPanel.svelte';
-  import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
   import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
@@ -23,7 +20,7 @@
   import { readerLinks } from './readerLinks.ts';
   import { productOfThread } from './products.ts';
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, clock, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
+  let { delivery, delivered, status, recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { delivery: Snippet; delivered: (message: Comment) => string; status: Snippet; recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
   let mode = $state('conversation');
   const held = untrack(() => thread.id);
@@ -83,7 +80,6 @@
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane = $state<HTMLElement>();
-  const hasDelivery = $derived(data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id));
   const latest = $derived(data.comments.findLast(c => c.thread === thread.id && c.actor === 'commander'));
   const local = $derived(pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id);
   const frame = $derived(frameOf(data, thread));
@@ -147,7 +143,7 @@
 
 {#snippet receipt(message: Comment)}
   {#if message.actor === 'commander'}
-    <Notice id="message-delivery" class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{messageDelivery(data, thread, message)}{connected ? '' : ' · last observation'}</Notice>
+    <Notice id="message-delivery" class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{delivered(message)}{connected ? '' : ' · last observation'}</Notice>
   {/if}
 {/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
@@ -168,10 +164,10 @@
       {/each}
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {@render referenceLink(thread.target.reference, repo)} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:earlier={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
-      <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
+      {@render delivery()}
       <ConnectTerminal {data} {thread} {refresh} {root} {token} {disabled} />
       <Conversation {root} {report} reports={cards} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {unseen} {send} {disabled} {loadImage} {loadEvidence} {visit} />
-      {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
+      {#if local}{@render status()}{/if}
       </div>
     {:else if mode === 'knowledge'}<WikiPanel {root} {token} {data} {thread} {disabled} {download} />
     {/if}
@@ -187,8 +183,7 @@
 </aside>
 <style>
   :global(.receipt) { color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; margin: var(--g1) 0; }
-  .work-line.empty { visibility: hidden; }
-  .work-line { margin: 0 0 var(--g4); font-size: var(--fs-ui); }.work-line summary { cursor: pointer; font-weight: 700; }
+  .work-line { margin: 0 0 var(--g4); font-size: var(--fs-ui); }
   .reports { margin: 0 0 var(--g4); }.work-head { margin: 0 0 var(--g3); font-size: var(--fs-ui); font-weight: 700; }
   .report-card { border: 1px solid var(--line-strong); background: var(--row); padding: var(--g4); margin: 0 0 var(--g4); }
   .report-card .eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); margin: 0 0 var(--g2); }

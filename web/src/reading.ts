@@ -136,3 +136,92 @@ export const whenShown = (tell: () => void) => (node: Element) => {
   document.addEventListener('visibilitychange', check);
   return stop;
 };
+
+function origin(box: Element) {
+  return box.matches('.pane-body') ? 0 : box.getBoundingClientRect().top;
+}
+
+// The open lists of a view marked data-keep-open, each named by the summaries that enclose it.
+function folds(box: Element) {
+  return Array.from(box.querySelectorAll<HTMLDetailsElement>('[data-keep-open] details'), details => {
+    const names = [];
+    for (let at: HTMLDetailsElement | null = details; at; at = at.parentElement?.closest('details') ?? null) {
+      names.unshift(at.querySelector(':scope > summary')?.textContent?.trim());
+    }
+    return { name: JSON.stringify(names), details };
+  });
+}
+
+/** Which lists of a view marked data-keep-open are open, to give back to reopen. */
+export function openLists(box: Element) {
+  return folds(box).map(({ name, details }) => [name, details.open] as const);
+}
+
+/** Opens and closes the lists as they were saved; a list without a saved state keeps its own. */
+export function reopen(box: Element, saved?: ReturnType<typeof openLists>) {
+  const open = new Map(saved);
+  for (const { name, details } of folds(box)) {
+    const kept = open.get(name);
+    if (kept !== undefined) details.open = kept;
+  }
+}
+
+export function position(selector: string) {
+  const box = document.querySelector(selector);
+  if (!box) return;
+  const open = openLists(box);
+  syncConversationLayout(box);
+  if (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1) return;
+  const top = box.getBoundingClientRect().top;
+  const article = box.querySelector('.reader .markdown');
+  if (article && box.scrollTop) {
+    const column = article.getBoundingClientRect();
+    let line = top;
+    for (const nav of box.querySelectorAll('.reader > nav')) {
+      const rect = nav.getBoundingClientRect();
+      if (rect.left < column.right && rect.right > column.left) line = Math.max(line, rect.bottom);
+    }
+    const block = Array.from(article.children).findIndex(el => el.getBoundingClientRect().bottom > line);
+    if (block >= 0) return { scroll: box.scrollTop, block, offset: article.children[block].getBoundingClientRect().top - top, open };
+  }
+  const anchor = Array.from(box.querySelectorAll<HTMLElement>('[data-entry], [data-thread]'))
+    .find(el => el.getBoundingClientRect().bottom > top);
+  return { scroll: box.scrollTop, id: anchor?.dataset.entry ?? anchor?.dataset.thread,
+    offset: anchor && anchor.getBoundingClientRect().top - origin(box), open };
+}
+
+export function restore(selector: string, saved: ReturnType<typeof position>) {
+  const box = document.querySelector(selector);
+  if (!box || !saved) return;
+  // Reopen the lists first so the scroll below lands on the same rows. A position saved by an older release has none.
+  reopen(box, saved.open);
+  syncConversationLayout(box);
+  const article = box.querySelector('.reader .markdown');
+  const block = article && saved.block !== undefined && article.children[saved.block];
+  if (block && saved.offset !== undefined) {
+    // Fonts and diagrams above the visible text can still change the layout.
+    // Stop compensating as soon as the reader takes control.
+    const offset = saved.offset;
+    const align = () => {
+      const delta = block.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+      if (Math.abs(delta) >= 0.5) box.scrollTop += delta;
+    };
+    const observer = new ResizeObserver(align);
+    const events = new AbortController();
+    function finish() { observer.disconnect(); events.abort(); }
+    for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown', 'click', 'pagehide']) {
+      window.addEventListener(type, finish, { capture: true, passive: true, signal: events.signal });
+    }
+    observer.observe(article);
+    align();
+    return finish;
+  }
+  const id = saved.id && CSS.escape(saved.id);
+  const anchor = id && box.querySelector(`[data-entry="${id}"], [data-thread="${id}"]`);
+  if (anchor && saved.offset !== undefined) {
+    const delta = anchor.getBoundingClientRect().top - origin(box) - saved.offset;
+    if (selector === '.pane-body') shiftConversation(box, delta);
+    else box.scrollTop += delta;
+  } else box.scrollTop = saved.scroll;
+  box.dispatchEvent(new Event('scroll'));
+}

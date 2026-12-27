@@ -1,6 +1,5 @@
 <script lang="ts">
   import DecisionHistory from './DecisionHistory.svelte';
-  import DecisionPush from './DecisionPush.svelte';
   import Message from './Message.svelte';
   import { firstLine, oneLine } from './messageText.ts';
   import DecisionSubject from './DecisionSubject.svelte';
@@ -8,7 +7,7 @@
   import { onMount, untrack, type Snippet } from 'svelte';
   import { actorName, addressOf, elapsed, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, inside, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
-  let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: Snippet<[Listing, boolean]>; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
   export function showHistory() { expanded = true; }
   const reviewing = $derived(expanded && !!archive);
@@ -48,7 +47,7 @@
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else if !proposals.length}<span class="none">No decision is waiting for you{repository ? ' here' : ''}.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => { if (expanded) expanded = false; else showHistory(); })}>History</button>{/if}
   </p>
-  {#if push}<DecisionPush {...push} {root} {data} pending={cards.length > 0} />{/if}
+  {@render push?.(data, cards.length > 0)}
   {#if expanded && archive}
     <DecisionHistory data={archive} {root} {repository} {navigate} />
   {/if}

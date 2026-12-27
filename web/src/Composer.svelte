@@ -6,7 +6,6 @@
   import { boundary, keyboardDock, keyboardSurface, moveCaret } from './keyboard.svelte.ts';
   import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
-  import { written } from './input-status.ts';
   import Notice from './Notice.svelte';
   import { noticeInput } from './noticeInput.ts';
   import { attach as arrive, composeKey, giveBack, keep as store, read, receive, record, recorded, uploads, words as wordsOf, type Held } from './drafts.svelte.ts';
@@ -372,7 +371,7 @@
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
       <div class="written" role="group" aria-label="Written message">
-        <p class="state">{locked ? 'Sending' : written}{item.command.report ? ` · Reply on a report: ${decision?.about('report:' + item.command.report)}` : ''}</p>
+        <p class="state">{locked ? 'Sending' : outbox.written}{item.command.report ? ` · Reply on a report: ${decision?.about('report:' + item.command.report)}` : ''}</p>
         {#if outbox.failures[item.id]}<Notice id="composer-outbox-failure" class="problem">{outbox.failures[item.id]}</Notice>{/if}
         {#if editing === item.id}
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit written message" placeholder="" onkeydown={e => keyed(e, revise)} />

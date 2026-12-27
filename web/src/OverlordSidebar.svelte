@@ -4,9 +4,8 @@
   import PaneTree from '../../vendor/overlord/web/src/PaneTree.svelte';
   import { isHostFailed, isHostOnline } from '../../vendor/overlord/web/src/host-state';
   import { parseSessions, type Session, type Peer } from '../../vendor/overlord/web/src/protocol';
-  import type { Machine } from './workspace.ts';
   import { terminals } from './terminal.svelte.ts';
-  let { endpoint, token, page, machines = [] }: { machines?: Machine[]; endpoint: string; token: string; page: string } = $props();
+  let { endpoint, token, page, machines = [] }: { machines?: { host: string; local: boolean; checked_at: number | null; fresh: boolean; agents: { label: string; availability: string }[] }[]; endpoint: string; token: string; page: string } = $props();
   // Overlord's own reading of a host: its last answered panes stay, and it fails after repeated misses, not one.
   type Host = { peer: Peer; sessions: Session[] | null; connected: boolean; fails: number; error: string | null };
   let hosts = $state<Host[]>([]);

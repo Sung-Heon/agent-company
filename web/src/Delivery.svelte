@@ -4,9 +4,10 @@
   let { data, thread }: { data: Workspace; thread: Thread } = $props();
   const attempts = $derived(data.delivery.attempts.filter(a => a.thread === thread.id).slice().reverse());
   const recipients = $derived(data.delivery.pending.filter(p => p.thread === thread.id));
+  const any = $derived(attempts.length || recipients.length);
 </script>
 
-<section class="delivery" aria-label="Input delivery">
+<details class="work-line" class:empty={!any}><summary>Delivery</summary>{#if any}<section class="delivery" aria-label="Input delivery">
   <h3>Input delivery</h3>
   {#each recipients as pending (pending.session)}
     {@const receiver = data.delivery.receivers.find(r => r.session === pending.session && (!r.refused?.length || r.refused.some(m => data.comments.some(c => c.thread === thread.id && c.id === m.id && (c.amended?.digest ?? c.source.snapshot) === m.digest))))}
@@ -16,9 +17,11 @@
   {#each attempts as attempt (attempt.id)}
     <p class="attempt"><strong>{attempt.seen_at ? 'Seen' : sent(attempt, 'Delivered; not seen')}</strong> <code>{attempt.id}</code> <span class="muted">{attempt.messages.length} {attempt.messages.length === 1 ? 'message' : 'messages'} · {actorName(data, attempt.session)} · <time datetime={attempt.sent_at}>{new Date(attempt.sent_at).toLocaleString()}</time></span></p>
   {/each}
-</section>
+</section>{/if}</details>
 
 <style>
+  .work-line.empty { visibility: hidden; }
+  .work-line { margin: 0 0 var(--g4); font-size: var(--fs-ui); }.work-line summary { cursor: pointer; line-height: 1.5; font-weight: 700; }
   .delivery { border-top: 1px solid var(--line-strong); margin-top: var(--g9); padding-top: var(--g7); overflow-wrap: anywhere; }
   .attempt { border-top: 1px solid var(--line); padding-top: var(--g3); }
   p { margin: var(--g3) 0; }

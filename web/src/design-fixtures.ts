@@ -1,6 +1,7 @@
 // Sample records for the specimen page at /agent-company/design/. Nothing here is read from a store or sent to one.
 import { AGENTS } from '../../vendor/overlord/web/src/design-agents';
 import type { State } from './goals.ts';
+import { written } from './input-status.ts';
 import type { Comment, Condition, Draft, KnowledgeBasis, Machine, Outbox, Question, Square, Thread, Workspace } from './workspace.ts';
 
 const at = (minute: number) => `2026-12-09T09:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -154,7 +155,7 @@ export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
   ['owed', { ...ATLAS_STACK, waiting: [{ kind: 'needs', thread: 'atlas-decision', session: 'commander' }], decisions: [], goals: [] }],
 ];
 export const atlasQuestion = (state: Question['state']): Question => ({ ...question(5, state, state === 'yours' ? ['Installation only', 'Whole first use'] : []), id: `atlas-question-${state}` });
-export const atlasOutbox = (items: Draft[]): Outbox => ({ actor: 'commander', connection: 0, writes: new Map(), posted: () => false, items, outgoing: [], failures: {}, locked: null, held: () => false, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });
+export const atlasOutbox = (items: Draft[]): Outbox => ({ written, actor: 'commander', connection: 0, writes: new Map(), posted: () => false, items, outgoing: [], failures: {}, locked: null, held: () => false, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });
 
 export const ATLAS_STATES: [state: State, meaning: string][] = [
   ['stopped', 'A task that cannot go on, or whose report was not verified or cannot land'],

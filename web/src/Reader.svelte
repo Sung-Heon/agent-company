@@ -65,7 +65,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import WikiArticle from './WikiArticle.svelte';
-  import { position, restore } from './release.svelte.ts';
+  import { position, restore } from './reading.ts';
   import { readerLinks } from './readerLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { route, root, data, token, origin, boardFailed, download, disabled, loadImage }: {
