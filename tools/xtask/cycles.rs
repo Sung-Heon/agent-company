@@ -1,4 +1,3 @@
-//! No product file may depend on a file that depends on it.
 use super::process::{Result, command, run};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -78,8 +77,8 @@ fn places(index: &[u8]) -> Result<Vec<Place<'_>>> {
                     _ => (),
                 }
             }
-            // A symbol that ends in a slash is a module, which is a path and not an item.
-            if !name.starts_with("local ") && !name.ends_with('/') {
+            let module = name.ends_with('/');
+            if !name.starts_with("local ") && !module {
                 let defines = roles & 1 == 1;
                 places.push(Place {
                     file,
