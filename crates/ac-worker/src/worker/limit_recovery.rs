@@ -6,6 +6,7 @@ use super::{
     view,
 };
 use crate::types::WorkerLimit;
+use ac_agents::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -59,10 +60,8 @@ fn save(ctx: &Context<'_>, state: &Saved) -> bool {
         .is_ok_and(|bytes| slot_files::write(ctx.token, ctx.files.join(STATE), bytes).is_ok())
 }
 
-fn lock(files: &Path) -> Option<fs::File> {
-    let file = fs::File::create(files.join(LOCK)).ok()?;
-    file.try_lock().ok()?;
-    Some(file)
+fn lock(files: &Path) -> Option<FileLock> {
+    FileLock::attempt(fs::File::create(files.join(LOCK)).ok()?).ok()
 }
 
 fn rows(ctx: &Context<'_>, work: &str) -> super::Result<Value> {
@@ -116,7 +115,7 @@ pub(super) fn release_guard(
     key: &Path,
     name: &str,
     read: impl FnOnce() -> super::Result<Option<u64>>,
-) -> super::Result<fs::File> {
+) -> super::Result<FileLock> {
     let guard = lock(files).ok_or("Free-limit cleanup is busy")?;
     if let Some(sequence) = read()? {
         reclaim::retract_limit(endpoint, key, name, sequence)?;

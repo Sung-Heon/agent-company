@@ -1,3 +1,4 @@
+use crate::file_lock::FileLock;
 use sha2::{Digest, Sha256};
 use std::{fs, io, path::Path};
 
@@ -88,16 +89,15 @@ pub fn open_regular(
 }
 
 /// Every journal/workspace writer holds this descriptor until all recovery ends.
-pub fn writer_lock(root: &Path) -> Result<fs::File, Box<dyn std::error::Error>> {
+pub fn writer_lock(root: &Path) -> Result<FileLock, Box<dyn std::error::Error>> {
     create_directory(root)?;
     let file = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(root.join("controller.lock"))?;
-    file.try_lock()
-        .map_err(|_| "Store is owned by an active controller or administrative writer")?;
-    Ok(file)
+    Ok(FileLock::attempt(file)
+        .map_err(|_| "Store is owned by an active controller or administrative writer")?)
 }
 
 pub fn upgrade<'a>(

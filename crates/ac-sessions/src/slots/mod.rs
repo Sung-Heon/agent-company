@@ -1,3 +1,4 @@
+use ac_agents::file_lock::FileLock;
 use generated::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -96,11 +97,9 @@ fn new_inventory() -> Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn lock(root: &Path) -> Result<fs::File> {
+fn lock(root: &Path) -> Result<FileLock> {
     fs::create_dir_all(root)?;
-    let file = fs::File::create(root.join("lock"))?;
-    file.lock()?;
-    Ok(file)
+    Ok(FileLock::wait(fs::File::create(root.join("lock"))?)?)
 }
 
 fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {

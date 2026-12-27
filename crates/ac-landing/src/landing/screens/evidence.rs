@@ -3,6 +3,7 @@ use super::{
     measure::{Pair, bound, measure, validate_unavailable_files},
 };
 use crate::landing::{Result, generated};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -94,7 +95,7 @@ fn unavailable(evidence: &Value) -> bool {
         })
 }
 
-pub(super) fn lock(git: &Path, pair: &Pair) -> Result<fs::File> {
+pub(super) fn lock(git: &Path, pair: &Pair) -> Result<FileLock> {
     let parent = git.join("ac-screen-locks");
     fs::create_dir_all(&parent)?;
     let lock = fs::OpenOptions::new()
@@ -103,8 +104,7 @@ pub(super) fn lock(git: &Path, pair: &Pair) -> Result<fs::File> {
         .read(true)
         .write(true)
         .open(parent.join(pair.merge))?;
-    lock.lock()?;
-    Ok(lock)
+    Ok(FileLock::wait(lock)?)
 }
 
 pub(in crate::landing) fn read(git: &Path, pair: &Pair, web: bool) -> Result<Value> {

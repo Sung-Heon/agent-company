@@ -1,4 +1,5 @@
 use super::*;
+use ac_agents::file_lock::FileLock;
 
 pub(super) fn installer(repo: &Path) {
     std::fs::copy(
@@ -338,7 +339,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     )));
     std::fs::remove_file(&edited).unwrap();
     let held = std::fs::File::create(pi.join(".ac-pi-install.lock")).unwrap();
-    held.lock().unwrap();
+    let held = FileLock::wait(held).unwrap();
     let busy = upgrade("ccddeeff00112233");
     assert!(
         busy.status.success(),

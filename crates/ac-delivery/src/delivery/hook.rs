@@ -7,8 +7,11 @@ use crate::{
     storage,
     threads::{reply_config, session_list},
 };
+use ac_agents::file_lock::FileLock;
 use ac_agents::{Agent, Hook, Moment, Result};
-use ac_sessions::fault::{Faults, Limit, folder, remember, reply_file, with_notice};
+use ac_sessions::fault::{
+    Faults, Limit, folder, remember, reply_file, try_reply_file, with_notice,
+};
 use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
 
@@ -169,7 +172,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn Fn
         let hint = if hook.moment == Moment::PreTool
             && generated::track_replies(is_main, agent.pre_tool_context())
         {
-            reply_file("reply-hint", &hook.session).filter(|file| file.try_lock().is_ok())
+            try_reply_file("reply-hint", &hook.session)
         } else {
             None
         };
@@ -196,7 +199,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn Fn
             }
         });
         // Suppress only repeated notices. Every call still checks for replies.
-        if is_main && let Some(file) = error.filter(|f| f.try_lock().is_ok()) {
+        if is_main && let Some(Ok(file)) = error.map(FileLock::attempt) {
             let _ = remember(file, response.as_ref().err().map_or("", String::as_str));
         }
         let response = match response {

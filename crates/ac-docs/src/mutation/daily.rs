@@ -3,6 +3,7 @@ use super::{
     system::{atomic, output},
 };
 use crate::docs::{mutation_succeeded, publish_mutation};
+use ac_agents::file_lock::FileLock;
 use std::{env, fs, path::Path, process::Command};
 
 const NOTES: &str = "vendor/overlord/AC-INTEGRATION.md";
@@ -186,8 +187,9 @@ pub(super) fn run(args: &[String], usage: &str) -> Result<bool> {
     let runtime = env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| format!("/run/user/{}", rustix::process::getuid().as_raw()).into());
-    let lock = fs::File::create(runtime.join("agent-company-mutation.lock"))?;
-    lock.try_lock()?;
+    let _lock = FileLock::attempt(fs::File::create(
+        runtime.join("agent-company-mutation.lock"),
+    )?)?;
     let mut ac = env::current_exe()?;
     let mut publish = false;
     let mut flags = flags.iter();

@@ -1,4 +1,5 @@
 use super::*;
+use ac_agents::file_lock::FileLock;
 #[cfg(target_os = "linux")]
 use std::{
     io::{Read, Write},
@@ -219,10 +220,8 @@ fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member(
     crate::duty::until("the sixth return", 30, || seen.load(Ordering::SeqCst) >= 6);
     let last = &member.tasks[6];
     w.apply("reject", "commander", json!({"operation":"assess","task":last,"expected":member.expected(last),"report":"ws-held-6-report","verdict":"reject","summary":"Not yet","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
-    let held = fs::File::open(member.root.join("slots/cron.lock"))
-        .unwrap()
-        .try_lock()
-        .is_err();
+    let cron = fs::File::open(member.root.join("slots/cron.lock")).unwrap();
+    let held = FileLock::attempt(cron).is_err();
     assert!(!member.root.join("wake-state/cron-cursor").exists());
     let second = member.wake(&w.endpoint);
     open.store(true, Ordering::SeqCst);

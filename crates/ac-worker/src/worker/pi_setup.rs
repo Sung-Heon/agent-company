@@ -1,4 +1,5 @@
 use super::Result;
+use ac_agents::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -206,12 +207,11 @@ fn install_at(
         .create(true)
         .truncate(false)
         .open(root.join(LOCK))?;
-    if wait {
-        lock.lock()?;
+    let _lock = if wait {
+        FileLock::wait(lock)?
     } else {
-        lock.try_lock()
-            .map_err(|_| "The Pi install lock is not free")?;
-    }
+        FileLock::attempt(lock).map_err(|_| "The Pi install lock is not free")?
+    };
     let manifest_path = root.join(MANIFEST);
     let (owned, manifest_expected): (Owned, Option<String>) = match fs::read(&manifest_path) {
         Ok(bytes) => (
