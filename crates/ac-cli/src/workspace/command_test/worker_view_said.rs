@@ -137,9 +137,10 @@ fn amend(w: &Workspace, key: &str, actor: &str, comment: &str) {
 }
 
 fn seen(w: &Workspace, comment: &str, version: &Value) {
-    let key = fs::read_to_string(w.credential("commander")).unwrap();
-    let sent = ureq::put(format!("{}/api/answer-read", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
+    let sent = w
+        .http
+        .put(format!("{}/api/answer-read", w.endpoint))
+        .header("authorization", w.authorization("commander"))
         .send_json(json!([comment, version]));
     assert_eq!(sent.unwrap().status(), 200);
 }

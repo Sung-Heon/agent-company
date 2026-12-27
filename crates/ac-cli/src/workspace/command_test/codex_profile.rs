@@ -23,7 +23,7 @@ fn ac(root: &Path, setting: Option<&str>, args: &[&str]) -> Command {
         .args(args)
         .env_clear()
         .env("HOME", root)
-        .env("PATH", crate::serve::server_tools(root))
+        .env("PATH", crate::server::server_tools(root))
         .env("SHELL", "/bin/sh")
         .env("CODEX_HOME", root.join("codex-home"))
         .env("AC_WORKER_AGENTS", root.join("agents.json"))

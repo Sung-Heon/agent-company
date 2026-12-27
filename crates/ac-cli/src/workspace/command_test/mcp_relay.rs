@@ -22,11 +22,10 @@ fn say(revision: &str, previous: Option<&str>, text: &str) -> Value {
 }
 
 pub(crate) fn peer_debts(w: &Workspace) -> Vec<Value> {
-    let key = fs::read_to_string(w.credential("worker-a")).unwrap();
     let mut response = w
         .http
         .post(format!("{}/api/hook-replies", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("authorization", w.authorization("worker-a"))
         .send_json(json!({"session":"fixture-worker-a","peer_replies":true}))
         .unwrap();
     assert_eq!(response.status(), 200);
@@ -173,7 +172,7 @@ fn competing_edits_of_the_same_relay_only_advance_one_predecessor_once() {
 
 #[test]
 fn the_main_reminder_names_only_the_latest_digest_even_after_a_held_edit() {
-    use crate::delivery::{Overlord, pane, until};
+    use crate::overlord::{Overlord, pane, until};
     let mut w = Workspace::new();
     w.stop();
     let stand = Overlord::start(&w, vec![]);

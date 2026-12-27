@@ -1,38 +1,14 @@
+mod draft;
 mod generated;
 mod github;
 mod markdown;
 mod writes;
 
-use crate::storage::digest as hash;
-use serde::{Deserialize, Serialize};
+use draft::{draft_facts, read_draft};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::path::Path;
 
 use ac_agents::Result;
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Draft {
-    key: String,
-    title: String,
-    #[serde(default)]
-    labels: Vec<String>,
-    #[serde(default)]
-    expected: Option<String>,
-    #[serde(skip)]
-    body: String,
-}
-
-fn draft_facts(draft: &Draft) -> Result<generated::Facts> {
-    markdown::facts(
-        !draft.title.trim().is_empty(),
-        draft
-            .labels
-            .iter()
-            .any(|label| label.eq_ignore_ascii_case("design")),
-        &draft.body,
-    )
-}
 
 pub fn note_template() -> &'static str {
     generated::NOTE_TEMPLATE
@@ -48,48 +24,6 @@ pub fn note_errors(listed: bool, note: Option<(Option<&Value>, &str)>) -> Vec<St
         Ok(facts) => generated::check_note(note.is_some(), listed, &facts),
         Err(error) => vec![error.to_string()],
     }
-}
-
-fn read_draft(path: &Path) -> Result<Draft> {
-    let content = fs::read_to_string(path)?;
-    let (metadata, body) = crate::frontmatter::parse(&content)?;
-    let mut draft: Draft = metadata
-        .ok_or("draft must begin with YAML frontmatter; run ac issues template work or design")?;
-    if draft.key.is_empty()
-        || draft.key.len() > 128
-        || !draft
-            .key
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-    {
-        return Err("key must contain 1 to 128 ASCII letters, digits, dots, underscores, or hyphens; reuse it when recovering the same write".into());
-    }
-    if draft
-        .labels
-        .iter()
-        .any(|s| s.trim().is_empty() || s.trim() != s)
-    {
-        return Err("labels must contain nonblank names without surrounding whitespace".into());
-    }
-    draft.labels = draft
-        .labels
-        .into_iter()
-        .map(|label| label.to_lowercase())
-        .collect();
-    draft.labels.sort_by_key(|s| s.to_lowercase());
-    if draft
-        .labels
-        .windows(2)
-        .any(|pair| pair[0].eq_ignore_ascii_case(&pair[1]))
-    {
-        return Err("labels must be distinct".into());
-    }
-    draft.body = body.trim().into();
-    Ok(draft)
-}
-
-fn payload(draft: &Draft) -> Value {
-    json!({"title":draft.title, "labels":draft.labels, "body":format!("{}\n\n<!-- ac-write:{} -->", draft.body, hash(draft.key.as_bytes()))})
 }
 
 pub const USAGE: &str = "usage: ac issues template work|design\n       ac issues check DRAFT\n       ac issues create STORE OWNER/REPO DRAFT\n       ac issues inspect OWNER/REPO NUMBER\n       ac issues update STORE OWNER/REPO NUMBER DRAFT\n       ac issues reconcile STORE OWNER/REPO KEY NUMBER";
@@ -177,6 +111,3 @@ fn submit(store: &str, repo: &str, number: Option<&str>, path: &str) -> Result<(
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare("issues", &[("issues", generated::rule)]);
 }
-
-#[cfg(test)]
-mod tests;

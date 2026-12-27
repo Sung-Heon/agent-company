@@ -1,5 +1,6 @@
 use super::Workspace;
-use super::delivery::worker::{AGENT, STARTER, git, register_starter};
+use super::delivery::worker::{AGENT, STARTER, register_starter};
+use crate::fixture::git;
 use serde_json::{Value, json};
 
 pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {

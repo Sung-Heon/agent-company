@@ -1,6 +1,10 @@
-use super::{Pair, Path, Result, Value, fs, json};
-use crate::{Result as WorkspaceResult, host_output, look};
-use std::process::Command;
+use super::{
+    evidence, invalid,
+    measure::{Pair, bind_side, candidate_rules, record, validate_side},
+};
+use crate::{Result as WorkspaceResult, host_output, landing::Result, landing::generated, look};
+use serde_json::{Value, json};
+use std::{fs, path::Path, process::Command};
 
 #[derive(Clone, Copy)]
 pub struct Stage {
@@ -158,18 +162,20 @@ pub fn capture(merge: &str, stage: Stage) -> Result<Value> {
 
 fn settle(git: &Path, pair: &Pair, automatic: bool, stage: Stage) -> Result<Value> {
     let repo = git.parent().ok_or("Missing primary checkout")?;
-    let _lock = super::lock(git, pair)?;
-    let recorded = super::invalid::read(git, pair)?;
+    let _lock = evidence::lock(git, pair)?;
+    let recorded = invalid::read(git, pair)?;
     match compare(repo, pair, automatic, stage) {
         Ok(evidence) => {
-            super::invalid::clear(git, pair)?;
+            invalid::clear(git, pair)?;
             Ok(evidence)
         }
         Err(CaptureFailure::Unavailable(_)) if recorded.is_some() => Err(recorded.unwrap().into()),
-        Err(CaptureFailure::Unavailable(reason)) => super::unavailable_locked(git, pair, &reason),
+        Err(CaptureFailure::Unavailable(reason)) => {
+            evidence::unavailable_locked(git, pair, &reason)
+        }
         Err(CaptureFailure::Busy(reason)) => Err(reason.into()),
         Err(CaptureFailure::Invalid(error)) => {
-            super::invalid::write(git, pair, &error.to_string())?;
+            invalid::write(git, pair, &error.to_string())?;
             Err(error)
         }
     }
@@ -227,7 +233,7 @@ fn admit(parent: &Path, merge: &str) -> WorkspaceResult<tempfile::TempDir> {
         }
         busy.push(name.to_string_lossy().into_owned());
     }
-    if !super::generated::capture_room(busy.len() as u64) {
+    if !generated::capture_room(busy.len() as u64) {
         return Err(NoSlot(busy.join(", ")).into());
     }
     Ok(tempfile::Builder::new()
@@ -351,11 +357,9 @@ fn compare(
                     }
                 })
             })
+            .and_then(|_| validate_side(&prepared.join(side)).map_err(CaptureFailure::invalid))
             .and_then(|_| {
-                super::validate_side(&prepared.join(side)).map_err(CaptureFailure::invalid)
-            })
-            .and_then(|_| {
-                super::bind_side(&prepared.join(side), pair, side).map_err(CaptureFailure::invalid)
+                bind_side(&prepared.join(side), pair, side).map_err(CaptureFailure::invalid)
             })
             .and_then(|_| {
                 fs::rename(prepared.join(side), out_path.join(side))
@@ -369,8 +373,8 @@ fn compare(
                 });
                 continue;
             }
-            let observed = super::invalid::read(&repo.join(".git"), pair)
-                .map_err(CaptureFailure::unavailable)?;
+            let observed =
+                invalid::read(&repo.join(".git"), pair).map_err(CaptureFailure::unavailable)?;
             if observed.is_none()
                 && out_path.join("before").is_dir()
                 && let CaptureFailure::Unavailable(reason) = failure
@@ -397,12 +401,12 @@ fn compare(
         }
     }
     if let Some(reason) = baseline_failure {
-        super::candidate_rules(&out_path).map_err(CaptureFailure::invalid)?;
+        candidate_rules(&out_path).map_err(CaptureFailure::invalid)?;
         return Err(CaptureFailure::Unavailable(format!(
             "Baseline capture unavailable: {reason}"
         )));
     }
-    let evidence = super::record(&out_path, pair).map_err(CaptureFailure::invalid)?;
+    let evidence = record(&out_path, pair).map_err(CaptureFailure::invalid)?;
     let _ = tmp.close();
     fs::rename(out.path(), &dir).map_err(CaptureFailure::invalid)?;
     Ok(json!({

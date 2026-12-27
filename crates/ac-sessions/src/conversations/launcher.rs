@@ -1,6 +1,5 @@
 use super::{Result, generated::launch_hook};
 use crate::fault::{RECEIPT, replay};
-use sha2_10::{Digest, Sha256};
 use std::{
     env,
     fs::{self, File, Permissions},
@@ -14,12 +13,11 @@ mod notice;
 mod stamp;
 pub use notice::retire_session_state;
 use notice::{STALE_NOTICE, check, receipt, told};
-use stamp::{source_fresh, source_stamp};
+use stamp::{entry, source_fresh, source_stamp, sources};
 
 const CURRENT: &str = ".tools/context-current";
 const GENERATIONS: &str = ".tools/context-generations";
 const MARK: &str = ".tools/context-verified";
-const SOURCE_MARKS: &str = ".tools/context-sources";
 
 fn selected() -> Result<PathBuf> {
     let target = fs::read_link(CURRENT)?;
@@ -35,63 +33,6 @@ fn selected() -> Result<PathBuf> {
         return Err("generation is a symlink".into());
     }
     Ok(dir)
-}
-
-fn entry(path: &Path) -> Result<String> {
-    let name = path.to_str().ok_or("non-UTF8 hook path")?;
-    if name.contains(['\n', '\\']) {
-        return Err("unsupported hook path".into());
-    }
-    let mut hash = Sha256::new();
-    io::copy(&mut File::open(path)?, &mut hash)?;
-    Ok(format!("{:x}  {name}\n", hash.finalize()))
-}
-
-fn source_files() -> Result<Vec<PathBuf>> {
-    fn gather(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-        for item in fs::read_dir(dir)? {
-            let item = item?;
-            let path = item.path();
-            if item.file_type()?.is_dir() {
-                gather(&path, files)?
-            } else if matches!(
-                path.extension().and_then(|x| x.to_str()),
-                Some("rs" | "sql")
-            ) {
-                files.push(path)
-            }
-        }
-        Ok(())
-    }
-    let mut files = vec![];
-    for dir in fs::read_dir("crates")? {
-        let dir = dir?.path();
-        if dir.join("Cargo.toml").is_file() {
-            files.push(dir.join("Cargo.toml"));
-            gather(&dir.join("src"), &mut files)?;
-        }
-    }
-    files.extend(
-        ac_agents::ids()
-            .filter_map(ac_agents::agent)
-            .map(|a| PathBuf::from(a.hook_settings())),
-    );
-    files.sort();
-    files.extend(
-        [
-            "vendor/overlord/src/file_state/input_box/row.rs",
-            "tools/xtask/main.rs",
-            "Cargo.toml",
-            "Cargo.lock",
-            "rust-toolchain.toml",
-        ]
-        .map(PathBuf::from),
-    );
-    Ok(files)
-}
-
-fn sources() -> Result<String> {
-    source_files()?.iter().map(|p| entry(p)).collect()
 }
 
 fn verified(dir: &Path) -> Result<bool> {

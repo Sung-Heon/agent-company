@@ -1,5 +1,5 @@
 use super::super::Workspace;
-use super::super::delivery::{Overlord, pane, until};
+use crate::overlord::{Overlord, pane, until};
 use serde_json::{Value, json};
 use sha2::Digest;
 

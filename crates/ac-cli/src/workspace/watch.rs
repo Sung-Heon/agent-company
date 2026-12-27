@@ -2,6 +2,7 @@ use super::{
     Result,
     client::{Refused, json_call},
     duty::generated::{self as duty, Telling},
+    mcp::http::check as mcp_check,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -11,10 +12,6 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-
-pub(super) const UNAVAILABLE: i32 = 69;
-pub(super) const NO_LISTENER: &str =
-    "No local listener. Check the service address and startup log, then retry the read.";
 
 pub const HELP: &str = "usage: ac workspace watch ENDPOINT CREDENTIAL_FILE CHECKS.json [--once]
 
@@ -108,7 +105,7 @@ fn post(
     let is_mcp_check = check.command.get(1).is_some_and(|arg| arg == "workspace")
         && check.command.get(2).is_some_and(|arg| arg == "mcp-check");
     let known_diagnostic =
-        super::mcp::http::check::known_diagnostic(reading["summary"].as_str().unwrap_or_default());
+        mcp_check::known_diagnostic(reading["summary"].as_str().unwrap_or_default());
     let followup = is_mcp_check
         && known_diagnostic
         && occurrence["no_listener_told"] == true
@@ -179,8 +176,10 @@ fn reading(check: &Check) -> Value {
         Ok((status, output, _)) => match status.code() {
             Some(0) => ("ok", summary(&output)),
             Some(1) => ("attention", summary(&output)),
-            Some(UNAVAILABLE) if output.trim_ascii() == NO_LISTENER.as_bytes() => {
-                ("unknown", NO_LISTENER.to_owned())
+            Some(mcp_check::UNAVAILABLE)
+                if output.trim_ascii() == mcp_check::NO_LISTENER.as_bytes() =>
+            {
+                ("unknown", mcp_check::NO_LISTENER.to_owned())
             }
             _ => ("unknown", format!("The check could not tell ({status}).")),
         },

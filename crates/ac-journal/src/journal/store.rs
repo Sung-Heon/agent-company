@@ -1,16 +1,18 @@
 use super::{
     Result,
     generated::{Phase, recover_worker_route},
-    operations, prerequisites,
+    operations,
+    outcomes::GOAL_OUTCOMES_VERSION,
+    prerequisites,
     types::*,
 };
 use crate::storage;
-use rusqlite::{Connection, OptionalExtension, functions::FunctionFlags, params};
-use serde::de::DeserializeOwned;
+use rusqlite::{Connection, functions::FunctionFlags, params};
 use std::{fs, path::Path};
 
+pub use super::documents::{load, now, query};
+
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
-pub(super) const GOAL_OUTCOMES_VERSION: usize = 29;
 
 pub const MIGRATIONS: [&str; 29] = [
     include_str!("schema/journal.sql"),
@@ -62,11 +64,6 @@ pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
         )
     })?;
     Ok(receipt)
-}
-
-pub fn now(db: &Connection) -> Result<String> {
-    let now = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-    Ok(db.query_row(now, [], |row| row.get(0))?)
 }
 
 pub fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
@@ -318,27 +315,6 @@ fn save_task(db: &Connection, task: &Task) -> Result<()> {
         params![task.id, serde_json::to_string(task)?],
     )?;
     Ok(())
-}
-
-pub fn load<T: DeserializeOwned>(db: &Connection, sql: &str, id: &str) -> Result<T> {
-    let value: Option<String> = db
-        .prepare_cached(sql)?
-        .query_row([id], |row| row.get(0))
-        .optional()?;
-    Ok(serde_json::from_str(
-        &value.ok_or_else(|| format!("No journal object {id}"))?,
-    )?)
-}
-
-pub fn query<T: DeserializeOwned>(
-    db: &Connection,
-    sql: &str,
-    parameters: impl rusqlite::Params,
-) -> Result<Vec<T>> {
-    db.prepare_cached(sql)?
-        .query_map(parameters, |row| row.get::<_, String>(0))?
-        .map(|row| Ok(serde_json::from_str(&row?)?))
-        .collect()
 }
 
 fn mission_revision(

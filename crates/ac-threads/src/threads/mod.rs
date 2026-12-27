@@ -1,5 +1,6 @@
 pub mod amendments;
 pub mod authority;
+mod command_generated;
 pub mod connection;
 pub mod conversation;
 pub mod credentials;
@@ -407,7 +408,7 @@ pub fn context(
 /// Sets how long automated input waits in a conversation before it may start a turn. The route
 /// generation is untouched, so a delivery in flight and a successor's binding are unaffected.
 pub fn hold(db: &Connection, request: &types::Request, at: &str) -> Result<serde_json::Value> {
-    let generated::Command::Hold {
+    let Command::Hold {
         thread,
         seconds,
         reason,
@@ -472,17 +473,8 @@ pub fn hold_detail(db: &Connection, thread: &str) -> Result<Option<(String, Stri
     };
     let value: serde_json::Value = serde_json::from_str(&document)
         .map_err(|_| format!("Hold record for {thread} is not JSON"))?;
-    let reason = value
-        .get("reason")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("기록 없음")
-        .to_owned();
-    let actor = value
-        .get("actor")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("기록 없음")
-        .to_owned();
-    Ok(Some((reason, actor)))
+    let text = |field: &str| value[field].as_str().unwrap_or("기록 없음").to_owned();
+    Ok(Some((text("reason"), text("actor"))))
 }
 
 #[test]

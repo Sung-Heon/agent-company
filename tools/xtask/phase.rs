@@ -1,4 +1,4 @@
-use super::Result;
+use super::process::Result;
 use std::{
     env,
     fmt::Write as _,

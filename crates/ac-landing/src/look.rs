@@ -1,46 +1,17 @@
+mod failure;
 pub(crate) mod png;
 pub(crate) mod rules;
 use crate::Result;
 use ac_agents::copy::copy_store;
+pub use failure::CaptureFailure;
 use std::{
-    fmt, fs,
+    fs,
     net::TcpListener,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
-
-#[derive(Debug)]
-pub enum CaptureFailure {
-    Unavailable(String),
-    Invalid(String),
-    ServerExit(String),
-    ServerUnavailable(String),
-}
-
-impl CaptureFailure {
-    pub(crate) fn unavailable(error: impl fmt::Display) -> Self {
-        Self::Unavailable(error.to_string())
-    }
-
-    fn invalid(error: impl fmt::Display) -> Self {
-        Self::Invalid(error.to_string())
-    }
-}
-
-impl fmt::Display for CaptureFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(error)
-            | Self::Invalid(error)
-            | Self::ServerExit(error)
-            | Self::ServerUnavailable(error) => f.write_str(error),
-        }
-    }
-}
-
-impl std::error::Error for CaptureFailure {}
 
 fn normalized(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)

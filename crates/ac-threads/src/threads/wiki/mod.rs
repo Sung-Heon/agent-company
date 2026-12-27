@@ -1,6 +1,9 @@
+mod adoption;
+mod decisions;
 pub mod files;
 pub mod generated;
 mod publication;
+mod records;
 pub mod reviews;
 pub mod types;
 pub mod view;
@@ -11,140 +14,22 @@ use super::{
     types::{Capability, Command, Request, nonblank},
 };
 use crate::{
-    journal::{self, generated::Phase, types::Task},
+    journal::{self, generated::Phase},
     storage,
 };
+use adoption::{Adoption, covered, current};
+pub use decisions::decisions_for;
+use decisions::with_decisions_appendix;
 pub use generated::RULES;
 use generated::Standing;
 pub use publication::{finish, reconcile};
+pub use records::{load, published};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
-pub use view::{download, markdown, markdown_grounds, project};
-pub use view::{published, render};
+pub use view::{download, markdown, markdown_grounds, project, render};
 
-pub fn decisions_for(db: &Connection, thread: &str) -> Result<Vec<types::DecisionMade>> {
-    decisions_before(db, thread, None)
-}
-
-pub(crate) fn decisions_before(
-    db: &Connection,
-    thread: &str,
-    proposal: Option<&str>,
-) -> Result<Vec<types::DecisionMade>> {
-    let mut stmt = db.prepare_cached(
-        "WITH cutoff AS (SELECT sequence FROM workspace_requests WHERE key=?2)
-         SELECT q.id, a.id, COALESCE((
-             SELECT m.body FROM workspace_amendments m JOIN workspace_requests r ON r.key=m.id
-             WHERE m.comment=q.id AND (?2 IS NULL OR r.sequence < (SELECT sequence FROM cutoff))
-             ORDER BY m.sequence DESC LIMIT 1), asked.body), answered.body
-         FROM workspace_questions q JOIN workspace_answers a ON a.question=q.id
-         JOIN workspace_comments asked ON asked.id=q.id
-         JOIN workspace_comments answered ON answered.id=a.id
-         WHERE q.thread=?1 AND (?2 IS NULL OR (SELECT sequence FROM workspace_requests WHERE key=coalesce(json_extract(q.document,'$.recognition.key'),a.id)) < (SELECT sequence FROM cutoff))
-         ORDER BY q.sequence",
-    )?;
-    Ok(stmt
-        .query_map(params![thread, proposal], |row| {
-            Ok(types::DecisionMade {
-                thread: thread.into(),
-                question: row.get(0)?,
-                answer: row.get(1)?,
-                question_body: row.get(2)?,
-                answer_body: row.get(3)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?)
-}
-
-pub fn strip_decisions_section(markdown: &str) -> String {
-    let mut kept = Vec::new();
-    let mut skipping = false;
-    for line in markdown.lines() {
-        let trimmed = line.trim_end();
-        if trimmed == "## Decisions Made" || trimmed == "## Decisions made" {
-            skipping = true;
-            continue;
-        }
-        if skipping && trimmed.starts_with("## ") {
-            skipping = false;
-        }
-        if !skipping {
-            kept.push(line);
-        }
-    }
-    let mut joined = kept.join("\n");
-    while joined.ends_with('\n') {
-        joined.pop();
-    }
-    if joined.is_empty() {
-        "No conclusion stated.".to_owned()
-    } else {
-        joined
-    }
-}
-
-pub fn canonical_appendix(thread: &str, decisions: &[types::DecisionMade]) -> String {
-    if decisions.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from("\n\n## Decisions Made\n");
-    for decision in decisions {
-        out.push_str(&format!("\n### {}\n\n", decision.question));
-        out.push_str(&format!("Question: {}\n\n", decision.question_body.trim()));
-        out.push_str(&format!("Answered: {}\n\n", decision.answer_body.trim()));
-        out.push_str(&format!(
-            "Source: thread {} · question {} · answer {}\n",
-            thread, decision.question, decision.answer
-        ));
-    }
-    out
-}
-
-pub fn with_decisions_appendix(
-    markdown: &str,
-    thread: &str,
-    decisions: &[types::DecisionMade],
-) -> String {
-    let stripped = strip_decisions_section(markdown);
-    stripped + &canonical_appendix(thread, decisions)
-}
-
-pub fn decisions_complete(content: &str, decisions: &[types::DecisionMade]) -> bool {
-    if decisions.is_empty() {
-        return true;
-    }
-    let Some(pos) = content.find("## Decisions Made") else {
-        return false;
-    };
-    let section = &content[pos..];
-    let section_present = generated::decisions_section_required(true);
-    let all_listed = decisions
-        .iter()
-        .all(|decision| section.contains(&decision.question) && section.contains(&decision.answer));
-    generated::decisions_ready(section_present, all_listed)
-}
-
-pub(crate) fn resolved(db: &Connection, thread: &str) -> Result<bool> {
-    Ok(db.prepare_cached(
-        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.source
-         WHERE o.thread=?1 AND o.kind='resolved' AND c.actor='commander')",
-    )?
-    .query_row([thread], |row| row.get::<_, bool>(0))?)
-}
-
-fn task(db: &Connection, id: &str) -> Result<Task> {
-    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", id)
-}
-
-pub fn standing(progress: bool) -> Standing {
-    if progress {
-        Standing::Progress
-    } else {
-        Standing::Settled
-    }
-}
 /// What a conclusion proposed on this thread now stands on: a task that is not yet accepted gives progress.
 fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {
     Ok(match threads::subject_task(db, thread)? {
@@ -152,82 +37,6 @@ fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {
         None => Standing::Settled,
     })
 }
-/// Previous adoption and message coverage have independent guards.
-pub(crate) fn current(
-    db: &Connection,
-    thread: &str,
-    basis: Option<&Basis>,
-    standing: Standing,
-) -> Result<bool> {
-    let Some(basis) = basis else {
-        return Ok(false);
-    };
-    let observed = threads::basis(db, thread)?;
-    Ok(current_at(
-        threads::subject_task(db, thread)?.as_ref(),
-        basis,
-        standing,
-        &observed,
-    ))
-}
-
-fn current_at(task: Option<&Task>, basis: &Basis, standing: Standing, observed: &Basis) -> bool {
-    let accepted = match task {
-        Some(task) => {
-            generated::task_holds(
-                standing,
-                task.state.phase == Phase::Accepted,
-                task.state.phase == Phase::Cancelled,
-                basis.task.as_ref().is_some_and(|b| b.report.is_some()),
-            ) && basis.task.as_ref().is_some_and(|b| {
-                task.requirements().mission_revision == b.expected.mission_revision
-            })
-        }
-        None => basis.task.is_none(),
-    };
-    accepted
-        && observed.context_revision == basis.context_revision
-        && observed.task == basis.task
-        && observed.mission_revision == basis.mission_revision
-}
-pub(crate) fn covered(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<bool> {
-    Ok(match basis {
-        Some(b) => threads::coverage(db, thread)? == b.coverage,
-        None => false,
-    })
-}
-pub fn load(db: &Connection, id: &str) -> Result<Proposal> {
-    journal::store::load(
-        db,
-        "SELECT document FROM workspace_proposals WHERE id=?1",
-        id,
-    )
-}
-struct Adoption {
-    basis: bool,
-    covered: bool,
-    previous: bool,
-    reviewed: bool,
-    decisions: bool,
-}
-
-impl Adoption {
-    fn read(
-        db: &Connection,
-        (thread, basis, progress): (&str, Option<&Basis>, bool),
-        proposal: &Proposal,
-    ) -> Result<Self> {
-        Ok(Self {
-            basis: current(db, thread, basis, standing(progress))?,
-            covered: covered(db, thread, basis)?,
-            previous: basis
-                .is_some_and(|b| threads::head(db, thread).is_ok_and(|h| h == b.previous)),
-            reviewed: reviews::ready(db, proposal)?,
-            decisions: decisions_complete(&proposal.content, &decisions_for(db, thread)?),
-        })
-    }
-}
-
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
         Command::Propose { thread, basis, .. } => {

@@ -1,18 +1,14 @@
-use super::state::{ScreenHeaders, Selection, Under, build};
-use super::views::{self, Ready, Views, respond};
-use super::{
-    Actor, App, Arc, Failure, IntoResponse, Response, blocking, blocking_value, broken, failed,
-    leads,
-};
-use crate::workspace::store::{self, WakeReads, WorkerRows};
+use super::views::{self, Ready, Views};
+use super::{Arc, Failure, broken};
+use crate::workspace::store::WakeReads;
 use std::{
     collections::HashMap,
     sync::{Mutex, Weak},
-    time::{Duration, Instant},
+    time::Instant,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-type Answer = Arc<Ready>;
+pub(super) type Answer = Arc<Ready>;
 
 struct Built<T> {
     started: Instant,
@@ -20,9 +16,9 @@ struct Built<T> {
 }
 
 type Turn<T> = tokio::sync::Mutex<Option<Built<T>>>;
-type Shared<R> = (Instant, Arc<tokio::sync::Mutex<R>>);
+pub(super) type Shared<R> = (Instant, Arc<tokio::sync::Mutex<R>>);
 
-struct Turns<T>(Mutex<HashMap<String, Weak<Turn<T>>>>);
+pub(super) struct Turns<T>(Mutex<HashMap<String, Weak<Turn<T>>>>);
 
 impl<T: Clone + Send + 'static> Turns<T> {
     fn turn(&self, key: &str) -> Arc<Turn<T>> {
@@ -71,8 +67,8 @@ pub(super) struct Share {
     members: Arc<Semaphore>,
     views: Views,
     answers: Turns<Answer>,
-    wakes: Turns<Shared<WakeReads>>,
-    loops: Mutex<HashMap<String, (i64, Instant, Answer)>>,
+    pub(super) wakes: Turns<Shared<WakeReads>>,
+    pub(super) loops: Mutex<HashMap<String, (i64, Instant, Answer)>>,
 }
 
 impl Share {
@@ -102,7 +98,7 @@ impl Share {
         })
     }
 
-    async fn read(
+    pub(super) async fn read(
         &self,
         key: &str,
         lead: bool,
@@ -113,7 +109,7 @@ impl Share {
         self.answers.read(key, arrived, ready, |()| build()).await
     }
 
-    async fn read_over<R: Send + 'static>(
+    pub(super) async fn read_over<R: Send + 'static>(
         &self,
         common: &Turns<Shared<R>>,
         (key, lead, arrived): (&str, bool, Instant),
@@ -138,141 +134,6 @@ impl Share {
             .read(key, arrived, ready, move |reads| build(&reads))
             .await
     }
-}
-
-const LOOP_AGE: Duration = Duration::from_secs(60);
-
-#[derive(Clone, Debug, Default, serde::Deserialize)]
-pub(super) struct Loops {
-    pub(super) rows: Option<String>,
-    worker: Option<String>,
-    work: Option<String>,
-}
-
-impl Loops {
-    fn asked(self) -> Option<WorkerRows> {
-        match (self.rows.as_deref(), self.worker) {
-            (Some("resume"), None) => Some(WorkerRows::Resume),
-            (Some("readings"), None) => Some(WorkerRows::Readings),
-            (None, Some(name)) => Some(WorkerRows::Worker {
-                name,
-                work: self.work.unwrap_or_default(),
-            }),
-            _ => None,
-        }
-    }
-}
-
-pub(super) async fn workers(
-    app: Arc<App>,
-    actor: Actor,
-    loops: Loops,
-    headers: &axum::http::HeaderMap,
-) -> Result<Response, Failure> {
-    let Some(rows) = loops.asked() else {
-        return blocking(move || store::workers_view(&app.root, &actor.0))
-            .await
-            .map(IntoResponse::into_response);
-    };
-    let source = app.clone();
-    let answer = blocking_value(move || {
-        let key = format!("{:?} {rows:?}", actor.0);
-        let (revision, now) = (source.revision(), Instant::now());
-        let held = |all: &mut HashMap<String, (i64, Instant, Answer)>| {
-            all.retain(|_, (_, made, _)| now.duration_since(*made) < LOOP_AGE);
-            let kept = all.get(&key).filter(|kept| Some(kept.0) == revision);
-            kept.map(|kept| kept.2.clone())
-        };
-        let loops = || source.share.loops.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(kept) = held(&mut loops()) {
-            return Ok(kept);
-        }
-        let view = store::worker_rows(&source.root, &actor.0, &rows)?;
-        let answer = Arc::new(Ready::whole(&view)?);
-        if let Some(revision) = revision {
-            loops().insert(key, (revision, now, answer.clone()));
-        }
-        Ok(answer)
-    })
-    .await?;
-    respond(answer, None, headers).await
-}
-
-pub(super) async fn wake(
-    app: Arc<App>,
-    actor: Actor,
-    headers: &axum::http::HeaderMap,
-) -> Result<Response, Failure> {
-    let key = format!("wake {:?}", actor.0);
-    let (opened, source) = (app.clone(), app.clone());
-    let open = move || WakeReads::open(&opened.root).map_err(failed);
-    let build = move |reads: &WakeReads| {
-        let view = reads.view(&source.root, &actor.0);
-        view.and_then(|view| Ready::whole(&view))
-            .map(Arc::new)
-            .map_err(failed)
-    };
-    let asked = (key.as_str(), false, Instant::now());
-    let answer = app.share.read_over(&app.share.wakes, asked, open, build);
-    respond(answer.await?, None, headers).await
-}
-
-pub(super) async fn read(
-    app: Arc<App>,
-    actor: Actor,
-    selection: Selection,
-    kind: &'static str,
-    known: Option<String>,
-    screen: ScreenHeaders,
-    headers: &axum::http::HeaderMap,
-) -> Result<Response, Failure> {
-    let arrived = Instant::now();
-    let key = format!("{kind} {:?} {selection:?} {screen:?}", actor.0);
-    let asked = (
-        app.clone(),
-        actor.clone(),
-        selection.clone(),
-        screen.clone(),
-    );
-    let (lead, same) = blocking_value(move || {
-        let (app, actor, selection, screen) = asked;
-        let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
-        let lead = leads(&db, &actor.0)?;
-        if known.is_none() {
-            return Ok((lead, None));
-        }
-        let (tag, _) = build(
-            &app,
-            &actor,
-            &selection,
-            kind,
-            Some("*"),
-            &screen,
-            Under::Alone,
-        )?;
-        Ok((lead, views::holds(known.as_deref(), &tag).then_some(tag)))
-    })
-    .await?;
-    if let Some(tag) = same {
-        return Ok(views::unchanged(tag));
-    }
-    let source = app.clone();
-    let make = move || {
-        build(
-            &source,
-            &actor,
-            &selection,
-            kind,
-            None,
-            &screen,
-            Under::Alone,
-        )
-        .and_then(|(tag, view)| Ready::new(tag, &view.ok_or("Missing view")?))
-        .map(Arc::new)
-        .map_err(failed)
-    };
-    let answer = app.share.read(&key, lead, arrived, make).await?;
-    respond(answer, None, headers).await
 }
 
 #[cfg(test)]

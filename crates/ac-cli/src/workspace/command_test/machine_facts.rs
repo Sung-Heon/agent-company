@@ -2,7 +2,7 @@
 //! them with their time, a person's declaration is read and never written, and a peer's survey
 //! reaches the team through the operator import without inheriting another host's records.
 use super::super::{
-    delivery::{Overlord, until},
+    overlord::{Overlord, until},
     success,
 };
 use super::{STARTER, Workspace};

@@ -1,4 +1,4 @@
-use super::{LIMIT, Result};
+use super::{Result, document::LIMIT};
 use crate::storage;
 use aes_gcm::{
     Aes256Gcm, KeyInit,

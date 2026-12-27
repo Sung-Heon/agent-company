@@ -1,4 +1,4 @@
-use super::{Record, claimed_label, effect_label};
+use super::effect::{Record, claimed_label, effect_label};
 use crate::board::generated::Effect;
 use crate::journal::Verdict;
 use crate::journal::types::Task;

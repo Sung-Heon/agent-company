@@ -26,6 +26,15 @@ fn landing_reads_its_own_checkout_when_the_caller_names_another_repository() {
 }
 
 #[test]
+fn a_second_reservation_never_replaces_the_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let hold = dir.path().join("hold");
+    reserve(&hold, "first").unwrap();
+    assert!(reserve(&hold, "second").is_err());
+    assert_eq!(fs::read_to_string(hold).unwrap(), "first\n");
+}
+
+#[test]
 fn a_worker_ref_makes_another_machines_commit_available() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

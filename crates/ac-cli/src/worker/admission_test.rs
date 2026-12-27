@@ -1,39 +1,5 @@
 use super::*;
 
-pub(super) fn serve_overlord() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let (mut seen, mut byte) = (Vec::new(), [0u8; 1]);
-            while !seen.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
-                seen.push(byte[0]);
-            }
-            let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-            let body = if String::from_utf8_lossy(&seen)
-                .to_ascii_lowercase()
-                .starts_with("get /api/quotas ")
-            {
-                json!({"accounts":[
-                    {"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":75}]},
-                    {"id":"claude:1a40d318853e04e906f7","provider":"claude","updated_at":now,"windows":[{"remaining":75}]}
-                ]}).to_string().into_bytes()
-            } else {
-                br#"{"self":"host-a","peers":[]}"#.to_vec()
-            };
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream
-                .write_all(head.as_bytes())
-                .and_then(|_| stream.write_all(&body));
-        }
-    });
-    port
-}
-
 fn starts_as(mut view: Value, enabled: bool, skip: &[&str]) -> Vec<u8> {
     view["starts"] = json!({"enabled": enabled, "skip": skip, "models": {}, "version": 1});
     view.to_string().into_bytes()

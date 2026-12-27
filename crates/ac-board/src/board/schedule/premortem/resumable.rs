@@ -5,7 +5,7 @@ use crate::journal::{
     types::{Report, Task},
 };
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn event(wait: &str) -> String {
     format!("resume-{}", crate::storage::digest(wait.as_bytes()))
@@ -59,6 +59,22 @@ fn since<'a>(task: &'a Task, wait: &'a Report, tasks: &'a [Task]) -> &'a str {
         })
 }
 
+pub(crate) fn pause<C>(
+    db: &Connection,
+    threads: &[Thread<C>],
+    (questions, wait): (&[QuestionView], board::ReportWait),
+    task: &str,
+    report: &str,
+    pickup: bool,
+) -> Result<Option<Value>> {
+    // The pool's thread hold on ready work (`idle_offer`) pauses its pickup check alike.
+    if pickup && board::threads::task_held(threads, task) {
+        let (reason, by) = board::threads::hold_detail(db, task)?.unwrap_or_default();
+        return Ok(Some(json!({"hold":reason,"by":by})));
+    }
+    wait(db, questions, task, report)
+}
+
 pub(crate) fn live<C>(
     db: &Connection,
     threads: &[Thread<C>],
@@ -83,7 +99,7 @@ pub(crate) fn live<C>(
             crate::board::threads::generated::undecided(task, target, affects, *state)
         });
     Ok(Some(
-        !undecided && super::pause(db, threads, (asked, wait), task, "", true)?.is_none(),
+        !undecided && pause(db, threads, (asked, wait), task, "", true)?.is_none(),
     ))
 }
 

@@ -1,3 +1,4 @@
+use super::fixture_log::append;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -7,7 +8,7 @@ use std::{
 };
 
 fn issue(dir: &Path, method: &str) {
-    writeln!(super::append(&dir.join("calls")), "{method}").unwrap();
+    writeln!(append(&dir.join("calls")), "{method}").unwrap();
     let path = dir.join("remote.json");
     if method != "GET" {
         let mut issue: Value = serde_json::from_reader(io::stdin()).unwrap();

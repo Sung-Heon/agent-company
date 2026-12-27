@@ -1,328 +1,36 @@
 //! Local and hosted build entry point. Run from the checkout root.
+mod checks;
 mod ci;
 mod ci_isolation;
 mod cycles;
-mod docscope;
 mod formal;
 mod generated;
 mod heard;
 mod hook;
+mod lanes;
+mod launch;
 #[path = "../../.agents/skills/relieve/receiver.rs"]
 mod main_receiver;
 mod overlap;
 mod overlord;
 mod passed;
 mod phase;
-mod suites;
-use phase::phase;
 mod pins;
 mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
+mod process;
 mod reuse;
 mod rust_parts;
+mod scope;
+mod suites;
 mod verify;
-mod verify_run;
 mod web;
 
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
-
-type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-
-fn command(program: &str) -> Command {
-    let mut cmd = Command::new(program);
-    if let Some(fds) = verify_run::LEASE_FDS.get() {
-        cmd.env("AC_VERIFY_LEASE_FDS", fds);
-    }
-    for key in env::vars_os().map(|(key, _)| key) {
-        if key == "CARGO_MANIFEST_DIR"
-            || key == "CARGO_MANIFEST_PATH"
-            || key.as_encoded_bytes().starts_with(b"CARGO_PKG_")
-        {
-            cmd.env_remove(key);
-        }
-    }
-    let mut paths = vec![env::current_dir().unwrap().join(".tools/bin")];
-    if let Some(home) = env::var_os("HOME") {
-        paths.push(PathBuf::from(home).join(".elan/bin"));
-    }
-    paths.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
-    cmd.env("PATH", env::join_paths(paths).unwrap());
-    cmd
-}
-
-fn capture(cmd: &mut Command) -> Result<std::process::Output> {
-    if overlap::stopped() {
-        return Err("Stopped".into());
-    }
-    cmd.output()
-        .map_err(|e| format!("{:?}: {e}", cmd.get_program()).into())
-}
-fn run(cmd: &mut Command) -> Result {
-    if overlap::stopped() {
-        return Err("Stopped".into());
-    }
-    let status = cmd
-        .status()
-        .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
-    if !status.success() {
-        return Err(format!(
-            "{:?} {:?} failed with {status}",
-            cmd.get_program(),
-            cmd.get_args()
-        )
-        .into());
-    }
-    Ok(())
-}
-fn output(cmd: &mut Command) -> Result<String> {
-    let out = capture(cmd)?;
-    if !out.status.success() {
-        return Err(format!(
-            "{:?}: {}",
-            cmd.get_program(),
-            String::from_utf8_lossy(&out.stderr)
-        )
-        .into());
-    }
-    Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
-}
-fn git(args: &[&str]) -> Result<String> {
-    output(command("git").args(args))
-}
-fn cargo(args: &[&str]) -> Result {
-    run(command("cargo").args(args))
-}
-fn context() -> Result {
-    prepare::own_tools()?;
-    run(command(&ac()?).args(["conversations", "build-hook"]))
-}
-
-fn context_with(binary: &str) -> Result {
-    prepare::own_tools()?;
-    run(command(binary).args(["conversations", "build-hook"]))
-}
-
-// Invoking via cargo run would pass AC package metadata to nested Cargo
-// builds and invalidate dependencies that track those environment variables.
-fn ac() -> Result<String> {
-    let build = output(command("cargo").args([
-        "build",
-        "--locked",
-        "--quiet",
-        "--bin",
-        "ac",
-        "--message-format=json-render-diagnostics",
-    ]))?;
-    let mut binary = None;
-    for line in build.lines() {
-        let artifact: serde_json::Value = serde_json::from_str(line)?;
-        if artifact["reason"] == "compiler-artifact" && artifact["target"]["name"] == "ac" {
-            binary = artifact["executable"].as_str().map(str::to_owned);
-        }
-    }
-    binary.ok_or_else(|| "Cargo did not report the ac executable".into())
-}
-
-fn slot() -> Result<bool> {
-    Ok(git(&["rev-parse", "--absolute-git-dir"])?
-        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
-}
-fn docs() -> Result<String> {
-    if slot()? {
-        phase("Web dependencies", prepare::web)?;
-    }
-    let binary = ac()?;
-    document_checks(&binary)?;
-    Ok(binary)
-}
-
-fn document_checks(binary: &str) -> Result {
-    for args in [
-        "sources",
-        "check docs .github .agents AGENTS.md README.md crates",
-        "check --profile adr",
-        "check --profile design docs/design",
-        "check --profile files --lengths docs",
-        "graph docs .github AGENTS.md README.md crates",
-    ] {
-        run(command(binary).arg("docs").args(args.split_whitespace()))?;
-    }
-    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))
-}
-
-fn structural_checks(hosted: bool) -> Result {
-    pins::check_nose(hosted)?;
-    cargo(&["shear", "--locked", "--deny-warnings", "."])?;
-    cargo(&[
-        "deny",
-        "--locked",
-        "--all-features",
-        "check",
-        "advisories",
-        "sources",
-    ])
-}
-fn helper(name: &str) -> Result {
-    let launcher = name.starts_with("isolat");
-    if launcher && !platform::launcher_supported(env::consts::OS) {
-        return Err(format!("Unsupported launcher host {}", env::consts::OS).into());
-    }
-    if name == "isolated" {
-        helper("test-output")?;
-    }
-    let tests = name == "isolation-tests";
-    let source = format!("tools/{}.rs", if tests { "isolated" } else { name });
-    let dest = format!("target/{name}");
-    fs::create_dir_all("target")?;
-    let mut inputs = vec![
-        source.as_str(),
-        "rust-toolchain.toml",
-        "tools/isolated/portable.rs",
-    ];
-    if tests {
-        inputs.extend([
-            "tools/test-output.rs",
-            "tools/isolated/tests.rs",
-            "tools/isolated/portable_tests.rs",
-        ]);
-    }
-    if let Ok(built) = fs::metadata(&dest).and_then(|m| m.modified())
-        && inputs.iter().all(|p| {
-            fs::metadata(p)
-                .and_then(|m| m.modified())
-                .is_ok_and(|m| m <= built)
-        })
-    {
-        return Ok(());
-    }
-    run(command("rustc").args([
-        "--edition=2024",
-        "-Dwarnings",
-        if tests { "--test" } else { "-O" },
-        &source,
-        "-o",
-        &dest,
-    ]))
-}
-fn isolation(hosted: bool) -> Result {
-    helper("isolated")?;
-    helper("isolation-tests")?;
-    run(command("rustfmt").args([
-        "--edition",
-        "2024",
-        "--check",
-        "tools/isolated.rs",
-        "tools/test-output.rs",
-        "tools/landing-fixture.rs",
-    ]))?;
-    run(command("target/isolation-tests").arg("--test-threads=4"))?;
-    if !cfg!(target_os = "linux") && !hosted {
-        eprintln!(
-            "Isolation proof deferred to Linux CI: bubblewrap read-only / and strace are unavailable on {}",
-            env::consts::OS
-        );
-    }
-    Ok(())
-}
-fn suite(program: &str, hosted: bool) -> Result<Command> {
-    if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-        return Err("Direct test execution requires GitHub Actions".into());
-    }
-    helper("isolated")?;
-    let mut cmd = command(
-        env::current_dir()?
-            .join("target/isolated")
-            .to_str()
-            .ok_or("Invalid checkout path")?,
-    );
-    cmd.arg(program);
-    Ok(cmd)
-}
-
-fn rust_tests(args: &[&str]) -> Result {
-    run(rust_suite(false, &[])?.args(args))
-}
-
-fn rust_suite(hosted: bool, wrapper: &[&str]) -> Result<Command> {
-    phase("Landing test fixture build", || {
-        tools("build", &["--bin", "landing-fixture"])
-    })?;
-    test_command(hosted, wrapper)
-}
-fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
-    if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-        return Err("Direct test execution requires GitHub Actions".into());
-    }
-    helper("isolated")?;
-    let mut cmd = command("cargo");
-    cmd.args(["test", "--locked"]);
-    let version = output(command("rustc").arg("-vV"))?;
-    let host = version
-        .lines()
-        .find_map(|line| line.strip_prefix("host: "))
-        .ok_or("No Rust host")?;
-    let path = env::current_dir()?.join("target/isolated");
-    let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
-    runner.extend_from_slice(wrapper);
-    let runner = serde_json::to_string(&runner)?;
-    for target in [host, "'cfg(all())'"] {
-        cmd.args(["--config", &format!("target.{target}.runner={runner}")]);
-    }
-    let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
-    cmd.env("RUST_TEST_THREADS", threads);
-    Ok(cmd)
-}
-fn tools(action: &str, args: &[&str]) -> Result {
-    run(command("cargo")
-        .arg(action)
-        .args([
-            "--locked",
-            "--manifest-path=tools/Cargo.toml",
-            "--target-dir=target/xtask",
-        ])
-        .args(args))
-}
-fn format_rust() -> Result {
-    cargo(&["fmt", "--all", "--", "--check"])?;
-    cargo(&[
-        "fmt",
-        "--manifest-path",
-        "tools/Cargo.toml",
-        "--",
-        "--check",
-    ])
-}
-fn clippy() -> Result {
-    cargo(&[
-        "clippy",
-        "--locked",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-    ])?;
-    tools("clippy", &["--", "-D", "warnings"])
-}
-
-fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Send) -> Result {
-    std::thread::scope(|scope| {
-        let other = scope.spawn(second);
-        first().and(other.join().expect("Verification worker"))
-    })
-}
-
-fn clean_tree() -> Option<String> {
-    if git(&["status", "--porcelain"]).ok()?.is_empty() {
-        git(&["rev-parse", "HEAD^{tree}"]).ok()
-    } else {
-        None
-    }
-}
+use ci::meta_command::MetaCommand;
+use phase::phase;
+use process::{Result, ac, clean_tree, command, run};
+use std::{env, fs, path::Path};
 
 fn main() -> Result {
     let argv: Vec<_> = env::args().collect();
@@ -355,24 +63,41 @@ fn using_target(args: &[&str]) -> Result<Option<fs::File>> {
     Ok(Some(lock))
 }
 
+fn meta(command: MetaCommand) -> Result {
+    match command {
+        MetaCommand::Plan => phase("CI scope", ci::plan),
+        MetaCommand::Test => phase("CI scope fixtures", || {
+            ci::tests::cases()?;
+            verify::cases()?;
+            phase::cases()?;
+            rust_parts::cases()
+        }),
+        MetaCommand::Aggregate => ci::aggregate(),
+        MetaCommand::Record => ci::record(),
+        MetaCommand::SeedRequest => ci::seed_request(),
+    }
+}
+
 fn dispatch(args: &[&str]) -> Result {
-    if let Some(result) = ci::meta(args) {
-        return result;
+    if let [target] = args
+        && let Some(command) = MetaCommand::parse(target)
+    {
+        return meta(command);
     }
     match args {
-        [] | ["verify"] => verify::run(),
+        [] | ["verify"] => verify::local(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
-        ["rust-test", args @ ..] => reuse::judged(&clean_tree(), || rust_tests(args)),
+        ["rust-test", args @ ..] => reuse::judged(&clean_tree(), || launch::rust_tests(args)),
         ["overlap-probe", path] => overlap::fixture(path),
         ["overlap-spawn", path] => overlap::spawner(path),
-        ["isolation-test"] => isolation(false),
-        ["isolated"] => helper("isolated"),
+        ["isolation-test"] => launch::isolation(false),
+        ["isolated"] => launch::helper("isolated"),
         ["self-test"] => hook::cases(),
         ["main-receiver-test"] => main_receiver::cases(),
         ["main-receiver", args @ ..] => main_receiver::operator(args),
         ["hooks"] => hook::install(),
         ["pre-commit", _] => hook::guard(),
-        ["context-hook-build"] => context(),
+        ["context-hook-build"] => checks::context(),
         ["bootstrap-tools"] => pins::bootstrap(),
         ["archives"] => pins::archives(),
         ["bootstrap"] => {
@@ -381,7 +106,7 @@ fn dispatch(args: &[&str]) -> Result {
             pins::bootstrap()?;
             prepare::web()?;
             web::browser(&["install", "chromium"])?;
-            context()
+            checks::context()
         }
         ["install", prefix @ ..] if prefix.len() <= 1 => {
             pins::nose()?;
@@ -412,18 +137,17 @@ fn dispatch(args: &[&str]) -> Result {
             Err("cargo xtask suites requires Linux; use cargo xtask verify here".into())
         }
         ["suites", named @ ..] => reuse::judged(&clean_tree(), || {
-            verify::reserved(|| {
-                formal::build()?;
-                ac()?;
-                web::builds()?;
-                rust_parts::local(verify_run::suite_budget().1, rust_parts::built()?, named)
-            })
+            let _lease = lanes::reserve()?;
+            formal::build()?;
+            ac()?;
+            web::builds()?;
+            rust_parts::local(verify::suite_budget().1, rust_parts::built()?, named)
         }),
         ["web-verify"] => web::verify(),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),
-        ["structural"] => pins::doctor().and_then(|()| structural_checks(false)),
+        ["structural"] => pins::doctor().and_then(|()| checks::structural_checks(false)),
         ["formal"] => phase("Lean proofs", formal::build),
         ["generate"] => {
             formal::build()?;
@@ -436,25 +160,25 @@ fn dispatch(args: &[&str]) -> Result {
             formal::group(&model[6..])
         }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
-        ["docs-verify"] => docs().map(drop),
+        ["docs-verify"] => checks::docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
         ["verify-lanes-test"] => verify::cases(),
-        ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
-        ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
-        ["verify-affinity-mask"] => verify::fixture(&["mask"]),
+        ["verify-lock-probe", args @ ..] => lanes::fixture(&[&["lock"][..], args].concat()),
+        ["verify-affinity-probe", cpu] => lanes::fixture(&["affinity", cpu]),
+        ["verify-affinity-mask"] => lanes::fixture(&["mask"]),
         ["ci-isolation"] => ci_isolation::prepare(),
         ["ci-lean"] => phase("Lean toolchain setup", pins::lean),
         ["ci-packages"] => {
             pins::ci_pnpm()?;
             phase("Web dependency install", prepare::web)
         }
-        ["ci-deps"] => run(test_command(false, &[])?.arg("--no-run")),
+        ["ci-deps"] => run(launch::test_command(false, &[])?.arg("--no-run")),
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => rust_parts::verify(),
-        ["ci-static"] => phase("Rust format", format_rust)
-            .and_then(|()| phase("Context hook", context))
-            .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_run::verify_docs(true)),
+        ["ci-static"] => phase("Rust format", checks::format_rust)
+            .and_then(|()| phase("Context hook", checks::context))
+            .and_then(|()| phase("Clippy", checks::clippy)),
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify::verify_docs(true)),
         ["ci-web"] => web::hosted(),
         ["--help" | "-h"] => {
             println!(

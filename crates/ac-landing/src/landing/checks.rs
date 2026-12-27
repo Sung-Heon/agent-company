@@ -33,23 +33,9 @@ pub(super) fn prepare(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-#[path = "lanes.rs"]
-mod lanes;
 #[path = "publication.rs"]
 mod publication;
-pub(super) use lanes::{orphaned, select, single_lane, stop_withdrawn};
 pub(super) use publication::*;
-
-fn position(db: &Connection, work: &Work) -> Result<(u64, u64)> {
-    let (seq, turn): (i64, i64) = db.query_row(
-        "SELECT coalesce(p.after_sequence,j.sequence), coalesce(p.turn,0)
-         FROM journal j LEFT JOIN landing_progress p ON p.task=?1 AND p.report=j.key
-         WHERE j.key=?2",
-        params![work.task, work.report],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok((seq.try_into()?, turn.try_into()?))
-}
 
 pub(super) fn reserve(tx: &Connection, work: &Work, check: &Value) -> Result<bool> {
     let owner = super::block::fenced(tx, work)?.is_some();
@@ -82,7 +68,7 @@ pub(super) struct Pass {
     pub reasons: Vec<String>,
 }
 
-fn default_rank(check: &Value) -> u64 {
+pub(super) fn default_rank(check: &Value) -> u64 {
     generated::serial_priority(check["ready"] == true, false, false, false)
 }
 

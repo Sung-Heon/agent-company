@@ -3,7 +3,6 @@ crates/ac-cli/src/docs/command_test.rs	email	5e5f4bed0da08d515a439c3ae4d678ee00f
 crates/ac-cli/src/slots/command_test.rs	email	d56390832d9e1a82802a5dcce540ecd20fa4fd9b7954e0f3c1954513b1c62598	main
 crates/ac-cli/src/workspace/command_test/go_profiles.rs	machine	3c1ea40205c15b8b8388597e0c8e2770e7e95df80c14e8a59a8b9314f4e97bb6	main
 crates/ac-cli/src/workspace/command_test/go_profiles.rs	machine	969cf11b7bc537d5d7a47b33a858bbe0763e088e286633178df8c1f914dd2f26	main
-crates/ac-cli/src/workspace/command_test/promise_tests.rs	email	1ba17500045a675c94e3cc43fc62126f48772a432f0fa619f39279285a6c7824	main
 crates/ac-cli/src/workspace/command_test/serve.rs	email	c0188d07fc01d1da7240325f75b48d8038aa9271b15fc5ce17e755390d5bdfb3	main
 crates/ac-cli/src/workspace/command_test/settings.rs	email	7549b4b46aacbf49b53b14f0a78f4d7145354e8185355da4185bd87ff9bf7281	main
 crates/ac-cli/src/workspace/command_test/settings.rs	email	8366b27d5bc82f420c78232232920391eab411801f7fc22954dffaa81ae2e957	main
@@ -25,7 +24,6 @@ crates/ac-cli/src/workspace/command_test/settings.rs	tailnet	eea7ab2b4f27b28470f
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	email	2a661af00e4c78630ba249d44ccd1383a7050a2db7d88ee84759cd20f3562b19	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	9fc916ef2819e2e9d731e8d993ff23869bba1c21179d4c0d4da0694ac02793f5	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	df201f864528cde55d28d30998f7c9f60935fa8d28fc738f745b6c6033f81665	main
-crates/ac-cli/src/workspace/command_test/worker.rs	email	1ba17500045a675c94e3cc43fc62126f48772a432f0fa619f39279285a6c7824	main
 crates/ac-cli/src/workspace/push/crypto.rs	email	90119e3d1b567dbe9f3b6d6cb8d9369906c4b915c71fd8e7f296b8b9c1b67c0b	main
 crates/ac-cli/src/workspace/settings.rs	machine	1c80b45bf01add045c7181297c859b2fd412021be5da4aaa033afd97c904f55c	main
 crates/ac-cli/src/workspace/settings.rs	machine	402f9ad4f1e03db264e11a58d3e3304793e35a8077a3179404166a50eb6cac3c	main

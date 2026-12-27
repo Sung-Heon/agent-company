@@ -1,5 +1,6 @@
-use super::{Result, command, env, fs, output, run, suite};
-use std::{path::Path, process::Command};
+use super::launch::suite;
+use super::process::{Result, command, output, run};
+use std::{env, fs, path::Path, process::Command};
 
 pub fn guard() -> Result {
     let status = command("git")

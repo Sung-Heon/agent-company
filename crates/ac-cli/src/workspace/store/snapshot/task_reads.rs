@@ -1,9 +1,7 @@
-use super::{Observation, Selection, SnapshotKind, View, project, tag};
-use crate::storage;
-use crate::workspace::{Result, delivery, landing::notice, session_list::schema, types::*};
+use crate::workspace::{Result, delivery, landing::notice, types::*};
 use rusqlite::Connection;
 use serde_json::Value;
-use std::{collections::HashSet, path::Path};
+use std::collections::HashSet;
 
 pub(super) fn named<'a>(
     session: Option<&'a str>,
@@ -45,34 +43,4 @@ pub(super) fn deliver(
             .join()
             .map_err(|_| "The delivery reading failed")??)
     })
-}
-
-pub(in crate::workspace) fn conditional_snapshot(
-    root: &Path,
-    selection: Selection<'_>,
-    view: &str,
-    revision: Option<i64>,
-    matches: impl FnOnce(&str) -> bool,
-) -> Result<(String, Option<View>)> {
-    let path = root.join("journal.sqlite3");
-    let paged = selection.kind == SnapshotKind::First || selection.screen.is_some();
-    let (db, beside) = match paged && selection.session.is_none() {
-        true => storage::read_pair(&path)?,
-        false => {
-            let db = storage::read_database(&path)?;
-            db.execute_batch("BEGIN")?;
-            (db, None)
-        }
-    };
-    schema(&db)?;
-    let observed = Observation::read(&db, root)?;
-    let tag = format!(
-        "\"{}\"",
-        tag(&db, root, view, revision, &observed, &selection)?
-    );
-    if matches(&tag) {
-        return Ok((tag, None));
-    }
-    let made = project(&db, root, (selection, beside), observed, &mut |_| {})?;
-    Ok((tag, Some(made)))
 }

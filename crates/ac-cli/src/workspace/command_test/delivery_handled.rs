@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixture::expected;
 
 fn waiting(w: &Workspace) -> Vec<String> {
     let pending = w.show()["delivery"]["pending"].clone();
@@ -14,9 +13,9 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
     let (w, stand, thread, sortie) = taken_by_b();
     stand.set(vec![]);
     let file = |key: &str, sortie: &Value| {
-        let mut record = json!({"operation":"report","task":thread,"expected":expected(&w, &thread),"sortie":sortie,"summary":"Ready to judge.","evidence":[{"reference":"fixture","observation":"Checked."}]});
+        let mut record = json!({"operation":"report","task":thread,"expected":w.basis_for(&thread),"sortie":sortie,"summary":"Ready to judge.","evidence":[{"reference":"fixture","observation":"Checked."}]});
         if key == "wait-b" {
-            record = json!({"operation":"wait","task":thread,"expected":expected(&w, &thread),"sortie":sortie,"reason":"Which base?","resume_when":"Main answers","uncertain":true});
+            record = json!({"operation":"wait","task":thread,"expected":w.basis_for(&thread),"sortie":sortie,"reason":"Which base?","resume_when":"Main answers","uncertain":true});
         }
         w.apply(key, "worker-b", record);
         assert_eq!(waiting(&w), [key], "only the newest one waits");
@@ -42,13 +41,13 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
     w.apply("goal","commander",json!({"operation":"interpret","thread":thread,"basis":view["threads"][0]["basis"],"mission":view["journal"]["tasks"][0]["mission"],"mission_revision":1,"title":"Deliver","intent":"A changed intent.","source":view["comments"][0]["source"],"reason":"The goal changed."}));
     assert_eq!(phase(), "ready");
     assert_eq!(waiting(&w), ["report-c"], "a goal edit judges no report");
-    w.apply("revise","commander",json!({"operation":"revise","task":thread,"expected":expected(&w, &thread),"title":"Deliver","requirements":"Repair it.","consumer":"commander","reason":"Repair"}));
+    w.apply("revise","commander",json!({"operation":"revise","task":thread,"expected":w.basis_for(&thread),"title":"Deliver","requirements":"Repair it.","consumer":"commander","reason":"Repair"}));
     assert_eq!(waiting(&w), [""; 0]);
 
-    let again = w.apply("again","worker-b",json!({"operation":"take","task":thread,"expected":expected(&w, &thread)}));
+    let again = w.apply("again","worker-b",json!({"operation":"take","task":thread,"expected":w.basis_for(&thread)}));
     file("report-d", &again["result"]["key"]);
     stand.rounds();
-    w.apply("accept","commander",json!({"operation":"assess","task":thread,"expected":expected(&w, &thread),"report":"ws-report-d","verdict":"accept","summary":"Judged.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
+    w.apply("accept","commander",json!({"operation":"assess","task":thread,"expected":w.basis_for(&thread),"report":"ws-report-d","verdict":"accept","summary":"Judged.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
     assert_eq!(waiting(&w), [""; 0]);
     say(&w, "worker-c", &thread, "kept-for-the-absent-worker");
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);

@@ -1,8 +1,8 @@
 use super::{Screen, View, comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, landing, lifecycle,
-    links, perf::Phase, promises, push, readings, repositories, retro, schedule, store::history,
-    terminal, threads, types::*, wiki, wip, worker,
+    links, promises, push, readings, repositories, retro, schedule, store::history, terminal,
+    threads, types::*, wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
@@ -12,15 +12,13 @@ use std::path::Path;
 mod narrow;
 mod observation;
 mod selection;
-mod tag;
+pub(super) mod tag;
 mod task_reads;
 #[cfg(test)]
 pub(in crate::workspace) use narrow::WHOLE;
 use narrow::{Narrow, goal_proposals, keep_session};
 use observation::Observation;
-pub(in crate::workspace) use selection::{Selection, SnapshotKind};
-use tag::tag;
-pub(in crate::workspace) use task_reads::conditional_snapshot;
+pub(in crate::workspace) use selection::{Phase, Selection, SnapshotKind};
 
 pub(in crate::workspace) fn snapshot(
     root: &Path,

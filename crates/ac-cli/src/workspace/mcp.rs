@@ -116,7 +116,82 @@ fn valid_status(status: &Value, thread: &str) -> bool {
             .is_some_and(|lines| !lines.is_empty() && lines.iter().all(Value::is_string))
 }
 
+fn valid_summary(status: &Value) -> bool {
+    let wip = &status["wip"];
+    wip["max_open_goals"].is_u64()
+        && wip["full"].is_boolean()
+        && status["open_goals"].as_array().is_some_and(|goals| {
+            wip["open_goals"].as_u64() == Some(goals.len() as u64)
+                && goals.iter().all(|g| {
+                    g["mission"].is_string()
+                        && g["title"].is_string()
+                        && g["repository"].is_string()
+                })
+        })
+        && status["recent_proposals"].as_array().is_some_and(|rows| {
+            rows.len() <= 5
+                && rows.iter().all(|p| {
+                    p["id"].is_string()
+                        && p["recorded_at"].is_string()
+                        && p.get("title").is_none_or(Value::is_string)
+                })
+        })
+}
+
 impl Bridge<'_> {
+    fn http_status(&self, full: bool) -> Result<Value> {
+        if self.incompatible && !full {
+            return Err("Compact status unavailable; upgrade the workspace controller".into());
+        }
+
+        crate::journal::store::validate_key(self.thread)?;
+        let route = format!(
+            "state?status={}{}",
+            self.thread,
+            if full { "" } else { "&read=summary" }
+        );
+        let mut response = client::session_call(self.endpoint, self.credential, &route, None)?;
+        let status = response["status"].take();
+        if !valid_status(&status, self.thread) || (!full && !valid_summary(&status)) {
+            if status.get("thread").is_some_and(Value::is_null) {
+                return Err("Connected thread unavailable".into());
+            }
+            return Err("Compact status unavailable; upgrade the workspace controller".into());
+        }
+        let mut status = status;
+        if let Some(id) = self.conversation {
+            let latest = &status["officer"]["latest"];
+            let own = latest["body"]
+                .as_str()
+                .filter(|_| latest["actor"].is_string() && latest["actor"] == status["viewer"])
+                .and_then(|body| relay::metadata(body.split_once("\n\n")?.0))
+                .is_some_and(|sent| sent["conversation"] == id);
+            if let Some(officer) = status.get_mut("officer") {
+                if !own {
+                    super::officer::narrow(officer, "");
+                }
+                super::officer::drop_digests(officer);
+            }
+            for row in status
+                .get_mut("recent_proposals")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                *row = json!({"id":row["id"],"recorded_at":row["recorded_at"]});
+            }
+        }
+        status["statements"] = json!({
+            "reply_requests": !self.read && self.conversation.is_some(),
+            "coverage": "Unconfirmed for unsent messages, missing original IDs or failed calls. Source and identity are unverified."
+        });
+        if self.conversation.is_some() {
+            status["statements"]["edits"] = json!(
+                "Revisions are opaque. A correction needs previous_revision from the source. Unknown order is unconfirmed."
+            );
+        }
+        Ok(status)
+    }
     fn state(&self) -> Result<Value> {
         let whole = || client::session_call(self.endpoint, self.credential, "state", None);
         if crate::journal::store::validate_key(self.thread).is_err() {

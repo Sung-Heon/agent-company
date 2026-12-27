@@ -108,7 +108,7 @@ fn when_both_pass_one_merges_and_the_other_is_checked_and_judged_again_on_new_ma
     ] {
         fs::write(q.root.join("builtin-landing"), refused).unwrap();
         q.restart();
-        review_wait::deliver(&mut q.w, &q.repo, name, "main", &[name]);
+        arrival::deliver(&mut q.w, &q.repo, name, "main", &[name]);
         q.restart();
         q.logged("Landing serves only the ac queue");
     }
@@ -128,7 +128,7 @@ fn a_defective_screen_frees_its_lane_and_leaves_the_other_one_to_merge() {
     fs::write(q.root.join("output-mode"), "product-observation").unwrap();
     let (merge, _) = q.merge_of(&first);
     let photographed = format!("+{merge}:refs/pull/7/merge");
-    run(&q.repo, &["push", "-q", "origin", &photographed]);
+    git(&q.repo, &["push", "-q", "origin", &photographed]);
     q.judge(&first, "pass");
     q.verify(&first);
     q.publish("third", &commits[2], 9);

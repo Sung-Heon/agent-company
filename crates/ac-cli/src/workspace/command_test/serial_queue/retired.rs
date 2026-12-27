@@ -1,4 +1,4 @@
-use super::{helpers::wait, run};
+use super::{git, helpers::wait};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -13,7 +13,7 @@ pub(super) fn offer(root: &Path, repo: &Path) {
         .into_iter()
         .map(|(number, turn)| {
             let branch = created[turn]["head"].as_str().unwrap();
-            let head = run(repo, &["rev-parse", &format!("origin/{branch}")]);
+            let head = git(repo, &["rev-parse", &format!("origin/{branch}")]);
             json!({"number":number,"node_id":"pr","state":"open","body":"Fixture",
                 "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","repo":owner}})
         })

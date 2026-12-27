@@ -9,9 +9,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 mod words;
-
-type Result<T> = std::result::Result<T, String>;
-type Samples = BTreeMap<String, Box<RawValue>>;
+use table::{Result, Samples};
 
 const LONG_VALUE: usize = 80;
 const SHARED: &str = "crates/ac-cli/spec";

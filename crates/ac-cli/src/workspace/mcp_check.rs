@@ -11,14 +11,14 @@ pub(in crate::workspace) enum Fault {
 impl Fault {
     pub(in crate::workspace) fn code(&self) -> i32 {
         match self {
-            Self::NoListener => super::super::super::watch::UNAVAILABLE,
+            Self::NoListener => UNAVAILABLE,
             Self::Attention(_) => 1,
         }
     }
 
     pub(in crate::workspace) fn message(&self) -> &str {
         match self {
-            Self::NoListener => super::super::super::watch::NO_LISTENER,
+            Self::NoListener => NO_LISTENER,
             Self::Attention(message) => message,
         }
     }
@@ -29,6 +29,10 @@ impl From<&'static str> for Fault {
         Self::Attention(message)
     }
 }
+
+pub(in crate::workspace) const UNAVAILABLE: i32 = 69;
+pub(in crate::workspace) const NO_LISTENER: &str =
+    "No local listener. Check the service address and startup log, then retry the read.";
 
 type Check<T> = Result<T, Fault>;
 
@@ -273,7 +277,7 @@ pub(in crate::workspace) fn run(
     if result["isError"] != false
         || content["type"] != "text"
         || !super::super::valid_status(&status, thread)
-        || !super::valid_summary(&status)
+        || !super::super::valid_summary(&status)
     {
         return Err(Fault::Attention(
             "MCP status did not confirm the expected thread and board. Check the bridge configuration",

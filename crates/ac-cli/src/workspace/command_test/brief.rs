@@ -80,6 +80,7 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         "sonnet 금지, no Codex outside main"
     );
     assert!(listed(&view, "open_work", &open_id));
+    assert_eq!(view["main_brief"]["open_work"][0]["title"], "Brief work");
     assert!(listed(&view, "open_promises", "brief-promise"));
     let promise = &view["main_brief"]["open_promises"][0];
     assert_eq!(promise["deadline"], "2030-01-01T00:00:00Z");
