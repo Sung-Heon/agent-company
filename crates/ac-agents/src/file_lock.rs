@@ -55,6 +55,7 @@ fn readers_keep_a_writer_out_until_the_last_ends_even_while_a_copy_stays_open() 
     let file = tempfile::NamedTempFile::new().unwrap();
     let open = || file.reopen().unwrap();
     let first = FileLock::shared(open()).unwrap();
+    assert!(FileLock::attempt(open()).is_err());
     let second = FileLock::attempt_shared(open()).unwrap();
     drop(first);
     assert!(FileLock::attempt(open()).is_err());

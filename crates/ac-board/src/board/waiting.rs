@@ -334,6 +334,11 @@ pub fn assess_key(task: &str, report: &str) -> String {
 }
 
 #[test]
+fn each_report_of_a_task_has_its_own_assessment_notice() {
+    assert_ne!(assess_key("work", "first"), assess_key("work", "second"));
+}
+
+#[test]
 fn another_conversation_about_a_task_does_not_own_its_routing() {
     let about = |id: &str| Thread {
         id: id.into(),
