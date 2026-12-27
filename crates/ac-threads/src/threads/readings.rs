@@ -2,7 +2,7 @@ use super::{
     Result,
     duty::generated as duty,
     generated,
-    types::{Reading, Request},
+    types::{Command, Reading, Request},
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -39,7 +39,7 @@ pub fn subjects(named: &[&str]) -> Result<()> {
 /// A subject that is not reported is simply gone; retracting one that was never there removes
 /// nothing and still settles, so a retry is harmless.
 pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
-    let generated::Command::Retract {
+    let Command::Retract {
         subjects: wanted,
         report_sequence: expected,
     } = &request.command
@@ -99,7 +99,7 @@ pub fn report_sequence(db: &Connection, reporter: &str) -> Result<Option<u64>> {
 
 /// End only the report the manager saw, even if the next report has the same time.
 pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Value> {
-    let generated::Command::EndReporter {
+    let Command::EndReporter {
         reporter,
         report_sequence: expected,
         observed_at,
@@ -143,7 +143,7 @@ pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Valu
 /// Replaces the actor's standing readings with the reported set. A subject keeps its `since`
 /// while its level is unchanged, and a subject left out of the set is no longer reported.
 pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
-    let generated::Command::Observe {
+    let Command::Observe {
         valid_seconds,
         unknown_seconds,
         settle_seconds,

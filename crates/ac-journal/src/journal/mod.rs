@@ -1,3 +1,4 @@
+mod documents;
 pub mod generated;
 pub mod intent;
 mod operations;

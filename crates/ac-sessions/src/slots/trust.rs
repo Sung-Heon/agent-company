@@ -1,5 +1,8 @@
 //! Machine-local consent and ownership for the coding CLI adapters.
-use super::{Result, count, generated, root};
+use super::{
+    Result, generated,
+    settings::{count, root},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

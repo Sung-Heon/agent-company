@@ -1,8 +1,9 @@
 use super::types::{Command, GoalOutcome, MissionOutcome, Request, Task};
-use super::{Result, generated::work_finished, operations};
+use super::{Result, documents, generated::work_finished, operations};
 use rusqlite::{Connection, params};
 use std::collections::{HashMap, HashSet};
 
+pub(super) const GOAL_OUTCOMES_VERSION: usize = 29;
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS mission_outcomes (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -32,7 +33,7 @@ pub fn work_key<'a>(tasks: impl Iterator<Item = &'a Task>) -> String {
 }
 
 pub fn awaiting(db: &Connection, mission: &str) -> Result<Option<String>> {
-    let tasks: Vec<Task> = super::store::query(
+    let tasks: Vec<Task> = documents::query(
         db,
         "SELECT document FROM tasks WHERE mission=?1 ORDER BY id",
         [mission],
@@ -73,7 +74,7 @@ pub(super) fn conclude(db: &Connection, request: &Request, current: u64, at: &st
             "Goal outcome requires evidence with a nonblank reference and observation.".into(),
         );
     }
-    let tasks = super::store::query::<Task>(
+    let tasks = documents::query::<Task>(
         db,
         "SELECT document FROM tasks WHERE mission = ?1 ORDER BY id",
         [id],
@@ -160,7 +161,7 @@ pub fn grouped<'a>(
 pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcome>> {
     let mut items = Vec::new();
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if usize::try_from(version)? < super::store::GOAL_OUTCOMES_VERSION {
+    if usize::try_from(version)? < GOAL_OUTCOMES_VERSION {
         return Ok(items);
     }
     let (sql, args): (&str, Vec<&str>) = match mission {
@@ -214,8 +215,8 @@ pub(crate) fn insert(
 
 pub(crate) fn migrate_legacy(db: &Connection) -> Result<()> {
     let missions: Vec<super::types::Mission> =
-        super::store::query(db, "SELECT document FROM missions ORDER BY id", [])?;
-    let tasks: Vec<Task> = super::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
+        documents::query(db, "SELECT document FROM missions ORDER BY id", [])?;
+    let tasks: Vec<Task> = documents::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
     for mission in missions {
         let rows: Vec<&Task> = tasks.iter().filter(|t| t.mission == mission.id).collect();
         let phases: Vec<_> = rows.iter().map(|t| t.state.phase).collect();
@@ -223,7 +224,7 @@ pub(crate) fn migrate_legacy(db: &Connection) -> Result<()> {
             continue;
         }
         let key = format!("legacy-{}", mission.id);
-        let recorded_at = super::store::now(db)?;
+        let recorded_at = documents::now(db)?;
         insert(
             db,
             &key,
@@ -241,7 +242,7 @@ pub(crate) fn migrate_legacy(db: &Connection) -> Result<()> {
 
 #[test]
 fn only_a_store_from_before_outcomes_reads_as_having_none() {
-    use crate::journal::store::{GOAL_OUTCOMES_VERSION, begin, show};
+    use crate::journal::store::{begin, show};
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let mut db = crate::storage::database(&root.join("journal.sqlite3")).unwrap();
@@ -265,7 +266,7 @@ fn only_a_store_from_before_outcomes_reads_as_having_none() {
 
 #[test]
 fn two_processes_can_upgrade_the_same_store_at_once() {
-    use crate::journal::store::{GOAL_OUTCOMES_VERSION, begin};
+    use crate::journal::store::begin;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("journal.sqlite3");
     let open = || crate::storage::database(&path).unwrap();

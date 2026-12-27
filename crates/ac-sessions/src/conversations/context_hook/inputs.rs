@@ -1,7 +1,20 @@
-use super::{Result, STORE, state_root};
+use super::Result;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
-use std::env;
+use std::{env, path::PathBuf};
+
+pub(super) const STORE: &str = "codex-inputs.sqlite3";
+
+pub fn input_db_path() -> PathBuf {
+    state_root(&env::var_os("HOME").unwrap_or_default()).join(STORE)
+}
+
+pub(super) fn state_root(home: &std::ffi::OsStr) -> PathBuf {
+    env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(home).join(".local/state"))
+        .join("agent-company")
+}
 
 pub fn read_inputs(session: &str, after: i64) -> Result<()> {
     let db = input_db()?;
