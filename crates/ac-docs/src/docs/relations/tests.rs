@@ -52,6 +52,7 @@ fn invalid_declarations_and_cycles_withhold_inference() {
     let cases = [
         ("---\nrelations: text\n---\nBody.\n", "relation.list"),
         ("[B](Missing%20Page.md#part)", "document.link"),
+        ("[token](missing.rs#Entry::token)", "document.link"),
         (
             "---\nrelations:\n  - kind: depends_on\n    target: Target.md\n    scope: a\n---\nBody.\n",
             "relation.target",

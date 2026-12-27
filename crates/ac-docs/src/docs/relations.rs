@@ -329,7 +329,7 @@ fn markdown_target(text: &str) -> Result<String, String> {
 
 fn linked(source: &Path, destination: &str) -> Result<(), String> {
     let path = destination.split('#').next().unwrap_or_default();
-    if destination.contains(':')
+    if path.contains(':')
         || source
             .with_file_name("")
             .join(percent_decode(path)?)
