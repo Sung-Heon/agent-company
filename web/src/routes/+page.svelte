@@ -8,7 +8,7 @@
   import { snapshot } from '$app/navigation';
   import { attachViewportFit } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
-  import Plots from '../board/Plots.svelte'; import Products from '../board/Products.svelte';
+  import Plots from '../board/Plots.svelte'; import Products from '../board/Products.svelte'; import { boardOf } from '../board/board.ts';
   import Records from '../board/Records.svelte';
   import Zoom from '../board/Zoom.svelte';
   import { restoreMenuFocus } from '../page/menu-focus.ts';
@@ -25,10 +25,9 @@
   import RepositoryFiles from '../threads/RepositoryFiles.svelte';
   import { rememberOverlord } from '../page/theme.ts';
   import { applyChange, carry, stillBuilding, workspaceAccessKey, isFirst, type First, type Listing, type Workspace } from '../page/workspace.ts';
-  import { asksOf, boardKeyOf, heldBy, nextThread, lacking, type Held, scopeOfPath, threadOfPath, type Intent } from '../threads/boardScope.ts';
+  import { asksOf, boardKeyOf, heldBy, nextThread, lacking, type Held, scopeOfPath, threadOfPath, type Intent } from '../threads/boardScope.ts'; import { wantedThreads } from '../threads/wants.svelte.ts';
   import { actorName, addressOf, keyOfTarget, placeOf, repositoryAddress, repositoryOf, segmentOf, targetKey, type Question, type Target, type Draft } from '../threads/threads.ts';
   import { isScreen, mergeScreen, screenHeaders } from '../threads/screenMerge.ts';
-  import { boardOf } from '../board/board.ts';
   import { outgoingComments, pressed, type Departing, type Outbox, type Submission, type SavedSubmission, type Sent, draftStore } from '../threads/outbox.ts';
   import { cachedRead, inside, narrow } from '../shared/basics.ts'; import { bySilence } from '../page/silence.ts'; import { updateFavicon } from '../page/favicon.ts';
   import { pushTargetMatches, pushTargetMessage } from '../page/pushTargets.ts';
@@ -37,8 +36,6 @@
   import { downloadWiki, publication } from '../threads/wikiLinks.ts'; import { identityReader } from '../page/identity.ts';
   import Delivery from '../delivery/Delivery.svelte'; import InputStatus from '../delivery/InputStatus.svelte'; import { messageDelivery, written as notSent } from '../delivery/input-status.ts';
   import ThreadPane from '../threads/ThreadPane.svelte'; import TerminalPanel from '../terminal/TerminalPanel.svelte'; import { terminals } from '../terminal/terminal.svelte.ts';
-  
-  import { wantedThreads } from '../threads/wants.svelte.ts'; 
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide)); setContext('connected', () => connected);
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.

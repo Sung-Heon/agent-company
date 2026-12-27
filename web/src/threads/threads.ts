@@ -51,13 +51,11 @@ and so does the first read of a phone, which carries nothing else. */
 export interface Labels { threads: { id: string; title: string; board?: string; task?: string }[]; tasks: { id: string; mission: string; title: string; open?: true }[] }
 /** Written text its author has not sent, kept by the workspace for that author alone; posting `command` under `id` sends it. */
 export interface Draft { id: string; revision: number; command: Record<string, unknown> & { operation: 'comment' | 'discuss'; body: string; thread?: string; target?: Target; images?: string[]; report?: string }; written_at: string; revised_at: string }
-/** What conversations read of the board, also of the first read of a phone, which carries only the rows its decisions and boards name. */
 export interface ThreadsListing {
   labels?: Labels; actor: string; overlord?: string | null;
   goal_proposals?: Pick<OwedReply, 'thread' | 'comment' | 'session' | 'goal_proposal'>[]; owed_replies?: OwedReply[];
   sessions: Pick<Session, 'id' | 'label' | 'name'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
-  /** Every goal by name; its work is missing from the first read of a phone. */
   goals: { mission: string; repository: string; title: string; work?: { task: string; repository: string; label: string }[] }[];
   boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];
@@ -154,7 +152,7 @@ export function keyOfTarget(data: ThreadsListing, target: Target): string {
   const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? (data.journal.tasks.find(t => t.id === target.id) ?? data.labels?.tasks.find(t => t.id === target.id))?.mission : undefined;
   return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
 }
-/** The first read of a phone carries goals without their work; a conversation then stays with its board. */
+// The first read of a phone carries goals without their work; a conversation then stays with its board.
 export const workOf = (data: ThreadsListing, task: string) => data.goals.flatMap(g => g.work ?? []).find(w => w.task === task);
 /** The product a conversation's rows count toward: the one its task runs in (Lean `placeIn`), else its board's; none for the company's own board. */
 export function productOfThread(data: ThreadsListing, thread: string): string | null {

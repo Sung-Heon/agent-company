@@ -153,7 +153,6 @@ function folds(box: Element) {
   });
 }
 
-/** Opens a list only when it is first drawn: Svelte writes a plain `open={...}` again at each refresh, over what the reader did. */
 export const firstOpen = (open: () => boolean) => (details: HTMLDetailsElement) => { details.open = untrack(open); };
 
 /** Which lists of a view marked data-keep-open are open, to give back to reopen. */

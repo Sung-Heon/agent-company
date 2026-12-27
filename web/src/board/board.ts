@@ -46,7 +46,7 @@ export function lastWords(data: BoardState, thread: Thread): { who: string; at: 
 }
 export interface BoardListing extends ThreadsListing {
   home?: Home; recent?: Recent; installed?: Installed | null;
-  /** A goal still on the goal overview also carries its pulse. */
+  /** Every goal by name; a goal still on the goal overview also carries its pulse. */
   goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed' | 'outcome' | 'awaiting_outcome' | 'work_key'> & { pulse?: Pulse })[];
 }
 export interface BoardState extends DeliveryState {
