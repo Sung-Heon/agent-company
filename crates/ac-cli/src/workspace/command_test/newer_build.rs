@@ -59,6 +59,11 @@ fn a_newer_builds_officer_stand_in_is_kept_without_authority_and_unreadable_auth
         "{body}"
     );
     write(&intact);
+    let lost = "INSERT INTO workspace_commissions(id,role,document) VALUES('lost','main','{}')";
+    assert_eq!(open().execute(lost, []), Ok(1));
+    assert_eq!(read(&w).0, 503);
+    let found = "DELETE FROM workspace_commissions WHERE id='lost'";
+    assert_eq!(open().execute(found, []), Ok(1));
 
     w.stop();
     open()
