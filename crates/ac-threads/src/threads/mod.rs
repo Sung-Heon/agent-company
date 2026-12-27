@@ -1,6 +1,7 @@
 pub mod amendments;
 pub mod authority;
 mod command_generated;
+pub mod commands;
 pub mod connection;
 pub mod conversation;
 pub mod credentials;

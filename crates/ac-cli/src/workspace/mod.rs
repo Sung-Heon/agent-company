@@ -27,8 +27,8 @@ use ac_board::board::{self, brief, idle_offer, links, officer, retro, schedule};
 use ac_delivery::delivery;
 use ac_landing::landing;
 use ac_threads::threads::{
-    self, amendments, authority, connection, conversation, credentials, drafts, duty, generated,
-    images, lifecycle, messages, owed, promise_outcomes, promises, readings, relay, reply_config,
+    self, amendments, authority, commands, connection, conversation, credentials, drafts, duty,
+    generated, images, lifecycle, messages, owed, promises, readings, relay, reply_config,
     repositories, session_list, task_time, terminal, types, uncertain, verdict_delivery, wiki, wip,
 };
 use ac_worker::{client, next_work, vault, worker};

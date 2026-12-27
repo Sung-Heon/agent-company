@@ -1,12 +1,12 @@
 //! Whether a request key replays its stored receipt. Identical bytes replay; otherwise the
 //! generated [`replays`] rule decides from the names of the fields that differ, which this
 //! adapter reads from the two encoded requests.
-use super::super::generated::replays;
-use crate::workspace::Result;
+use crate::threads::Result;
+use crate::threads::generated::replays;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
-pub(super) fn replay(db: &Connection, key: &str, encoded: &str) -> Result<Option<Value>> {
+pub fn replay(db: &Connection, key: &str, encoded: &str) -> Result<Option<Value>> {
     let previous: Option<(String, String)> = db
         .query_row(
             "SELECT request, receipt FROM workspace_requests WHERE key = ?1",
