@@ -207,6 +207,7 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
     }
     let mut by = None;
     let mut held: Vec<String> = Vec::new();
+    let mut seen = Vec::new();
     for p in holds(task).flat_map(|w| &w.after) {
         let found = lookup(&p.task);
         let name = found
@@ -228,7 +229,8 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
         if by.is_none() || owner == By::Main {
             by = Some(owner);
         }
-        if !held.contains(&text) {
+        if !seen.contains(&&p.task) {
+            seen.push(&p.task);
             held.push(text);
         }
     }
@@ -346,6 +348,14 @@ mod tests {
             (n.text, n.by)
         };
         let main = |text: &str| (text.to_owned(), By::Main);
+        let mut same = at(Some((Phase::Running, 1)), Some((Phase::Running, 1)));
+        for task in &mut same {
+            task.revisions[0].title = "Same".into();
+        }
+        assert_eq!(
+            next_step(&w, among(&same)).unwrap().text,
+            "Waits for Same · Running; waits for Same · Running"
+        );
         assert_eq!(
             step(&w, accepted, Some((Phase::Accepted, 2))),
             main("Q revised since the wait · main decides")
