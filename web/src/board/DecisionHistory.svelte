@@ -4,7 +4,7 @@
   import Message from '../threads/Message.svelte';
   import { oneLine } from '../shared/messageText.ts';
   import { covers } from '../threads/boardScope.ts';
-  import { actorName, askedOf, placeOf, repositoryOf, type Question } from '../threads/threads.ts';
+  import { actorName, askedOf, placeOf, parentTitle, repositoryOf, type Question } from '../threads/threads.ts';
   import type { BoardState } from './board.ts';
   import { conversation } from '../threads/wikiLinks.ts';
   
@@ -13,7 +13,7 @@
     data: BoardState; root: string; repository: string;
     navigate: (event: MouseEvent, href: string, question: Question) => void;
   } = $props();
-  let filter = $state('All'), opened = $state<Record<string, boolean>>({});
+  let filter = $state('Commander'), opened = $state<Record<string, boolean>>({});
   const rows = $derived.by(() => {
     const messages = new Map(data.comments.map(c => [c.id, c]));
     const questions = new Map(data.questions.map(q => [q.id, q]));
@@ -28,7 +28,7 @@
         : q.state === 'withdrawn' ? q.withdrawal?.recorded_at : next?.recorded_at;
       const main = by && !q.recognition && answer?.actor === by && answer.main_at_write === true;
       const group = by === 'commander' ? 'Commander' : main ? 'Main' : '';
-      return [{ q, by, group, at, answer, next, asked: askedOf(q, messages.get(q.id)), replacement: next && askedOf(next, messages.get(next.id)), covered: covers(data, q.thread), source: conversation(data, root, q.thread, q.id) }];
+      return [{ q, by, group, at, answer, next, about: thread && thread.target.kind !== 'main' && thread.target.kind !== 'session' ? parentTitle(data, thread.target) : '', asked: askedOf(q, messages.get(q.id)), replacement: next && askedOf(next, messages.get(next.id)), covered: covers(data, q.thread), source: conversation(data, root, q.thread, q.id) }];
     }).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   });
   const hasMain = $derived(rows.some(row => row.group === 'Main'));
@@ -42,11 +42,11 @@
     </select>
   </label>
   {#if selected === 'Main'}<p class="muted">Only answers recorded as main when written. Older records may lack this detail.</p>{/if}
-  {#each rows.filter(row => selected === 'All' || row.group === selected) as { q, by, group, at, answer, next, asked, replacement, covered, source } (q.id)}
+  {#each rows.filter(row => selected === 'All' || row.group === selected) as { q, by, group, at, answer, next, about, asked, replacement, covered, source } (q.id)}
     <details ontoggle={event => { opened[q.id] = event.currentTarget.open; }}>
       <summary>
         <span class="muted">{#if by}Answered by {by === 'commander' ? 'Commander' : actorName(data, by)}{:else if q.withdrawal}Withdrawn by {actorName(data, q.withdrawal.actor)}{:else}Replaced by {next ? actorName(data, next.actor) : 'unknown'}{/if}
-          · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if !covered}Time not loaded{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
+          · {#if at}<time datetime={at}>{new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</time>{:else if !covered}Time not loaded{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}{#if about}<span> · {about}</span>{/if}</span>
         {#if opened[q.id]}<div class="excerpt"><Message text={asked} /></div>{:else}<span class="excerpt">{oneLine(asked, 400)}</span>{/if}
       </summary>
       {#if by}
