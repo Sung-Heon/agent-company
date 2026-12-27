@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 const layouts = new WeakMap<Element, () => void>();
 
 /** A release can save or restore before the browser delivers a pending resize. */
@@ -151,6 +152,9 @@ function folds(box: Element) {
     return { name: JSON.stringify(names), details };
   });
 }
+
+/** Opens a list only when it is first drawn: Svelte writes a plain `open={...}` again at each refresh, over what the reader did. */
+export const firstOpen = (open: () => boolean) => (details: HTMLDetailsElement) => { details.open = untrack(open); };
 
 /** Which lists of a view marked data-keep-open are open, to give back to reopen. */
 export function openLists(box: Element) {

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { beforeNavigate, snapshot } from '$app/navigation';
   import { addressOf, fileLink } from '../threads/threads.ts';
   import type { Schedule } from '../board/board.ts';
@@ -9,7 +8,7 @@
   import { browserTimings } from '../shared/browserTimings.svelte.ts';
   import Company from './Company.svelte';
   import Notice from '../shared/Notice.svelte';
-  import { openLists, reopen } from '../shared/reading.ts';
+  import { firstOpen, openLists, reopen } from '../shared/reading.ts';
   const timings = browserTimings();
   const GITHUB = 'https://github.com/spilist/agent-company';
   let { data, root, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; zoom: (key: string) => void } = $props();
@@ -95,8 +94,7 @@
     <details>
       <summary>Documents</summary>
       {#snippet branch(label: string, node: Folder, expanded = false)}
-        <!-- Open only when first drawn: a refresh redraws the label and must not fold what the reader opened. -->
-        <details {@attach details => { details.open = untrack(() => expanded); }}>
+        <details {@attach firstOpen(() => expanded)}>
           <summary>{label}</summary>
           <div class="children">
             {#each node.children as [name, child] (name)}
@@ -122,7 +120,7 @@
   <Company {data} {root} {vocabulary} />
   <h2>Other links</h2>
   {#each groups.others as [group, links] (group)}
-    <details class="group" open={links.length === 1}>
+    <details class="group" {@attach firstOpen(() => links.length === 1)}>
       <summary>{group}</summary>
       {#each links as link (link.group + (link.board ?? link.page ?? link.path ?? link.title))}
         {@const target = href(link)}

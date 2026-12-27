@@ -53,7 +53,10 @@ test('Links on a phone says whether the last install slowed the board and whethe
 		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
 		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last/, /^broken\s*Premortem sample failed: no goals/, /^dangling\s*ok · a run started and has not finished/]);
 		await page.getByText(/^Prompts/).click();
-		await expect(page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true })).toBeVisible();
+		const prompt = page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true });
+		await expect(prompt).toBeVisible();
+		for (let read = 0; read < 2; read++) await page.waitForResponse('**/api/state');
+		await expect(prompt, 'a refresh keeps the list the reader opened').toBeVisible();
 		const overflow = () => page.getByRole('region', { name: 'Links', exact: true }).evaluate(el => el.scrollWidth - el.clientWidth);
 		expect(await overflow()).toBeLessThanOrEqual(0);
 		await installs(3 * 86400);
