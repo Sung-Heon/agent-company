@@ -1,5 +1,5 @@
-use super::super::delivery::{Overlord, pane, until};
 use super::*;
+use crate::overlord::{Overlord, pane, until};
 #[path = "goal_outcome.rs"]
 mod goal_outcome;
 #[path = "goal_unconcluded.rs"]
@@ -45,6 +45,28 @@ fn unclaimed() -> (Workspace, Connection, String, String) {
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     registered(&db);
     (w, db, main, task)
+}
+
+pub(crate) fn connected_status(w: &Workspace, thread: &str, read: &str) -> Value {
+    let route = format!("state?status={thread}{read}");
+    w.read("commander", &route, &[("ac-view", "look")])["status"].clone()
+}
+
+pub(crate) fn connected_read_matches_full_status(w: &Workspace) {
+    let show = w.show();
+    let main = show["main_conversation"].as_str().unwrap();
+    let narrow = connected_status(w, main, "&read=summary");
+    assert_eq!(narrow["thread"], connected_status(w, main, "")["thread"]);
+}
+
+pub(crate) fn goal_check(w: &Workspace, mission: &str) -> Value {
+    w.show()["home"]["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == mission)
+        .unwrap()["check"]
+        .clone()
 }
 
 fn age_sample(db: &Connection, cycle: i64) {
@@ -205,7 +227,7 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     q["options"] = json!(["Install 0123456789abcdef0123456789abcdef01234567", "Hold"]);
     w.apply("install", "worker-a", q);
     assert_eq!(main_pending(&w), before);
-    observed::connected_read_matches_full_status(&w);
+    connected_read_matches_full_status(&w);
     w.apply("hold","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":"Hold"}));
     let held = sample(&mut w, 2);
     let view = w.show();
@@ -217,14 +239,7 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     let mut sibling = work(&w, main, view["goals"][0]["mission"].as_str().unwrap());
     sibling["session"] = json!("worker-b");
     w.apply("sibling", "worker-a", sibling);
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let narrowed: Value = ureq::get(format!("{}/api/state?session=worker-b", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_json()
-        .unwrap();
+    let narrowed = w.read("commander", "state?session=worker-b", &[]);
     let turns = narrowed["goals"][0]["pulse"]["turns"].as_array().unwrap();
     let narrowed = turns.iter().find(|t| t["task"] == task.as_str()).unwrap();
     assert_eq!(narrowed["next"], "hold");

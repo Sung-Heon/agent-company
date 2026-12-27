@@ -1,25 +1,14 @@
-use super::super::{
-    delivery::{Overlord, pane},
-    success,
-};
-use super::Workspace;
+use crate::{fixture::now, overlord::pane, peer_fixture::*, server::Workspace, success};
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
-    time::UNIX_EPOCH,
+    path::Path,
+    process::{Command, Stdio},
 };
-
-const TASK: &str = "ws-request-task";
-const SECOND: &str = "ws-second-task";
-const THIRD: &str = "ws-third-task";
-const MAIN: &str = "z-main";
 
 #[path = "peer_routes.rs"]
 mod routes;
-use routes::{get, observed};
 
 #[path = "peer_retire.rs"]
 mod retire;
@@ -29,93 +18,10 @@ mod exit_draft;
 #[path = "peer_network.rs"]
 mod network;
 
-fn time() -> u64 {
-    UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
-}
-
-fn git(project: &Path, args: &[&str]) {
-    let identity = ["-c", "user.name=F", "-c", concat!("user.email=f@", "example.invalid")];
-    let mut git = Command::new("git");
-    git.arg("-C").arg(project).args(identity).args(args);
-    assert!(git.status().unwrap().success());
-}
-
-/// A controller with a bound main, ready tasks and a roster naming the peers.
-fn controller(peers: &[&str], more: &[&str]) -> Workspace {
-    let mut w = Workspace::empty();
-    w.start();
-    w.apply("main", "commander", json!({"operation":"register","session":MAIN,"engine":"claude","provider_session":"main","label":MAIN}));
-    let key = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key"])
-        .arg(&w.store)
-        .arg(MAIN)
-        .output();
-    assert!(key.unwrap().status.success());
-    w.apply("request", "commander", json!({"operation":"open","title":"Peer work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}));
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":[MAIN],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Fixture main"}));
-    w.apply("bind",MAIN,json!({"operation":"bind","commission":"commission","generation":0,"session":MAIN,"reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
-    for key in more {
-        w.apply(key, "commander", json!({"operation":"open","title":"More peer work","body":"Take it too.","requirements":"Reports.","consumer":"commander","session":null}));
-    }
-    roster(&w, peers);
-    w
-}
-
-fn roster(w: &Workspace, peers: &[&str]) {
-    fs::write(
-        w.store.join("worker-local.json"),
-        json!([{"host":"controller","checked_at":time(),"agents":{}},peers]).to_string(),
-    )
-    .unwrap();
-}
-
-fn switch(w: &Workspace, key: &str, enabled: bool, skip: &[&str], expected: u64) {
-    w.apply(key,"commander",json!({"operation":"seat_loop","enabled":enabled,"skip":skip,"reason":"Fixture switch","expected":expected}));
-}
-
-/// The command a peer's SSH key would be restricted to, run here as a child process.
-fn host_command(w: &Workspace, host: &str) -> Vec<String> {
-    let root = w.directory.path();
-    vec![
-        "/usr/bin/env".into(),
-        format!("AC_SLOTS={}", root.join("slots").display()),
-        "AC_SLOT_COUNT=5".into(),
-        env!("CARGO_BIN_EXE_ac").into(),
-        "worker".into(),
-        "pull".into(),
-        w.store.display().to_string(),
-        w.endpoint.clone(),
-        "--host".into(),
-        host.into(),
-    ]
-}
-
-fn host(w: &Workspace, host: &str, request: &Value) -> Child {
-    let command = host_command(w, host);
-    let mut child = Command::new(&command[0])
-        .args(&command[1..])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    input.write_all(request.to_string().as_bytes()).unwrap();
-    drop(input);
-    child
-}
-
-fn answer(w: &Workspace, name: &str, request: Value) -> Value {
-    success(host(w, name, &request).wait_with_output().unwrap())
-}
-
 #[path = "peer_keys.rs"]
 mod keys;
 #[path = "peer_offers.rs"]
 mod offers;
-use keys::refused;
-use offers::{discover, ledger, nominate, thread};
 
 #[test]
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
@@ -200,7 +106,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     w.apply("move", MAIN, json!({"operation":"assign","thread":TASK,"generation":moved["generation"],"expected":moved["basis"]["task"]["expected"],"session":"other","reason":"Main moved it"}));
     assert_eq!(answer(&w, winner, register("codex"))["act"], "refused");
     assert_eq!(thread(&w.show(), TASK)["session"], "other");
-    assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("other").output().unwrap().status.success());
+    w.issue_key("other");
     assert_eq!(observed(&w, "other", TASK)["grant"], false, "a live key without its grant");
     w.apply("grant-other", "commander", json!({"operation":"grant","session":"other","scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":view["comments"][0]["source"],"reason":"Replacement worker"}));
     w.apply("successor", "other", json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
@@ -246,110 +152,6 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(observed(&w, "other", TASK)["grant"], true);
     assert!(!w.credential(&name).exists());
     assert!(ledger(&w).iter().any(|(n, h, s)| *n == name && h == winner && s == "finished"));
-}
-
-fn restart(w: &mut Workspace) {
-    w.stop();
-    w.start();
-    // The controller now sees the peer daemon as local. Wait for its startup survey before restoring the roster.
-    super::super::delivery::until("startup survey", || {
-        let survey: Value = serde_json::from_slice(&fs::read(w.store.join("worker-local.json")).ok()?).ok()?;
-        (survey[0]["host"] == "fixture").then_some(())
-    });
-    roster(w, &["fixture"]);
-}
-
-struct Peer {
-    root: PathBuf,
-    store: PathBuf,
-    stand: Overlord,
-    capacity: std::cell::Cell<&'static str>,
-}
-
-impl Peer {
-    fn new(w: &Workspace) -> Self {
-        let root = w.directory.path().join("peer");
-        let project = root.join("project");
-        fs::create_dir_all(&project).unwrap();
-        fs::create_dir_all(root.join("bin")).unwrap();
-        git(&project, &["init", "--quiet"]);
-        git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
-        // Discovery needs only an executable on PATH; the tests never run codex.
-        crate::fixture::executable::script(root.join("bin/codex"), "exit 0\n");
-        // Before an OpenCode start its pinned models must be listed.
-        crate::seat_tick_test::discovery::fake(&root.join("bin/opencode"));
-        fs::write(root.join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
-        fs::write(root.join("loadavg"), "0.01 0.01 0.01 1/100 1\n").unwrap();
-        fs::create_dir_all(root.join("codex-home")).unwrap();
-        fs::write(root.join("codex-home/auth.json"), json!({"tokens":{"account_id":"account-private"}}).to_string()).unwrap();
-        super::super::delivery::worker_helpers::opencode_login(&root.join("home"));
-        // The peer's own Overlord; the controller already serves without one.
-        let stand = Overlord::start(w, vec![]);
-        stand.extensions(vec![
-            json!({"id":"codex","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
-            json!({"id":"opencode","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
-        ]);
-        let now = time();
-        stand.quotas(json!({"accounts":[
-            {"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":75}]},
-            {"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}]}]}));
-        Self { store: root.join("store"), root, stand, capacity: std::cell::Cell::new("5") }
-    }
-
-    fn tick(&self, w: &Workspace) -> Output {
-        self.spawn(w).wait_with_output().unwrap()
-    }
-
-    fn spawn(&self, w: &Workspace) -> Child {
-        self.worker(w)
-            .arg("peer")
-            .arg(&self.store)
-            .arg(&w.endpoint)
-            .arg("%1")
-            .arg("--")
-            .args(network::command(self, w))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap()
-    }
-
-    fn worker(&self, w: &Workspace) -> Command {
-        let path = std::env::var("PATH").unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-        command.arg("worker")
-            .envs(network::trace(self))
-            .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
-            .env("AC_SLOTS", self.root.join("slots"))
-            .env("AC_SLOT_COUNT", self.capacity.get())
-            .env("AC_REPOSITORIES", self.root.join("repositories.json"))
-            .env("AC_WORKER_LOADAVG_FILE", self.root.join("loadavg"))
-            .env("HOME", self.root.join("home"))
-            .env("CODEX_HOME", self.root.join("codex-home"))
-            .env_remove("AC_WORKER_AGENTS")
-            .env("PATH", format!("{}:{path}", self.root.join("bin").display()));
-        command
-    }
-
-    fn step(&self, w: &Workspace) -> Value {
-        let out = self.tick(w);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        serde_json::from_slice(&out.stdout).unwrap()
-    }
-
-    /// One tick's entry for the worker it followed first.
-    fn follow(&self, w: &Workspace) -> Value {
-        self.step(w)["workers"][0].clone()
-    }
-
-    fn slot(&self) -> PathBuf {
-        self.root.join("slots/1")
-    }
-
-    fn shell(&self) -> Value {
-        let slot = self.slot();
-        pane("%5", "shell", "", "running", json!({"pid":77,"started":5,"cwd":slot}))
-    }
 }
 
 #[test]

@@ -1,10 +1,11 @@
-use super::Workspace;
+use super::{
+    Workspace,
+    overlord::{Overlord, pane, until},
+};
 use serde_json::{Value, json};
 use std::{
-    io::{Read, Write},
     net::TcpListener,
     process::Command,
-    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -13,227 +14,87 @@ use std::{
 #[path="delivery_notices.rs"] #[rustfmt::skip] pub(super) mod delivery_notices; #[path="delivery_relief.rs"] #[rustfmt::skip] mod delivery_relief;
 #[path="nudge.rs"] #[rustfmt::skip] mod nudge; #[path="worker.rs"] #[rustfmt::skip] pub(super) mod worker;
 #[path="connect_test.rs"] #[rustfmt::skip] mod connect_test;
-#[path="worker_alert.rs"] #[rustfmt::skip] mod worker_alert; #[path="../../../../../vendor/overlord/src/daemon/input/refusal.rs"] #[rustfmt::skip] mod refusal;
-const NOT_CLEAR: &str = "agent does not report whether its input is clear";
-#[derive(Default)]
-struct Stand {
-    panes: Vec<Value>,
-    peers: Vec<Value>,
-    base: String,
-    then: Option<Vec<Value>>,
-    answer: Option<(u16, &'static str)>,
-    lost: Option<Value>,
-    held: bool,
-    waiting: usize,
-    observations: usize,
-    draft: String,
-    screen: String,
-    on_create: Option<Box<dyn FnOnce() + Send>>,
-    quota: Option<Box<dyn Fn() -> Option<Value> + Send>>,
-    extensions: Vec<Value>,
-    posts: Vec<(bool, u16, Value)>,
-}
-
-#[derive(Clone)]
-pub(super) struct Overlord(Arc<Mutex<Stand>>);
-
-impl Overlord {
-    pub(super) fn start(w: &Workspace, panes: Vec<Value>) -> Self {
-        let (listener, base) = Self::reserve();
-        std::fs::write(w.directory.path().join("overlord"), &base).unwrap();
-        let stand = Self(Arc::default());
-        stand.0.lock().unwrap().base = base;
-        stand.extensions(vec![json!({"id":"codex","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})]);
-        stand.set(panes);
-        Self::run(listener, stand.clone());
-        stand
-    }
-    /// A listener and its address, before the stand-in serves anything (a down host).
-    fn reserve() -> (TcpListener, String) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        (listener, base)
-    }
-    /// Start serving on a reserved listener: the same host reconnecting.
-    fn run(listener: TcpListener, stand: Self) {
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                stand.answer(stream.unwrap());
-            }
-        });
-    }
-    pub(super) fn unreachable(panes: Vec<Value>) -> (TcpListener, String, Self) {
-        let (listener, base) = Self::reserve();
-        let stand = Self(Arc::default());
-        stand.0.lock().unwrap().base = base.clone();
-        stand.set(panes);
-        (listener, base, stand)
-    }
-    pub(super) fn set_peers(&self, peers: Vec<Value>) {
-        self.0.lock().unwrap().peers = peers;
-    }
-    fn answer(&self, mut stream: std::net::TcpStream) {
-        let Some((head, request)) = whole_request(&mut stream) else {
-            return;
-        };
-        if head.starts_with("post /api/keys ") {
-            self.0.lock().unwrap().waiting += 1;
-            until("the answer to be let go", || {
-                (!self.0.lock().unwrap().held).then_some(())
-            });
-        }
-        let mut stand = self.0.lock().unwrap();
-        let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
-            stand.observations += 1;
-            let listed = json!({"host":"fixture","now":0,"sessions":stand.panes});
-            if let Some(next) = stand.then.take() {
-                stand.panes = next;
-            }
-            (200, listed)
-        } else if head.starts_with("get /api/screen?") {
-            (200, json!({"text":stand.screen,"cursor":{"x":2,"y":1}}))
-        } else if head.starts_with("get /api/capabilities ") {
-            (
-                200,
-                json!({"extensions":stand.extensions,"delivery":["claude","codex","muse","opencode"],"delivery_model":stand.extensions.iter().any(|e| e["id"] == "opencode" && e["enabled"] == true),"delivery_restore_model":stand.extensions.iter().any(|e| e["id"] == "opencode" && e["enabled"] == true)}),
-            )
-        } else if head.starts_with("get /api/quotas ") {
-            let Some(snapshot) = stand.quota_reply() else {
-                return;
-            };
-            (200, snapshot)
-        } else if head.starts_with("get /api/peers ") {
-            (200, json!({"self":"fixture","peers":stand.peers}))
-        } else if head.starts_with("post /api/terminal-create ") {
-            let sent: Value = serde_json::from_slice(&request).unwrap();
-            let asked_again = stand.lost.as_ref() == Some(&sent);
-            let failure = match sent["target"].as_str().unwrap() {
-                "bad" => Some(409),
-                "uncertain" => Some(500),
-                "lost" if !asked_again => Some(500),
-                _ => None,
-            };
-            if let Some(status) = failure {
-                stand.lost = Some(sent);
-                write!(
-                    stream,
-                    "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
-                )
-                .unwrap();
-                return;
-            }
-            let root = sent["cwd"].as_str().unwrap();
-            if let Some(change) = stand.on_create.take() {
-                change();
-            }
-            let record = ["tree/", ""].into_iter().find_map(|prefix| {
-                std::fs::read_to_string(format!("{root}/{prefix}.worker/.ac/worker.json")).ok()
-            });
-            let created = json!({"sent":sent,"record":record});
-            stand.posts.push((true, 201, created));
-            (200, json!({"pane":"%5"}))
-        } else {
-            assert!(head.starts_with("post /api/keys "), "{head}");
-            let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");
-            let sent: Value = serde_json::from_slice(&request).unwrap();
-            let (status, error) = if !stand.draft.is_empty() && sent["expect_idle"] == true {
-                (
-                    409,
-                    [refusal::INPUT_NOT_CLEAR, NOT_CLEAR][usize::from(stand.draft == "u")],
-                )
-            } else {
-                stand.answer.unwrap_or((200, ""))
-            };
-            stand.posts.push((marked, status, sent));
-            (status, json!({"ok":status == 200,"error":error}))
-        };
-        let answer = answer.to_string();
-        let _ = write!(
-            stream,
-            "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-            answer.len()
-        );
-    }
-    pub(super) fn screen(&self, value: &str) {
-        self.0.lock().unwrap().screen = value.to_owned();
-    }
-    pub(super) fn set(&self, panes: Vec<Value>) {
-        self.0.lock().unwrap().panes = panes;
-    }
-    pub(super) fn extensions(&self, extensions: Vec<Value>) {
-        self.0.lock().unwrap().extensions = extensions;
-    }
-    fn then(&self, panes: Vec<Value>) {
-        self.0.lock().unwrap().then = Some(panes);
-    }
-    pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {
-        self.0.lock().unwrap().answer = answer;
-    }
-    pub(super) fn draft(&self, value: &str) {
-        self.0.lock().unwrap().draft = value.to_owned();
-    }
-    fn holds(&self, held: bool) {
-        self.0.lock().unwrap().held = held;
-    }
-    fn asked(&self) {
-        until("a request in flight", || {
-            (self.0.lock().unwrap().waiting > 0).then_some(())
-        });
-    }
-    pub(super) fn posts(&self, status: u16) -> Vec<Value> {
-        let posts = &self.0.lock().unwrap().posts;
-        assert!(posts.iter().all(|post| post.0), "every request is marked");
-        let chosen = posts.iter().filter(|post| post.1 == status);
-        chosen.map(|post| post.2.clone()).collect()
-    }
-    fn post(&self, status: u16, index: usize) -> Value {
-        until("a request", || self.posts(status).into_iter().nth(index))
-    }
-    pub(super) fn rounds(&self) {
-        let seen = self.0.lock().unwrap().observations;
-        until("two more observations", || {
-            (self.0.lock().unwrap().observations >= seen + 2).then_some(())
-        });
-    }
-}
-pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value {
-    let mut pane = json!({"pane":id,"agent":agent,"state":state,"state_approx":false,"pending_questions":0,"session_id":session,"latest_request":null,"pid":1});
-    for (key, value) in more.as_object().into_iter().flatten() {
-        pane[key] = value.clone();
-    }
-    pane
-}
-pub(super) fn whole_request(stream: &mut impl Read) -> Option<(String, Vec<u8>)> {
-    let (mut head, mut byte) = (Vec::new(), [0u8]);
-    while !head.ends_with(b"\r\n\r\n") {
-        stream.read_exact(&mut byte).ok()?;
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
-    let length = head
-        .lines()
-        .find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok())
-        .unwrap_or(0);
-    let mut body = vec![0; length];
-    stream.read_exact(&mut body).ok()?;
-    Some((head, body))
-}
-pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
-    // The wait itself is on an observed event; this cap is only a watchdog for CI load.
-    let end = Instant::now() + Duration::from_secs(120);
-    loop {
-        if let Some(found) = ready() {
-            return found;
-        }
-        assert!(Instant::now() < end, "Timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
+#[path="worker_alert.rs"] #[rustfmt::skip] mod worker_alert;
 
 #[path = "worker_helpers.rs"]
 pub(super) mod worker_helpers;
+pub(crate) fn install_main(w: &Workspace, session: &str, commission: &str, bind: &str) {
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        commission,
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":[session],"scope":{"kind":"company"},"capabilities":["manage","work","assess"],"source":source,"reason":"Main handles returned work"}),
+    );
+    w.apply(
+        bind,
+        session,
+        json!({"operation":"bind","commission":commission,"generation":0,"session":session,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
+    );
+}
+
+pub(crate) fn register(w: &Workspace, letter: &str) {
+    let id = format!("worker-{letter}");
+    w.apply(
+        &format!("register-{letter}"),
+        "commander",
+        json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{letter}"),"label":id}),
+    );
+    w.issue_key(&id);
+}
+
+pub(crate) fn bind_main(w: &Workspace) {
+    w.issue_key("worker-a");
+    register(w, "c");
+    install_main(w, "worker-c", "main-duty", "main-binding");
+}
+
+pub(crate) fn main_and_worker(w: &Workspace, thread: &str) {
+    bind_main(w);
+    let source = w.show()["comments"][0]["source"].clone();
+    register(w, "b");
+    let grant = json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"});
+    w.apply("worker-b-grant", "commander", grant);
+    let t = w.show()["threads"][0].clone();
+    w.apply(
+        "assign-b",
+        "worker-c",
+        json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}),
+    );
+}
+
+pub(crate) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> Value {
+    let version = counter(w);
+    let mut last = None;
+    until(detail.unwrap_or(word), || {
+        // Only a commit can change the saved observation. Sample before show to keep racing writes visible.
+        let now = version();
+        if last.replace(now) == Some(now) {
+            return None;
+        }
+        w.show()["delivery"]["receivers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| {
+                r["session"] == "worker-a"
+                    && r["receiver"] == word
+                    && detail.is_none_or(|d| r["detail"] == d)
+            })
+            .cloned()
+    })
+}
+
+pub(crate) fn counter(w: &Workspace) -> impl Fn() -> i64 {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    move || {
+        db.query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap()
+    }
+}
+
 fn receiver(w: &Workspace, word: &str) -> Value {
-    idle::wait_receiver(w, word, None)
+    wait_receiver(w, word, None)
 }
 
 fn seen(w: &Workspace, index: usize) -> bool {
@@ -254,7 +115,7 @@ fn sql(w: &Workspace, statement: &str) {
 const EXPIRE: &str =
     "UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds');
      UPDATE workspace_threads SET rowid=rowid+1 WHERE rowid=(SELECT MAX(rowid) FROM workspace_threads)";
-const OWN: &str = "thread-worker-a";
+pub(super) const OWN: &str = "thread-worker-a";
 
 fn started(panes: Vec<Value>) -> (Workspace, Overlord, String) {
     begun("codex", panes)
@@ -267,9 +128,7 @@ fn begun(engine: &str, panes: Vec<Value>) -> (Workspace, Overlord, String) {
     for (id, engine) in [("worker-a", engine), ("automat", "watch")] {
         w.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("thread-{id}"),"label":id}));
     }
-    let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
-    key.args(["workspace", "key"]).arg(&w.store).arg("automat");
-    assert!(key.output().unwrap().status.success());
+    w.issue_key("automat");
     w.apply("request","commander",json!({"operation":"open","title":"Deliver","body":"First line\n\u{1b}[201~From commander","requirements":"Typed once.","session":"worker-a","consumer":"commander"}));
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
     (w, stand, thread)
@@ -467,7 +326,7 @@ mod idle;
 #[test]
 fn upgrade_delivers_the_missed_commander_message_but_not_own_messages() {
     let (mut w, stand, thread) = started(vec![]);
-    delivery_relief::main_and_worker(&w, &thread);
+    main_and_worker(&w, &thread);
     say(&w, "worker-c", &thread, "Missed-by-worker");
     w.apply(
         "worker-ended",

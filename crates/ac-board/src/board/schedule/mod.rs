@@ -4,17 +4,17 @@ mod goal_check_types;
 mod observed;
 pub mod premortem;
 pub use goal_check::GoalCheck;
+pub use premortem::Above;
 use premortem::DEVICE;
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare("board/schedule", &[("schedule", generated::rule)]);
 }
 
-use super::{Landing, Result, StartHold};
-use crate::journal::Journal;
+use super::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 #[derive(Debug, Serialize)]
 pub struct ScheduleView {
@@ -179,12 +179,6 @@ fn next_promise(db: &Connection) -> Result<Option<(String, u64)>> {
             |r| Ok((r.get(0)?, seconds(r.get(1)?))),
         )
         .optional()?)
-}
-
-pub struct Above {
-    pub landing: fn(&Connection, &Journal) -> Result<Landing>,
-    pub starts: fn(&Path, &Journal) -> HashMap<String, StartHold>,
-    pub installed: fn(&Path) -> Option<String>,
 }
 
 /// The controller's clock for schedules: a due and unstarted device fires once, a

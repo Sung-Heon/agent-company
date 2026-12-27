@@ -1,4 +1,10 @@
-use super::{Checkpoints, Connection, Result, in_window};
+use super::{Checkpoints, Connection, Result};
+
+/// Window bounds are seconds; stored times carry milliseconds, so compare
+/// second prefixes instead of raw text at the boundary.
+fn in_window(at: &str, start: &str, end: &str) -> bool {
+    at[..19.min(at.len())] >= start[..19] && at[..19.min(at.len())] <= end[..19]
+}
 
 /// Only the first comment per task and cause counts. After the first window,
 /// the body posted in the same transaction separates runs even within a second.

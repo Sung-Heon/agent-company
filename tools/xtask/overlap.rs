@@ -1,18 +1,13 @@
-use super::{Result, command, env};
+use super::process::{FAILED, Result, command, run, stopped};
 #[cfg(target_os = "linux")]
 use rustix::process::{Pid, Signal, WaitOptions, kill_process, set_child_subreaper, waitpid};
 use std::{
-    sync::Mutex,
+    env,
     thread::{scope, sleep},
     time::{Duration, Instant},
 };
 
-static FAILED: Mutex<Option<String>> = Mutex::new(None);
 pub type Work<'a> = Box<dyn FnOnce() -> Result + Send + 'a>;
-
-pub fn stopped() -> bool {
-    FAILED.lock().unwrap().is_some()
-}
 
 fn first_failure(work: Work) -> Result {
     work().map_err(|error| {
@@ -126,7 +121,7 @@ pub fn spawner(path: &str) -> Result {
 pub fn fixture(path: &str) -> Result {
     let spawner = || {
         let exe = env::current_exe()?;
-        super::run(command(exe.to_str().ok_or("Non-UTF-8 path")?).args(["overlap-spawn", path]))
+        run(command(exe.to_str().ok_or("Non-UTF-8 path")?).args(["overlap-spawn", path]))
     };
     let failing = || {
         let start = Instant::now();

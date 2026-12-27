@@ -1,6 +1,6 @@
 use super::{
     generated::{self, Receiver, Refusal},
-    hook, overlord, render,
+    overlord, render,
     types::*,
     unread::Unread,
 };
@@ -13,8 +13,7 @@ use crate::{
 };
 use ac_agents::Result;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::{fs, path::Path, time::Duration};
-const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
+use std::{fs, path::Path};
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
 const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
@@ -23,19 +22,17 @@ mod pending;
 mod prior;
 mod selection;
 pub use backlog::Backlog;
-pub(super) use pending::Waiting;
 pub use pending::{View, Within, pending_for, stopped_refreshed};
+pub(super) use pending::{Waiting, pending};
 pub use selection::check_report;
-pub(super) use selection::pending;
-use selection::{UNREAD, rules};
-const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
-const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+use selection::{ENGINE, UNREAD};
 pub mod hosts;
-use hosts::{HostRead, observe, read_hosts, verdict};
 mod observation;
 mod only;
-pub use observation::{given, recorded, started};
+use observation::receivers_of;
+pub use observation::{given, held, recorded, started};
 pub use only::Only;
+pub mod tick;
 mod undo;
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
@@ -94,18 +91,6 @@ pub fn project(
         pending,
         prior_main,
     })
-}
-
-fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
-    let mut receivers: Vec<Observation> = journal::store::query(
-        db,
-        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
-        [session],
-    )?;
-    for seen in &mut receivers {
-        seen.label = generated::receiver_label(seen.receiver);
-    }
-    Ok(receivers)
 }
 
 fn prior_main(
@@ -194,7 +179,7 @@ pub(super) fn claim(
     if connected && (limit.is_some() || typing.is_none()) {
         return Ok(None);
     }
-    let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
+    let at = journal::store::now(&tx)?;
     let mut due = vec![];
     for pending in pending(&tx, Some(&session.id), View::Count, &checks.notices)? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
@@ -294,155 +279,8 @@ pub(super) fn claim(
     fs::File::open(root)?.sync_all()?;
     Ok(Some((id, text, typing)))
 }
-/// The number of the text `session` is recorded as holding of a message, if any.
-pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
-    let held: Option<i64> = db
-        .query_row(
-            "SELECT amendment FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
-            params![session, comment],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(held.map(u64::try_from).transpose()?)
-}
-
-pub fn tick(
-    root: &Path,
-    base: Option<&str>,
-    endpoint: &str,
-    primary: bool,
-    backlog: &Backlog,
-) -> Result<Option<Duration>> {
-    let (path, checks) = (root.join("journal.sqlite3"), &backlog.checks);
-    let (mut waiting, marked, nudging, mut open);
-    {
-        let db = storage::read_database(&path)?;
-        let selected = backlog.read(&db, root, endpoint)?;
-        let main = selected.main;
-        if primary && main.is_none() {
-            return Ok(Some(selected.recheck));
-        }
-        let belongs = |id: &str| (main.as_deref() == Some(id)) == primary;
-        open = selected.open;
-        open.retain(|d| belongs(&d.session));
-        (waiting, marked) = (selected.waiting, selected.marked);
-        nudging = primary && selected.nudging;
-        waiting.retain(|id, _| belongs(id));
-        if waiting.is_empty() && open.is_empty() && !nudging {
-            return Ok(Some(selected.recheck));
-        }
-    }
-    let hosts = read_hosts(base);
-    let mut db = storage::database(&path)?;
-    observe(&db, &hosts, open)?;
-    for (session, needs_hook) in waiting {
-        if let Err(error) = serve(
-            &mut db,
-            root,
-            &hosts,
-            (&session, needs_hook.then_some(marked)),
-            checks,
-        ) {
-            eprintln!("Agent Company could not deliver input to {session}: {error}");
-        }
-    }
-    if nudging {
-        super::nudge::tick(&mut db, &hosts, &checks.notices)?;
-    }
-    Ok(None)
-}
-
-fn serve(
-    db: &mut Connection,
-    root: &Path,
-    hosts: &[HostRead],
-    (session, channel): (&str, Option<bool>),
-    checks: &Checks,
-) -> Result<()> {
-    let session = session_list::load_session(db, session)?;
-    let flying = generated::occupied(&unseen(db, &session.id)?);
-    let (known, found) = verdict(hosts, &session.provider_session, flying);
-    let mut detail = match known {
-        Receiver::Unanswered => hosts
-            .iter()
-            .filter(|host| host.panes.is_none())
-            .map(|host| {
-                if host.name.is_empty() {
-                    host.problem.clone()
-                } else {
-                    format!("{}: {}", host.name, host.problem)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        Receiver::Busy => found
-            .map(|(host, pane)| host.busy(&hosts[0], pane))
-            .unwrap_or_default(),
-        _ => String::new(),
-    };
-    let target = found.filter(|_| generated::sendable(known, true));
-    let failed = |db: &Connection, id: &str, problem: String| {
-        db.execute(
-            "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",
-            params![id, problem],
-        )
-    };
-    let (mut refused, mut refusal) = (vec![], None);
-    if let Some((host, pane)) = target
-        && let Some((id, text, _typing)) = claim(
-            db,
-            root,
-            (
-                &session.id,
-                &session.provider_session,
-                (!host.name.is_empty()).then_some(host.name.as_str()),
-            ),
-            known,
-            Channel::Pane(&mut detail),
-            checks,
-        )?
-    {
-        match overlord::deliver(&host.base, pane, &session.provider_session, &id, &text) {
-            Ok(None) => {}
-            Ok(Some((cause, reason))) => match undo::undo(db, &session.id, &id) {
-                Ok(delivery) => {
-                    refused = delivery.messages;
-                    refusal = Some(cause);
-                    detail = if host.name == hosts[0].name {
-                        reason
-                    } else {
-                        format!("{}: {reason}", host.name)
-                    };
-                }
-                Err(error) => {
-                    eprintln!("ac: refused delivery {id} was not taken back: {error:#}");
-                    if let Err(record) = failed(db, &id, undo::undo_failed_problem(&error)) {
-                        eprintln!("ac: the failed take-back of {id} was not recorded: {record:#}");
-                    }
-                }
-            },
-            Err(error) => {
-                failed(db, &id, error.to_string())?;
-            }
-        }
-    }
-    let proven = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.hook'))", [&session.id], |r| r.get(0))?;
-    let off = generated::channel_note(channel.is_some(), channel == Some(true), proven);
-    let said = [detail, off].into_iter().filter(|part| !part.is_empty());
-    observation::note(
-        db,
-        &session.id,
-        known,
-        said.collect::<Vec<_>>().join(" · "),
-        (refused, refusal),
-        target
-            .as_ref()
-            .map(|(h, p)| (h.base.as_str(), p.pane.as_str())),
-    )
-}
-
 #[cfg(test)]
-pub use selection::receipt_fact_selected_ids;
+pub use pending::receipt_fact_selected_ids;
 
 #[cfg(test)]
 mod refusal_tests;

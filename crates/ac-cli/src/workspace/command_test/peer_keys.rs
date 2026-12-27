@@ -1,11 +1,5 @@
 use super::*;
 
-pub(super) fn refused(w: &Workspace, name: &str, request: Value) -> String {
-    let out = host(w, name, &request).wait_with_output().unwrap();
-    assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
-    String::from_utf8_lossy(&out.stderr).into_owned()
-}
-
 #[test]
 fn a_command_installed_with_a_key_still_works_and_a_bad_main_credential_names_its_remedy() {
     let mut w = controller(&["peer-b"], &[]);

@@ -31,6 +31,7 @@ mod mark;
 pub mod preview;
 mod resumer;
 pub use mark::mark;
+use resumer::object;
 pub mod row;
 pub use row::{asks, work_row};
 mod view;
@@ -186,13 +187,6 @@ impl Times<'_> {
         let value = value.and_then(|value| u64::try_from(value).ok());
         self.read.insert(time.to_owned(), value);
         Ok(value)
-    }
-}
-
-fn object(target: &Target) -> Option<String> {
-    match target {
-        Target::Task { id } | Target::Mission { id } => Some(id.clone()),
-        Target::Session { .. } | Target::Main | Target::Document { .. } => None,
     }
 }
 

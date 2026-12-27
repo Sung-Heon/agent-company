@@ -8,51 +8,10 @@
 
 use serde_json::Value;
 
-/// The line-specific drill fragment: quoted jq filter only. The common
-/// `ac workspace show ENDPOINT KEY | jq` is printed once in the header.
-fn drill(jq_filter: &str) -> String {
-    format!("'{jq_filter}'")
-}
-
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or("기록 없음").to_owned()
-}
-
-fn array(value: &Value) -> &[Value] {
-    value.as_array().map_or(&[], Vec::as_slice)
-}
-
-fn len(value: &Value) -> usize {
-    array(value).len()
-}
-
-/// Item lines under a summary, capped. The summary carries the drill.
-fn item_lines<T>(
-    lines: &mut Vec<String>,
-    items: &[T],
-    jq_filter: &str,
-    cap: usize,
-    label: impl Fn(&T) -> String,
-) {
-    for (shown, item) in items.iter().enumerate() {
-        if shown >= cap {
-            break;
-        }
-        lines.push(label(item));
-    }
-    if items.len() > cap {
-        lines.push(format!(
-            "... {} more {}",
-            items.len() - cap,
-            drill(jq_filter)
-        ));
-    }
-}
-
+mod lines;
 mod questions;
 mod stalled;
-
-const TEXT_CAP: usize = 12;
+use lines::{TEXT_CAP, array, drill, item_lines, len, text};
 
 const OMITTED_JQ: &str = ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises[].body, .retro, .main_brief, .schedules, .wiki, .links, .repositories";
 

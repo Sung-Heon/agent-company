@@ -1,4 +1,5 @@
-use super::{Result, hash};
+use super::Result;
+use crate::storage::digest as hash;
 use serde_json::{Value, json};
 use std::{
     io::Write,

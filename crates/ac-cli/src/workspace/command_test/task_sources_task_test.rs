@@ -78,7 +78,7 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         }
         process.output().unwrap()
     };
-    super::super::super::delivery::until("main receiver", || {
+    crate::overlord::until("main receiver", || {
         (!w.show()["main_brief"]["main_receiver"].is_null()).then_some(())
     });
     let journal = w.hold_revision();
@@ -223,14 +223,7 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             .iter()
             .all(|row| row.as_object().unwrap().len() == 3 && row["messages"].is_null())
     );
-    let key = fs::read_to_string(w.credential("worker-a")).unwrap();
-    let routed: Value = ureq::get(format!("{}/api/state?session=worker-a", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_json()
-        .unwrap();
+    let routed = w.read("worker-a", "state?session=worker-a", &[]);
     let open = routed["main_brief"]["open_work"].to_string();
     assert!(open.contains(&task), "{open}");
     assert!(!open.contains(&unrelated_task), "{open}");
@@ -305,21 +298,16 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
         "worker-b",
         json!({"operation":"comment","thread":main,"body":"Check this boundary.","request_reply":true}),
     );
-    let key = fs::read_to_string(w.credential("commander")).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
     let read = |look: bool| {
-        let mut request = agent
-            .get(format!("{}/api/state", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("accept-encoding", "identity");
+        let mut headers = vec![("accept-encoding", "identity")];
         if look {
-            request = request.header("ac-view", "look");
+            headers.push(("ac-view", "look"));
         }
-        let mut response = request.call().unwrap();
+        let mut response = w.get("commander", "state", &headers);
         let body = response.body_mut().read_to_string().unwrap();
         (body.clone(), serde_json::from_str::<Value>(&body).unwrap())
     };
-    crate::delivery::until("the first delivery observation of main", || {
+    crate::overlord::until("the first delivery observation of main", || {
         read(false).1["home"]["stalled"]["main_receiver"]
             .is_object()
             .then_some(())

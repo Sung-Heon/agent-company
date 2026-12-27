@@ -1,7 +1,8 @@
+use super::reuse::{suite_jobs, workflow_cases};
 use super::*;
 
 pub fn cases() -> Result {
-    super::reuse::workflow_cases()?;
+    workflow_cases()?;
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     let assets = dir.join("assets");
@@ -12,22 +13,15 @@ pub fn cases() -> Result {
     assert!(dashboard_fits(102400) && !dashboard_fits(102401));
     let git = |args: &[&str]| output(command("git").current_dir(dir).args(args));
     git(&["init", "-q"])?;
+    git(&["config", "user.name", "Fixture"])?;
+    git(&["config", "user.email", "ci@localhost"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
     let commit = |path: &str, content: &str| -> Result<String> {
         let file = dir.join(path);
         fs::create_dir_all(file.parent().unwrap())?;
         fs::write(file, content)?;
         git(&["add", "."])?;
-        git(&[
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=ci@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "change",
-        ])?;
+        git(&["commit", "-qm", "change"])?;
         git(&["rev-parse", "HEAD"])
     };
     let base = commit(
@@ -43,18 +37,7 @@ pub fn cases() -> Result {
     let tree = git(&["rev-parse", "HEAD^{tree}"])?;
     let merge = |base: &str, branch: &str| -> Result<String> {
         git(&["checkout", "--detach", base])?;
-        git(&[
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=ci@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "merge",
-            "--no-ff",
-            "--no-edit",
-            branch,
-        ])?;
+        git(&["merge", "--no-ff", "--no-edit", branch])?;
         git(&["rev-parse", "HEAD"])
     };
     git(&["checkout", "--detach", &code])?;
@@ -96,7 +79,7 @@ pub fn cases() -> Result {
     git(&["checkout", "--detach", &docs])?;
     let prose = commit("docs/design/reviews/Plain Notes.md", "changed")?;
     let after = merge(&prose, &reader)?;
-    super::reuse::reuse_cases(dir, &docs, &reader, &before, &prose, &after)?;
+    reuse_cases(dir, &docs, &reader, &before, &prose, &after)?;
     let pull = |draft, a: &str, b: &str, checkout: &str| {
         classify(dir, "pull_request", draft, (a, b, checkout), false, || None)
     };
@@ -216,58 +199,6 @@ pub fn cases() -> Result {
         json!({"profile":"full","run":true,"skip":false,"seed":false,"playwright":"all"})
     );
     assert_eq!(push("unknown", &other, true)?["seed"], true);
-    let scope = |files: &[&str]| {
-        let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
-        playwright_scope(dir, &files)
-    };
-    for path in ["web/tests/a.spec.ts", "web/tests/b.spec.ts"] {
-        commit(path, "spec")?;
-    }
-    assert_eq!(scope(&["docs/design/reviews/Plain Notes.md"]), "none");
-    assert_eq!(
-        scope(&["crates/ac-docs/src/docs/spec/Rules.lean", "lean-toolchain"]),
-        "none"
-    );
-    assert_eq!(
-        scope(&["web/tests/b.spec.ts", "web/tests/a.spec.ts"]),
-        "tests/a.spec.ts tests/b.spec.ts"
-    );
-    assert_eq!(
-        scope(&["web/tests/a.spec.ts", "docs/design/reviews/Plain Notes.md"]),
-        "tests/a.spec.ts"
-    );
-    for boundary in [
-        "web/src/Composer.svelte",
-        "web/src/tokens.css",
-        "web/static/x.png",
-        "web/tests/workspace-fixture.ts",
-        "web/tests/comment-fixture.ts",
-        "web/playwright.config.ts",
-        "web/package.json",
-        "package.json",
-        "pnpm-lock.yaml",
-        "pnpm-workspace.yaml",
-        "web/Workspace.md",
-        "crates/ac-board/src/board/view.rs",
-        "crates/ac-docs/src/docs/mod.rs",
-        "Cargo.lock",
-        "tools/xtask/ci.rs",
-        ".github/workflows/verify.yml",
-        "web/tests/gone.spec.ts",
-        "web/tests/sub/deep.spec.ts",
-        "docs/input.md",
-        "docs/adr/.review-note.md",
-        "unknown/file",
-    ] {
-        assert_eq!(
-            scope(&["docs/design/reviews/Plain Notes.md", boundary]),
-            "all",
-            "{boundary}"
-        );
-    }
-    assert_eq!(scope(&[]), "all");
-    commit("web/tests/two words.spec.ts", "spec")?;
-    assert_eq!(scope(&["web/tests/two words.spec.ts"]), "all");
     assert_eq!(
         pull(false, &advanced, &docs, &docs_merge)?["playwright"],
         "none"
@@ -276,18 +207,6 @@ pub fn cases() -> Result {
         pull(false, &advanced, &mixed, &mixed_merge)?["playwright"],
         "all"
     );
-    spec_import_cases();
-    for entry in std::fs::read_dir("web/tests")? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "ts") {
-            let text = std::fs::read_to_string(&path)?;
-            assert!(
-                !imports_spec(&text),
-                "spec dependency in {}",
-                path.display()
-            );
-        }
-    }
     let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
     let marked = step("Scope self-test (seed Lean)");
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,
@@ -447,32 +366,66 @@ pub fn cases() -> Result {
     Ok(())
 }
 
-fn imports_spec(text: &str) -> bool {
-    let quote = |c: char| matches!(c, '\'' | '"' | '`');
-    text.match_indices(".spec").any(|(at, found)| {
-        let before = text[..at].rsplit(quote).next().unwrap_or("");
-        let after = text[at + found.len()..].split(quote).next().unwrap_or("");
-        let end = after
-            .chars()
-            .next()
-            .is_none_or(|c| matches!(c, '.' | '?' | '#'));
-        let plain = |part: &str| !part.contains(char::is_whitespace) && !part.contains(['\n', ';']);
-        end && plain(before)
-            && plain(after)
-            && text[at + found.len()..].len() > after.len()
-            && !before.is_empty()
-    })
-}
-
-fn spec_import_cases() {
-    assert!(imports_spec("import { a } from './b.spec.ts';"));
-    assert!(imports_spec("it's\nimport(\"../tests/b.spec\")"));
-    assert!(!imports_spec(
-        "import { a } from './special-fixture.ts'; // a.spec.ts note"
-    ));
-    assert!(!imports_spec("import { a } from './a.special.ts';"));
-    assert!(!imports_spec("import { a } from '@playwright/test';"));
-    assert!(imports_spec("import { a } from './b.spec.mts';"));
-    assert!(imports_spec("import { a } from '@/tests/b.spec';"));
-    assert!(imports_spec("import { a } from './b.spec.ts?x';"));
+fn reuse_cases(
+    dir: &Path,
+    base: &str,
+    head: &str,
+    before: &str,
+    moved: &str,
+    after: &str,
+) -> Result {
+    let tree = |rev: &str| {
+        output(
+            command("git")
+                .current_dir(dir)
+                .args(["rev-parse", &format!("{rev}^{{tree}}")]),
+        )
+    };
+    let old = tree(before)?;
+    let new = tree(after)?;
+    let step = |name: String| json!({"name":name,"status":"completed","conclusion":"success"});
+    let job = |name: &str| json!({"name":name,"run_id":5,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"});
+    let mut verify = job("verify");
+    verify["steps"] = json!([
+        step(format!("Verified tree {old}")),
+        step(format!("Record tree for PR #7 base {base} merge {before}"))
+    ]);
+    let mut jobs = vec![verify];
+    jobs.extend(suite_jobs().map(|name| job(&name)));
+    let check = |base: &str, tree: &str, jobs: &[Value]| {
+        matching_run(head, base, tree, 7, Some(9), |path| {
+            if path.starts_with("actions/workflows/verify.yml/runs?") {
+                let run = |id, status: &str| json!({"name":"Verify","event":"pull_request","head_sha":head,"id":id,"run_attempt":1,"status":status,"conclusion":"success","pull_requests":[{"number":7}]});
+                Ok(
+                    json!({"total_count":2,"workflow_runs":[run(9,"in_progress"),run(5,"completed")]}),
+                )
+            } else {
+                assert_eq!(path, "actions/runs/5/jobs?per_page=100");
+                Ok(json!({"total_count":jobs.len(),"jobs":jobs}))
+            }
+        })
+    };
+    let plan = |base, merge, tree, draft| {
+        classify(
+            dir,
+            "pull_request",
+            draft,
+            (base, head, merge),
+            false,
+            || check(base, tree, &jobs).unwrap(),
+        )
+    };
+    assert_eq!(plan(base, before, &old, false)?["profile"], "docs-only");
+    assert_eq!(plan(base, before, &old, false)?["reused"], 5);
+    assert_eq!(plan(base, before, &old, true)?["run"], false);
+    assert_eq!(check(base, &new, &jobs)?, None);
+    assert_eq!(check(moved, &old, &jobs)?, None);
+    assert_eq!(plan(moved, after, &new, false)?["profile"], "full");
+    assert_eq!(check(moved, &new, &jobs)?, None);
+    for i in 1..jobs.len() {
+        jobs[i]["conclusion"] = json!("skipped");
+        assert!(check(base, &old, &jobs).is_err());
+        jobs[i]["conclusion"] = json!("success");
+    }
+    Ok(())
 }

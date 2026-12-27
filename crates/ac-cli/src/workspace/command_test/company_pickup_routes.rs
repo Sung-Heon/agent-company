@@ -28,7 +28,7 @@ fn handed_back(w: &Workspace) -> Vec<String> {
 #[cfg(target_os = "linux")]
 struct Member {
     w: Workspace,
-    stand: crate::delivery::Overlord,
+    stand: crate::overlord::Overlord,
     root: std::path::PathBuf,
     main: String,
     goal: String,
@@ -39,7 +39,7 @@ struct Member {
 impl Member {
     fn holding(held: usize) -> Self {
         let w = Workspace::new();
-        let stand = crate::delivery::Overlord::start(&w, vec![]);
+        let stand = crate::overlord::Overlord::start(&w, vec![]);
         crate::seat_loop::enable(&w);
         let main = start(&w);
         let goal = w.apply("goal", "worker-a", interpret(&w, &main));
@@ -49,9 +49,9 @@ impl Member {
         let root = w.directory.path().to_path_buf();
         let repo = root.join("project");
         fs::create_dir(&repo).unwrap();
-        crate::delivery::worker::git(&repo, &["init", "--quiet"]);
+        crate::fixture::git(&repo, &["init", "--quiet"]);
         let first = ["commit", "--quiet", "--allow-empty", "-m", "fixture"];
-        crate::delivery::worker::git(&repo, &first);
+        crate::fixture::git(&repo, &first);
         fs::create_dir(root.join("bin")).unwrap();
         std::os::unix::fs::symlink("/usr/bin/true", root.join("bin/claude")).unwrap();
         let mut member = Self {

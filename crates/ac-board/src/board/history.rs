@@ -67,6 +67,13 @@ pub struct Reader {
     comments: Vec<String>,
 }
 
+/// A task read rebuilds only its own opening words; sibling work opened from the same
+/// conversation would otherwise reconstruct every older source it saw.
+fn history_sources(interpretations: &[Value], task: Option<&str>) -> Vec<Value> {
+    let keep = |row: &&Value| task.is_none_or(|t| row["kind"] != "work" || row["object"] == t);
+    interpretations.iter().filter(keep).cloned().collect()
+}
+
 pub fn of_task(
     tx: &Connection,
     (session, task, task_threads): (Option<&str>, Option<&str>, Option<&[String]>),
@@ -76,7 +83,7 @@ pub fn of_task(
     promises: Vec<Promise>,
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
-    let sources = super::task_view::history_sources(interpretations, task);
+    let sources = history_sources(interpretations, task);
     let mut history = History {
         work_sources: super::work_sources::project(tx, &sources)?,
         owed_replies: owed_replies(tx, session)?,
@@ -84,7 +91,11 @@ pub fn of_task(
         message_outcomes: super::promises::outcomes(tx, threads)?,
         terminal: None,
     };
-    super::task_view::owed_replies(&mut history, task_threads);
+    if let Some(ids) = task_threads {
+        history
+            .owed_replies
+            .retain(|reply| ids.contains(&reply.thread));
+    }
     Ok(history)
 }
 

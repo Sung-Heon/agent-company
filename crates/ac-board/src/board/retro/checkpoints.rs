@@ -1,5 +1,9 @@
-use super::{COMMENT_CURSOR, JOURNAL_CURSOR, REQUEST_CURSOR, Result, store};
-use rusqlite::{Connection, OptionalExtension};
+use super::Result;
+use rusqlite::{Connection, OptionalExtension, params};
+
+pub(super) const JOURNAL_CURSOR: &str = "retro_journal_sequence";
+pub(super) const REQUEST_CURSOR: &str = "retro_request_sequence";
+pub(super) const COMMENT_CURSOR: &str = "retro_comment_sequence";
 
 pub(crate) struct Checkpoints {
     pub journal: Option<i64>,
@@ -9,18 +13,9 @@ pub(crate) struct Checkpoints {
 
 impl Checkpoints {
     pub(crate) fn read(db: &Connection) -> Result<Self> {
-        let cursor = |key: &str| -> Result<Option<i64>> {
-            Ok(db
-                .query_row(
-                    "SELECT value FROM workspace_settings WHERE key=?1",
-                    [key],
-                    |r| r.get(0),
-                )
-                .optional()?)
-        };
-        let journal = cursor(JOURNAL_CURSOR)?;
-        let request = cursor(REQUEST_CURSOR)?;
-        let saved_comment = cursor(COMMENT_CURSOR)?;
+        let journal = stored(db, JOURNAL_CURSOR)?;
+        let request = stored(db, REQUEST_CURSOR)?;
+        let saved_comment = stored(db, COMMENT_CURSOR)?;
         let body: Option<i64> = db.query_row(
             "SELECT max(c.sequence) FROM workspace_retros r JOIN workspace_comments c ON c.id=r.id||'-body'",
             [],
@@ -55,5 +50,18 @@ pub(crate) fn save_cursors(tx: &Connection) -> Result<()> {
         )?;
         store(tx, key, sequence.try_into()?)?;
     }
+    Ok(())
+}
+
+pub(super) fn stored(db: &Connection, key: &str) -> Result<Option<i64>> {
+    let read = "SELECT value FROM workspace_settings WHERE key=?1";
+    Ok(db.query_row(read, [key], |r| r.get(0)).optional()?)
+}
+
+pub(super) fn store(db: &Connection, key: &str, value: u64) -> Result<()> {
+    db.execute(
+        "INSERT INTO workspace_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![key, value as i64],
+    )?;
     Ok(())
 }

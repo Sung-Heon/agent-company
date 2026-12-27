@@ -124,7 +124,7 @@ fn finished_goals_await_an_outcome_and_only_a_checked_one_closes_them_and_frees_
     let empty = empty_goal(&w, &main, "empty");
     let (unfinished, _) = open_goal(&w, "unfinished", "Unfinished goal");
     let view = w.show();
-    let short = super::observed::connected_status(&w, &main, "&read=summary");
+    let short = super::connected_status(&w, &main, "&read=summary");
     let standing = [
         (&accepted, true),
         (&cancelled, true),
@@ -268,7 +268,7 @@ fn each_recorded_outcome_is_sampled_once_whatever_its_recorded_time() {
     let unjudged = accepted_goal(&w, "unjudged").0;
     let empty = empty_goal(&w, &main, "empty");
     conclude(&w, "achieve", &achieved, "achieved");
-    super::goal_unconcluded::registered(&w);
+    super::registered(&Connection::open(w.store.join("journal.sqlite3")).unwrap());
     let check = |sample: &Value, closed: &str, gone: Option<&str>| {
         let goals = &sample["goals"];
         assert_eq!(goals[closed]["closed"], true, "{sample}");

@@ -1,10 +1,6 @@
-use super::Workspace;
+use super::server::{Workspace, login};
 #[cfg(target_os = "linux")]
 use serde_json::Value;
-
-pub(super) fn login(user: &str) -> String {
-    [user, "fixture.test"].join("@")
-}
 
 fn user_header(user: &str) -> String {
     format!("Tailscale-User-Login: {}\r\n", login(user))

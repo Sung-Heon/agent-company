@@ -2,6 +2,7 @@ mod daily;
 mod items;
 mod report;
 mod switch;
+mod system;
 
 use ac_agents::Result;
 use items::Item;
@@ -9,7 +10,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{Read, Seek, Write},
+    io::{Read, Seek},
     os::unix::process::CommandExt,
     path::Path,
     process::Command,
@@ -17,29 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use switch::Built;
-
-fn output(cmd: &mut Command) -> Result<Vec<u8>> {
-    let out = cmd.output().map_err(|e| format!("{cmd:?}: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("{cmd:?}: {}", String::from_utf8_lossy(&out.stderr)).into());
-    }
-    Ok(out.stdout)
-}
-
-fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    fs::create_dir_all(dir)?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    temp.write_all(bytes)?;
-    if let Ok(old) = fs::metadata(path) {
-        temp.as_file().set_permissions(old.permissions())?
-    }
-    temp.persist(path)?;
-    Ok(())
-}
+use system::output;
 
 fn verdict(code: Option<i32>, active: bool, text: &str) -> &'static str {
     let ran = |result: &str| {
@@ -149,10 +128,6 @@ fn judge(built: &Built, items: &[Item], jobs: usize, timeout: u64) -> (Vec<Value
     )
 }
 
-fn short(commit: &str) -> String {
-    commit.chars().take(8).collect()
-}
-
 fn status(files: &BTreeSet<&str>) -> Result<String> {
     Ok(String::from_utf8(output(
         Command::new("git")
@@ -177,7 +152,7 @@ pub fn run(args: &[String]) -> Result<bool> {
         return Err(USAGE.into());
     };
     match action {
-        "daily" => return daily::run(&args[1..]),
+        "daily" => return daily::run(&args[1..], USAGE),
         "--help" | "-h" => {
             println!(
                 "{USAGE}\nUse daily for a disposable slot. Run temporarily adds every mutant to the generated Rust in a clean checkout."

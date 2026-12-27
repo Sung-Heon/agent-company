@@ -1,5 +1,8 @@
-use super::{Checks, Delivery, Notices, Result, WATCHED, hook};
-use crate::journal;
+use super::{Checks, Delivery, Notices, Result};
+use crate::{
+    delivery::marker::{self, Mark},
+    journal,
+};
 use rusqlite::Connection;
 use std::{
     collections::BTreeMap,
@@ -7,6 +10,7 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
+pub(super) const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const STAMP: &str = "SELECT json_array(
     (SELECT sequence FROM workspace_requests WHERE json_extract(request,'$.command.operation') IS NOT 'observe'
         ORDER BY sequence DESC LIMIT 1),
@@ -72,13 +76,8 @@ impl Backlog {
             && crate::threads::owed::all(db)?
                 .iter()
                 .any(|owed| Some(&owed.session) == main.as_ref());
-        let (waiting, marked) = hook::mark(
-            db,
-            root,
-            endpoint,
-            super::super::Mark::Dispatch,
-            &self.checks.notices,
-        )?;
+        let (waiting, marked) =
+            marker::mark(db, root, endpoint, Mark::Dispatch, &self.checks.notices)?;
         let unwritten = !marked && waiting.values().any(|needs_hook| *needs_hook);
         let selected = Selected {
             main,

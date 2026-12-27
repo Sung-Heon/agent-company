@@ -1,4 +1,8 @@
-use super::{Result, atomic, items::Item, output};
+use super::{
+    Result,
+    items::Item,
+    system::{atomic, output},
+};
 use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use serde_json::Value;
 use std::{

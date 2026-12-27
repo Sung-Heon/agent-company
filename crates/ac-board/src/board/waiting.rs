@@ -303,21 +303,12 @@ pub fn pulse<C>(
         let pending_answers = questions
             .iter()
             .filter(|q| q.state == crate::board::threads::generated::Asking::Waiting)
-            .filter_map(|q| {
-                let question = &q.question;
-                let thread = threads.iter().find(|t| t.id == question.thread)?;
-                let target = super::object(&thread.target);
-                let affects: Vec<_> = question.affects.iter().filter_map(super::object).collect();
-                goal.work
-                    .iter()
-                    .any(|w| {
-                        w.undecided
-                            && crate::board::threads::generated::undecided(
-                                &w.task, &target, &affects, q.state,
-                            )
-                    })
-                    .then(|| super::PendingAnswer::of(question))
+            .filter(|q| {
+                let held =
+                    |w: &super::GoalWork| w.undecided && super::resumer::holds(q, &w.task, threads);
+                goal.work.iter().any(held)
             })
+            .map(|q| super::PendingAnswer::of(&q.question))
             .collect();
         goal.pulse = Pulse {
             pending_answers,

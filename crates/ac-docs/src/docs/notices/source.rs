@@ -1,6 +1,31 @@
-use super::expressions::{expression_error, matching_brace};
-use super::{DATA_NOTICE, FORBIDDEN_CLASSES, Issue, NoticeEntry, VOID_TAGS, error_text};
-use std::collections::{BTreeMap, BTreeSet};
+use super::NoticeEntry;
+use super::expressions::{error_text, expression_error, matching_brace};
+use regex::Regex;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::LazyLock,
+};
+
+static DATA_NOTICE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:data-notice["']?\s*[=:,]\s*["']|dataset\.notice\s*=\s*["'])([a-z0-9-]+)["']"#)
+        .expect("valid data-notice pattern")
+});
+
+const FORBIDDEN_CLASSES: &[&str] = &[
+    "problem", "failure", "failed", "warning", "stale", "unkept", "alert", "error", "banner",
+    "undo",
+];
+const VOID_TAGS: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
+
+#[derive(Debug, Clone)]
+pub struct Issue {
+    pub file: String,
+    pub line: usize,
+    pub message: String,
+}
 
 #[derive(Clone)]
 enum AttrValue {

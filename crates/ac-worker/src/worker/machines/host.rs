@@ -12,14 +12,13 @@ use crate::{
     client, credentials, storage,
     worker::{reclaim, seat::LandingLoad, seat_settings, trust_alert, view::named, view::source},
 };
+use controller::Controller;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 
+mod controller;
 mod offers;
 pub mod retire;
 
@@ -52,36 +51,7 @@ pub(in crate::worker) enum Request {
     },
 }
 
-struct Controller<'a> {
-    root: &'a Path,
-    endpoint: &'a str,
-    key: PathBuf,
-    host: &'a str,
-    main: String,
-    view: Value,
-    settings: seat_settings::Settings,
-    landing: LandingLoad,
-}
-
 impl Controller<'_> {
-    /// A command under the administration key that names main as acting, as `pass` sends it.
-    fn administer(&self, key: String, command: Value) -> Result<Value> {
-        let request = json!({"key":key,"acting":self.main,"command":command});
-        let admin = self.root.join("administration.key");
-        client::acting_call(
-            self.endpoint,
-            &admin,
-            Some(&self.key),
-            "commands",
-            Some(&request),
-        )
-    }
-
-    fn command(&self, key: String, command: Value) -> Result<Value> {
-        let request = json!({"key":key,"acting":null,"command":command});
-        client::acting_call(self.endpoint, &self.key, None, "commands", Some(&request))
-    }
-
     fn register(
         &self,
         journal: &Connection,
@@ -320,18 +290,6 @@ fn answer(root: &Path, endpoint: &str, host: &str, landing: LandingLoad) -> Resu
         } => controller.trust(&name, &agent, &request),
         Request::Finish { name, gone } => controller.finish(&name, gone),
     }
-}
-
-/// A peer the controller's current Overlord roster lists as another machine.
-pub(super) fn on_roster(view: &Value, host: &str) -> Result<()> {
-    let machines = &view["seat"]["machines"];
-    if host.trim().is_empty()
-        || machines[0]["fresh"] != true
-        || !named(machines, "host", &json!(host)).is_some_and(|m| m["local"] == false)
-    {
-        return Err("Peer absent from the current controller roster".into());
-    }
-    Ok(())
 }
 
 /// Reads one JSON request of at most one MiB from standard input.

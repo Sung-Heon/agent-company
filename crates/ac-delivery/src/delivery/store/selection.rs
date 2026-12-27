@@ -1,17 +1,6 @@
-use super::{
-    Connection, Notices, Pending, Result, View, generated, main_history, pending_for, threads,
-    ws_generated,
-};
+use super::{Connection, Result, generated, main_history, ws_generated};
 
-pub(in crate::delivery) fn pending(
-    db: &Connection,
-    session: Option<&str>,
-    view: View,
-    notices: &Notices,
-) -> Result<Vec<Pending>> {
-    let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, session, (&routes, notices), None, view)
-}
+pub(super) const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 
 // An answer to a question that a session asked while it was bound main, for the current main.
 macro_rules! main_answer {
@@ -212,21 +201,4 @@ pub(super) fn rules(
         },
     )?;
     main_history::ensure_for(db, only)
-}
-
-/// Run the production unread selection for one thread and receiver after the
-/// stored main history and prior receipts are refreshed, without the caller's
-/// full pending scan. Used only by the generated receipt-fact correspondence.
-#[cfg(test)]
-pub fn receipt_fact_selected_ids(
-    db: &Connection,
-    thread: &str,
-    session: &str,
-) -> Result<Vec<String>> {
-    super::pending::refresh(db, None, &[], &<Notices>::NONE)?;
-    let mut rows = db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))?;
-    let selected = rows
-        .query_map([thread, session], |row| row.get(0))?
-        .collect::<rusqlite::Result<Vec<String>>>()?;
-    Ok(selected)
 }
