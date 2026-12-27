@@ -1,3 +1,4 @@
+use ac_agents::file_lock::FileLock;
 use super::*;
 use crate::{seat_discovery, seat_loop};
 use std::{
@@ -194,10 +195,8 @@ impl Fixture {
     fn saved(&self) -> Value {
         read_json(&self.files.join("free-limit.json"))
     }
-    fn hold_limit_lock(&self) -> fs::File {
-        let guard = fs::File::create(self.files.join("free-limit.lock")).unwrap();
-        guard.try_lock().unwrap();
-        guard
+    fn hold_limit_lock(&self) -> FileLock {
+        FileLock::attempt(fs::File::create(self.files.join("free-limit.lock")).unwrap()).unwrap()
     }
     fn blocks(&self, reason: &str) {
         let output = self.limit("free_limit", 0);

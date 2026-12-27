@@ -274,6 +274,7 @@ No two Rust files may use each other, directly or through other files, in the pr
 Move what both files need to a file below them.
 The check reads the index of the pinned rust-analyzer, so it covers code for other systems and tests that share a file with product code.
 It cannot see a path written inside a `macro_rules!` body, or a module that is only re-exported under another name.
+The same index refuses product code that locks a `File` directly: `FileLock` also releases the lock when a child process still holds a copy of the descriptor.
 
 A further web check covers correctness lint, import cycles, unresolved imports and forbidden imports between source, tests and build files.
 Run it through `cargo xtask web-verify`, which first produces the generated company input and Svelte build.

@@ -1,5 +1,6 @@
 use super::{Result, document::LIMIT};
 use crate::storage;
+use ac_agents::file_lock::FileLock;
 use aes_gcm::{
     Aes256Gcm, KeyInit,
     aead::{Aead, Payload},
@@ -19,7 +20,7 @@ pub(super) struct Vault {
     id: String,
     keys: PathBuf,
     data: PathBuf,
-    _lock: File,
+    _lock: FileLock,
 }
 
 impl Vault {
@@ -64,12 +65,12 @@ impl Vault {
             return Err("Separate key storage required".into());
         }
         let lock = File::open(&keys)?;
-        match (shared, cancelled) {
-            (true, _) => lock.lock_shared()?,
-            (false, None) => lock.lock()?,
+        let lock = match (shared, cancelled) {
+            (true, _) => FileLock::shared(lock)?,
+            (false, None) => FileLock::wait(lock)?,
             (false, Some(cancelled)) => loop {
-                match lock.try_lock() {
-                    Ok(()) => break,
+                match FileLock::attempt(lock.try_clone()?) {
+                    Ok(lock) => break lock,
                     Err(std::fs::TryLockError::WouldBlock) if !cancelled() => (),
                     Err(std::fs::TryLockError::WouldBlock) => {
                         return Err(super::hidden::CANCELLED.into());
@@ -77,7 +78,7 @@ impl Vault {
                     Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
                 }
             },
-        }
+        };
         let scope = format!("ac-vault-v1/{slug}/{destination}");
         let id = storage::digest(scope.as_bytes());
         Ok(Self {

@@ -3,6 +3,7 @@ use super::{Result, cron_recovery, ledger, slot_files};
 use crate::board::StartHold;
 use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::slots;
+use ac_agents::file_lock::FileLock;
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::HashMap, fs, path::Path};
@@ -96,13 +97,12 @@ fn holder<'a>(held: &'a [Hold], task: &str, automatic: bool) -> Option<&'a Hold>
     })
 }
 
-pub fn serialize_launches(store: &Path) -> Result<fs::File> {
-    let lock = fs::File::create(store.join("worker-launch.lock"))?;
-    lock.lock()?;
-    Ok(lock)
+pub fn serialize_launches(store: &Path) -> Result<FileLock> {
+    let file = fs::File::create(store.join("worker-launch.lock"))?;
+    Ok(FileLock::wait(file)?)
 }
 
-pub(super) fn launch_lock(store: &Path, task: &str) -> Result<fs::File> {
+pub(super) fn launch_lock(store: &Path, task: &str) -> Result<FileLock> {
     let lock = serialize_launches(store)?;
     if already_held(&held_all(store)?, task, false) {
         return Err(format!("A worker already holds a slot for task {task}").into());

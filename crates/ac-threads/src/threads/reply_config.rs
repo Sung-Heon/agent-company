@@ -1,5 +1,6 @@
 use super::{Result, credentials};
 use crate::{journal::store::validate_key, storage};
+use ac_agents::file_lock::FileLock;
 use ac_sessions::fault::folder;
 use rusqlite::Connection;
 use std::{collections::BTreeMap, env, fs, io::Write, path::Path};
@@ -29,8 +30,7 @@ pub fn read(thread: &str) -> Result<(String, String)> {
     validate_key(thread)?;
     let missing = "No reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL";
     let dir = folder("replies").ok_or(missing)?.join(thread);
-    let guard = open_directory(&dir).map_err(|_| missing)?;
-    guard.try_lock_shared()?;
+    let _guard = FileLock::attempt_shared(open_directory(&dir).map_err(|_| missing)?)?;
     let mut entries = fs::read_dir(dir)?;
     let path = entries.next().transpose()?.ok_or(missing)?.path();
     if entries.next().transpose()?.is_some() {
@@ -104,8 +104,7 @@ pub fn publish(
 fn retire_thread(root: &Path, dir: &Path, name: &str) -> Result<()> {
     let path = dir.join(name);
     if owned_route(root, &path) {
-        let guard = open_directory(dir)?;
-        guard.try_lock()?;
+        let _guard = FileLock::attempt(open_directory(dir)?)?;
         if owned_route(root, &path) {
             fs::remove_file(path)?;
             let _ = fs::remove_dir(dir);
@@ -133,7 +132,7 @@ fn publish_thread(
     if current && fs::read_dir(&dir)?.nth(1).is_none() {
         return Ok(());
     }
-    guard.try_lock()?;
+    let _guard = FileLock::attempt(guard)?;
     // Keep both claims across a crash. A lone foreign route could accept
     // the next answer. On startup finish even an unchanged publication.
     if !current {

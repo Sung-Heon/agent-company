@@ -20,7 +20,7 @@ fn a_forked_descriptor_does_not_extend_the_previous_pass() {
     let dir = tempfile::tempdir().unwrap();
     let first = lock(dir.path()).unwrap();
     // Like a child between fork and exec, this descriptor shares the lock.
-    let _inherited = first.0.try_clone().unwrap();
+    let _inherited = first.try_clone().unwrap();
     assert!(lock(dir.path()).is_err());
     drop(first);
     let _next = lock(dir.path()).unwrap();

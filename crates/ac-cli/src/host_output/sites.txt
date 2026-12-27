@@ -1,7 +1,7 @@
 ac-agents/agents/account/agy.rs	status:7c410a96	quota probe screen parsed to account and usage values; stderr is discarded
 ac-agents/agents/account/shell.rs	ask_path:6f1f9fe7	only the PATH between fixed marks is used to find a CLI; stderr is discarded
 ac-agents/runner.rs	bounded:ae533c65 bounded_diagnostic_for:dd3847b5 bounded_mode:fcdfb63a bounded_nested:ca7cfe80 key_output:f64d3f8e remember:692ce3ae	the runners; errors pass runner_output_tests, kept output goes through HostFailure, other stderr is discarded
-ac-sessions/conversations/launcher.rs	build:f560b94c run:1bbace9a	local launcher; tool version compared, build failures shown in the invoking terminal
+ac-sessions/conversations/launcher.rs	build:b61abede run:1bbace9a	local launcher; tool version compared, build failures shown in the invoking terminal
 ac-delivery/delivery/hook/capability.rs	probe_escape:ce95095c	stdout compared with a fixed token into a bool in a host file
 ac-docs/docs/comments/node.rs	web_results:f5606232	local docs check; errors print in the invoking terminal
 ac-docs/docs/checkout.rs	git_output:1ea2a631	local docs check; committed text is measured

@@ -1,5 +1,6 @@
 use crate::memory::{acknowledged, now, observed, reminder_acknowledged, reminder_observed};
 use crate::storage;
+use ac_agents::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -15,6 +16,10 @@ pub fn folder(name: &str) -> Option<PathBuf> {
     Some(PathBuf::from(runtime).join("agent-company").join(name))
 }
 
+pub fn try_reply_file(directory: &str, session: &str) -> Option<FileLock> {
+    FileLock::attempt(reply_file(directory, session)?).ok()
+}
+
 pub fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
     let dir = folder(directory)?;
     storage::create_directory(&dir).ok()?;
@@ -27,7 +32,7 @@ pub fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
         .ok()
 }
 
-pub fn remember(mut file: fs::File, identity: &str) -> std::io::Result<bool> {
+pub fn remember(mut file: FileLock, identity: &str) -> std::io::Result<bool> {
     let mut previous = String::new();
     file.read_to_string(&mut previous)?;
     if previous == identity {
@@ -49,14 +54,11 @@ fn stop_limit(
     session: &str,
     identity: &str,
     unanswered: &[String],
-    later: &mut Option<(fs::File, String, Vec<String>)>,
+    later: &mut Option<(FileLock, String, Vec<String>)>,
 ) -> Limit {
-    let Some(mut file) = reply_file("reply-stop", session) else {
+    let Some(Ok(mut file)) = reply_file("reply-stop", session).map(FileLock::wait) else {
         return Limit::Tell;
     };
-    if file.lock().is_err() {
-        return Limit::Tell;
-    }
     let mut old = String::new();
     if file.read_to_string(&mut old).is_err() {
         return Limit::Tell;
@@ -107,7 +109,7 @@ fn replace(mut file: &fs::File, text: &str) -> std::io::Result<()> {
 }
 
 enum Memory {
-    Held(fs::File),
+    Held(FileLock),
     Busy,
     Unsaved,
 }
@@ -154,21 +156,17 @@ pub fn replay(receipt: &str) {
                 detail,
                 since,
             } => {
-                if let Some(file) =
-                    reply_file("reply-fault", &session).filter(|file| file.try_lock().is_ok())
-                {
+                if let Some(file) = try_reply_file("reply-fault", &session) {
                     acknowledge(&file, &channel, &kind, &detail, since);
                 }
             }
             Entry::Named(items) => {
-                let Some(mut file) = reply_file("reply-stop", &session) else {
+                let Some(Ok(mut file)) = reply_file("reply-stop", &session).map(FileLock::wait)
+                else {
                     continue;
                 };
                 let mut text = String::new();
-                if file.lock().is_err()
-                    || file.read_to_string(&mut text).is_err()
-                    || text.is_empty()
-                {
+                if file.read_to_string(&mut text).is_err() || text.is_empty() {
                     continue;
                 }
                 for item in items {
@@ -179,9 +177,7 @@ pub fn replay(receipt: &str) {
                 let _ = replace(&file, &text);
             }
             Entry::Hint { identity, since } => {
-                if let Some(file) =
-                    reply_file("reply-hint", &session).filter(|file| file.try_lock().is_ok())
-                {
+                if let Some(file) = try_reply_file("reply-hint", &session) {
                     acknowledge_hint(&file, &identity, since);
                 }
             }
@@ -201,8 +197,8 @@ pub struct Faults {
     stop: bool,
     silent: bool,
     session: String,
-    limit: RefCell<Option<(fs::File, String, Vec<String>)>>,
-    hint: RefCell<Option<(fs::File, String, u64)>>,
+    limit: RefCell<Option<(FileLock, String, Vec<String>)>>,
+    hint: RefCell<Option<(FileLock, String, u64)>>,
     entries: RefCell<Vec<Entry>>,
 }
 
@@ -210,8 +206,8 @@ impl Faults {
     pub fn observe(session: &str, stop: bool, silent: bool) -> Self {
         let memory = match reply_file("reply-fault", session) {
             None => Memory::Unsaved,
-            Some(file) => match file.try_lock() {
-                Ok(()) => Memory::Held(file),
+            Some(file) => match FileLock::attempt(file) {
+                Ok(file) => Memory::Held(file),
                 Err(fs::TryLockError::WouldBlock) => Memory::Busy,
                 Err(fs::TryLockError::Error(_)) => Memory::Unsaved,
             },
@@ -231,7 +227,7 @@ impl Faults {
         stop_limit(session, identity, unanswered, &mut self.limit.borrow_mut())
     }
 
-    pub fn hint(&self, mut file: fs::File, identity: &str, owed: bool) -> bool {
+    pub fn hint(&self, mut file: FileLock, identity: &str, owed: bool) -> bool {
         let mut previous = String::new();
         if file.read_to_string(&mut previous).is_err() {
             return false;
@@ -297,7 +293,7 @@ impl Faults {
     fn record(&self, kind: &str, details: &[String], absent_succeeded: bool) -> Vec<String> {
         let tell = !self.silent;
         let unsaved = || if tell { details.to_vec() } else { Vec::new() };
-        let mut file = match &self.memory {
+        let mut file: &fs::File = match &self.memory {
             Memory::Held(file) => file,
             Memory::Busy => return Vec::new(),
             Memory::Unsaved => return unsaved(),

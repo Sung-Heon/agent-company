@@ -1,5 +1,6 @@
 mod agents;
 pub mod copy;
+pub mod file_lock;
 pub mod frontmatter;
 pub mod host_output;
 pub mod provider;
