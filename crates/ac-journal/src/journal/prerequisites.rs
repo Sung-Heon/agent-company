@@ -28,7 +28,7 @@ pub fn named(db: &rusqlite::Connection, task: &Task) -> Result<Vec<Task>> {
         .flat_map(|w| &w.after)
         .map(|p| p.task.as_str())
         .collect();
-    super::store::query(
+    super::documents::query(
         db,
         "SELECT document FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
         [serde_json::to_string(&ids)?],
