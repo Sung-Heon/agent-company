@@ -1,5 +1,6 @@
 use super::{super::Workspace, EXPIRE, OWN, begun, pane, receiver, say, sql, until};
 use crate::hook_run::{check_warning, feed, hook, hook_for, hook_in, quiet, said, warned};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::process::Command;
 
@@ -260,7 +261,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     assert_eq!(spoken("Stop", json!({"stop_hook_active":true})), "");
     say(&w, "commander", &thread, "another");
     let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
-    file.lock().unwrap();
+    let file = FileLock::wait(file).unwrap();
     assert_eq!(said(pre()), "", "a concurrent reminder is in progress");
     drop(file);
     assert_eq!(serde_json::from_str::<Value>(&said(pre())).unwrap(), notice);

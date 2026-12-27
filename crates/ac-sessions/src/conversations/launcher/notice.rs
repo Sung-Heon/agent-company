@@ -1,4 +1,5 @@
 use crate::memory;
+use ac_agents::file_lock::FileLock;
 use sha2_10::{Digest, Sha256};
 use std::{
     env, fs,
@@ -49,21 +50,21 @@ fn memory(
     session: Option<&str>,
     kind: &str,
     create: bool,
-) -> Option<(fs::File, String)> {
+) -> Option<(FileLock, String)> {
     let session = session.filter(|s| !s.is_empty())?;
     let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
     let path = fault_path(&runtime, provider, session, checkout, kind);
     if create {
         fs::create_dir_all(path.parent()?).ok()?;
     }
-    let mut file = fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(create)
         .truncate(false)
         .open(&path)
         .ok()?;
-    file.lock().ok()?;
+    let mut file = FileLock::wait(file).ok()?;
     let mut old = String::new();
     file.read_to_string(&mut old).ok()?;
     Some((file, old))

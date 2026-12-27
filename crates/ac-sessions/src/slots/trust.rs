@@ -3,6 +3,7 @@ use super::{
     Result, generated,
     settings::{count, root},
 };
+use ac_agents::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -133,8 +134,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     fs::create_dir_all(&root)?;
     let root = fs::canonicalize(root)?;
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME is required")?);
-    let lock = fs::File::create(root.join("trust.lock"))?;
-    lock.lock()?;
+    let _lock = FileLock::wait(fs::File::create(root.join("trust.lock"))?)?;
     let machine = machine()?;
     let mut state: State = match fs::read(root.join("trust.json")) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,

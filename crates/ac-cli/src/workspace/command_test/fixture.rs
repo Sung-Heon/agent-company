@@ -2,6 +2,7 @@
 pub mod executable;
 
 use super::{overlord::Overlord, server::Workspace, success};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -324,15 +325,14 @@ fn a_stopped_server_leaves_its_store_free_after_its_last_child_lets_go() {
     let mut w = Workspace::empty();
     std::fs::create_dir_all(&w.store).unwrap();
     let path = w.store.join("controller.lock");
-    let child_copy = std::fs::File::create(&path).unwrap();
-    child_copy.lock().unwrap();
+    let child_copy = FileLock::wait(std::fs::File::create(&path).unwrap()).unwrap();
     w.server = Some(Command::new("sleep").arg("60").spawn().unwrap());
     let child = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(500));
         drop(child_copy);
     });
     w.stop();
-    std::fs::File::open(&path).unwrap().try_lock().unwrap();
+    FileLock::attempt(std::fs::File::open(&path).unwrap()).unwrap();
     child.join().unwrap();
 }
 

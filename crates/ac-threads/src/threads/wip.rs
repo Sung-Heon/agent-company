@@ -1,22 +1,24 @@
 use super::{
     Result,
-    generated::wip_room,
     types::{Command, Request},
 };
-use crate::journal::types::{Mission, Task};
+use crate::journal::{
+    generated::{goal_closed, wip_room},
+    types::{Mission, Task},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
 /// The default open-goal WIP limit of a store that never stored one.
-pub(crate) const DEFAULT_LIMIT: u64 = 5;
+const DEFAULT_LIMIT: u64 = 5;
 /// The smallest limit the commander may set.
-pub(crate) const MIN_LIMIT: u64 = 1;
+const MIN_LIMIT: u64 = 1;
 /// The largest limit the commander may set.
-pub(crate) const MAX_LIMIT: u64 = 100;
+const MAX_LIMIT: u64 = 100;
 const KEY: &str = "max_open_goals";
 
 /// The stored open-goal WIP limit, or the default when no row is stored yet.
-pub(crate) fn limit(db: &Connection) -> Result<u64> {
+pub fn limit(db: &Connection) -> Result<u64> {
     let stored: Option<i64> = db
         .query_row(
             "SELECT value FROM workspace_settings WHERE key=?1",
@@ -28,7 +30,7 @@ pub(crate) fn limit(db: &Connection) -> Result<u64> {
 }
 
 /// Open goals counted from the journal: a mission whose work is not closed is open.
-pub(crate) fn open_count(db: &Connection) -> Result<u64> {
+pub fn open_count(db: &Connection) -> Result<u64> {
     Ok(open_goals(db)?.0)
 }
 
@@ -52,7 +54,7 @@ fn open_goals(db: &Connection) -> Result<(u64, Vec<String>)> {
             .copied()
             .flatten()
             .map(|row| row.outcome);
-        if !super::generated::goal_closed(outcome, &phases) {
+        if !goal_closed(outcome, &phases) {
             open += 1;
             if !phases.is_empty() && crate::journal::generated::work_finished(&phases) {
                 awaiting.push(mission.id.clone());
@@ -93,9 +95,8 @@ pub struct Wip {
 
 /// The snapshot view of the limit: how many goals are open, the limit, and whether
 /// a new goal is now refused.
-pub fn view(db: &Connection, goals: &[super::Goal]) -> Result<Wip> {
+pub fn view(db: &Connection, open: u64) -> Result<Wip> {
     let limit = limit(db)?;
-    let open = goals.iter().filter(|goal| !goal.closed).count() as u64;
     Ok(Wip {
         max_open_goals: limit,
         open_goals: open,
@@ -104,7 +105,7 @@ pub fn view(db: &Connection, goals: &[super::Goal]) -> Result<Wip> {
 }
 
 /// Set the limit; the commander alone may call this, with a reason.
-pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<serde_json::Value> {
+pub(crate) fn execute(db: &Connection, request: &Request, at: &str) -> Result<serde_json::Value> {
     let Command::Wip { limit, reason } = &request.command else {
         return Err("A WIP operation is required".into());
     };

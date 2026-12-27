@@ -1,5 +1,6 @@
 use super::{Result, generated::launch_hook};
 use crate::fault::{RECEIPT, replay};
+use ac_agents::file_lock::FileLock;
 use std::{
     env,
     fs::{self, File, Permissions},
@@ -350,8 +351,7 @@ pub(super) fn build() -> Result<()> {
         return Err("hook generations must belong to this checkout".into());
     }
     fs::create_dir_all(GENERATIONS)?;
-    let lock = File::create(".tools/context-build.lock")?;
-    lock.lock()?;
+    let _lock = FileLock::wait(File::create(".tools/context-build.lock")?)?;
     let before = sources()?;
     if let Ok(dir) = selected()
         && verified(&dir).unwrap_or(false)
@@ -366,7 +366,7 @@ pub(super) fn build() -> Result<()> {
         .and_then(|n| n.parse::<u64>().ok())
         .is_some_and(|n| n > 6144)
         && let Ok(lock) = File::create("target/tests.lock")
-        && lock.try_lock().is_ok()
+        && let Ok(_lock) = FileLock::attempt(lock)
     {
         let _ = Command::new("cargo")
             .args(["clean", "-p", "ac-cli"])

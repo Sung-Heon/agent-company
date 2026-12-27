@@ -1,6 +1,7 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
 use super::{Result, client, generated, holdings, ledger, pass::pass, sweep};
 use crate::{authority, journal::prerequisites, storage, threads};
+use ac_agents::file_lock::FileLock;
 use serde_json::json;
 use std::{fs, path::Path, time::Duration};
 
@@ -19,9 +20,9 @@ pub(super) fn tick(
     key: &Path,
 ) -> Result<Option<Duration>> {
     let lock = fs::File::create(store.join("worker-resume.lock"))?;
-    if lock.try_lock().is_err() {
+    let Ok(_lock) = FileLock::attempt(lock) else {
         return Ok(Some(TICK));
-    }
+    };
     let db = storage::read_database(&store.join("journal.sqlite3"))?;
     let view = client::json_call(endpoint, key, client::RESUME, None)?;
     let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;

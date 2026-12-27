@@ -12,6 +12,7 @@ use crate::{
     client, credentials, storage,
     worker::{reclaim, seat::LandingLoad, seat_settings, trust_alert, view::named, view::source},
 };
+use ac_agents::file_lock::FileLock;
 use controller::Controller;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
@@ -246,8 +247,7 @@ fn answer(root: &Path, endpoint: &str, host: &str, landing: LandingLoad) -> Resu
     // Never wait for a peer to send its request while holding the controller's seat lock.
     let request: Request = input()?;
     client::patrol();
-    let lock = fs::File::create(root.join("worker-seat.lock"))?;
-    lock.lock()?;
+    let _seat = FileLock::wait(fs::File::create(root.join("worker-seat.lock"))?)?;
     let _launch = holdings::serialize_launches(root)?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let (main, key) = credentials::main_key(root)?.ok_or("No current main")?;

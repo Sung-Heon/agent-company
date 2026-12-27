@@ -1,4 +1,4 @@
-use super::Result;
+use super::{Result, file_lock::FileLock};
 use rustix::process::{Pid, Signal, kill_process_group};
 use std::{
     fs,
@@ -41,7 +41,7 @@ const GRACE: Duration = Duration::from_secs(5);
 
 pub struct Scratch {
     directory: tempfile::TempDir,
-    _owner: fs::File,
+    _owner: FileLock,
 }
 
 impl Scratch {
@@ -58,8 +58,7 @@ impl Scratch {
             )
             .into());
         }
-        let claims = fs::File::open(&parent)?;
-        claims.lock()?;
+        let _claims = FileLock::wait(fs::File::open(&parent)?)?;
         for entry in fs::read_dir(&parent)? {
             let entry = entry?;
             if !entry.file_name().to_string_lossy().starts_with(PREFIX)
@@ -79,8 +78,7 @@ impl Scratch {
             .prefix(PREFIX)
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(&parent)?;
-        let owner = fs::File::open(directory.path())?;
-        owner.lock()?;
+        let owner = FileLock::wait(fs::File::open(directory.path())?)?;
         Ok(Self {
             directory,
             _owner: owner,
@@ -99,7 +97,7 @@ impl Scratch {
 }
 
 fn remove_unowned(path: &Path) -> std::io::Result<()> {
-    if fs::File::open(path)?.try_lock().is_ok() {
+    if FileLock::attempt(fs::File::open(path)?).is_ok() {
         remove_tree(path)?;
     }
     Ok(())

@@ -27,13 +27,17 @@ pub mod supervisor;
 #[cfg(test)]
 mod tests;
 
-use crate::{Result, journal::oid, types::Request};
+use crate::{
+    Result,
+    commands::{Opening, Settled},
+    journal::oid,
+};
+use ac_agents::file_lock::FileLock;
 use ac_agents::runner::{
     self, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{fs::OpenOptions, path::Path};
 
 /// The controller must obtain these from the currently delivered report, never from HEAD or prose.
@@ -48,18 +52,8 @@ struct Work {
 #[derive(Clone, Copy)]
 pub struct Application<'a> {
     pub root: &'a Path,
-    pub execute: fn(&Connection, &Path, &Request, &str) -> Result<Value>,
+    pub execute: for<'r> fn(&Connection, &Path, &'r Opening) -> Result<Settled<'r>>,
     pub stage: screens::Stage,
-}
-
-struct LandingLock(std::fs::File);
-
-impl Drop for LandingLock {
-    fn drop(&mut self) {
-        // A concurrent fork can retain the open file description until exec.
-        // End this pass's lock even while that duplicate remains open.
-        let _ = self.0.unlock();
-    }
 }
 
 fn lock_file(store: &Path) -> Result<std::fs::File> {
@@ -71,9 +65,7 @@ fn lock_file(store: &Path) -> Result<std::fs::File> {
         .open(store.join("landing.lock"))?)
 }
 
-fn lock(store: &Path) -> Result<LandingLock> {
-    let lock = lock_file(store)?;
-    lock.try_lock()
-        .map_err(|_| "another landing pass holds the store lock")?;
-    Ok(LandingLock(lock))
+fn lock(store: &Path) -> Result<FileLock> {
+    Ok(FileLock::attempt(lock_file(store)?)
+        .map_err(|_| "another landing pass holds the store lock")?)
 }

@@ -70,7 +70,7 @@ fn nonblank_outcome(value: &Option<String>, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+pub(crate) fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     match &request.command {
         Command::Promise {
             thread,
@@ -367,7 +367,7 @@ pub fn reasoned(reason: Option<&str>) -> bool {
 }
 
 /// Bound outcomes are checked on writes. The schedule owns unbound deadlines.
-pub fn mark_overdue(db: &Connection, at: &str) -> Result<()> {
+pub(crate) fn mark_overdue(db: &Connection, at: &str) -> Result<()> {
     db.execute(
         "UPDATE workspace_promises SET notified_at=?1 WHERE outcome_kind IS NOT NULL AND resolution IS NULL AND notified_at IS NULL AND CAST(strftime('%s',deadline) AS INTEGER) < CAST(strftime('%s',?1) AS INTEGER)",
         [at],
@@ -428,7 +428,7 @@ fn report_anchor(
     Ok(Some((report.clone(), named_report.commit.clone())))
 }
 
-pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+pub(crate) fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let Command::Comment {
         thread,
         body,

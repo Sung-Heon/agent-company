@@ -1,5 +1,6 @@
 use super::{Workspace, git, wait, workspace};
 use crate::upgrade_test::{fixture_link, installer};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -320,7 +321,8 @@ fn block_recheck_allows_writes_and_discards_a_replaced_report_owner_or_base() {
             root.join("fetch-paused").exists()
         });
         let lane = fs::File::open(w.store.join("landing.lock")).unwrap();
-        assert!(lane.try_lock().is_err());
+        let attempt = || FileLock::attempt(lane.try_clone().unwrap()).ok();
+        assert!(attempt().is_none());
         let task = "ws-request-task";
         let mut moved = None;
         match change {
@@ -371,7 +373,10 @@ fn block_recheck_allows_writes_and_discards_a_replaced_report_owner_or_base() {
             assert!(repair().unwrap().contains(&format!("on {moved} at")));
             continue;
         }
-        wait(&root, "blocker rechecked", || lane.try_lock().is_ok());
+        let held = std::cell::OnceCell::new();
+        wait(&root, "blocker rechecked", || {
+            attempt().is_some_and(|lock| held.set(lock).is_ok())
+        });
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         let retried: bool = db
             .query_row(

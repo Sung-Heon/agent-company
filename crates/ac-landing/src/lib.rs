@@ -7,13 +7,13 @@ use ac_delivery::delivery;
 use ac_journal::journal;
 use ac_sessions::slots;
 use ac_threads::threads::{
-    self, authority, conversation, credentials, drafts, generated, lifecycle, messages,
+    self, authority, commands, conversation, credentials, generated, lifecycle, messages,
     repositories, session_list, task_time, types,
 };
 use ac_worker::{client, worker};
 
 #[cfg(test)]
-use ac_threads::threads::{amendments, promises};
+use ac_threads::threads::amendments;
 
 #[cfg(test)]
 #[path = "../../ac-agents/src/testing/lean.rs"]

@@ -1,10 +1,11 @@
 use super::cron_observe::{Host, Observe};
 use super::cron_work::Stopped;
 use super::{Result, slots, wake_files};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, path::Path};
 
-pub(super) fn lock() -> Result<fs::File> {
+pub(super) fn lock() -> Result<FileLock> {
     let root = slots::root()?;
     fs::create_dir_all(&root)?;
     let file = fs::OpenOptions::new()
@@ -13,8 +14,7 @@ pub(super) fn lock() -> Result<fs::File> {
         .create(true)
         .truncate(false)
         .open(root.join("cron.lock"))?;
-    file.lock()?;
-    Ok(file)
+    Ok(FileLock::wait(file)?)
 }
 
 fn branch(tree: &Path) -> Result<String> {

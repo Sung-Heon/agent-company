@@ -60,7 +60,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             worker::holdings::starts(root, &journal),
             &mains,
         );
-        let wip = wip::view(tx, &goals)?;
+        let wip = wip::view(tx, goals.iter().filter(|g| !g.closed).count() as u64)?;
         let ready = journal
             .tasks
             .iter()

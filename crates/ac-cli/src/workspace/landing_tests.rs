@@ -1,6 +1,7 @@
 use super::store;
 use crate::storage;
 use ac_agents::Result;
+use ac_agents::file_lock::FileLock;
 use ac_landing::landing::{handoff::settle, queue::Scope};
 use ac_worker::worker::{holdings, resume};
 use rusqlite::{Connection, params};
@@ -402,7 +403,7 @@ fn the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart() {
         }
         let probe = std::fs::File::create(f.root.join("worker-launch.lock")).unwrap();
         assert!(
-            probe.try_lock().is_err(),
+            FileLock::attempt(probe).is_err(),
             "handoff must hold the worker launch lock while reading final holders"
         );
         Ok(fresh.clone())
@@ -416,7 +417,7 @@ fn the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart() {
     );
     let probe = std::fs::File::create(f.root.join("worker-launch.lock")).unwrap();
     assert!(
-        probe.try_lock().is_ok(),
+        FileLock::attempt(probe).is_ok(),
         "the handoff releases the launch lock after the decision"
     );
 }

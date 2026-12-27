@@ -145,7 +145,7 @@ pub(crate) fn outcome_read(
 /// is an evidenced close, never a silent one. The promise bound by this very
 /// write (create or rebind) is skipped: fixing a condition rejudges it without
 /// closing it, and the new condition takes effect on the next write.
-pub fn close_matching_outcomes(db: &Connection, at: &str, skip: Option<&str>) -> Result<()> {
+pub(crate) fn close_matching_outcomes(db: &Connection, at: &str, skip: Option<&str>) -> Result<()> {
     let mut stmt = db.prepare("SELECT p.id,c.thread,c.actor,p.outcome_kind,p.outcome_reference,p.outcome_phase FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL AND p.outcome_kind IS NOT NULL AND p.outcome_reference IS NOT NULL ORDER BY c.sequence")?;
     let candidates = stmt.query_map([], |r| {
         Ok((

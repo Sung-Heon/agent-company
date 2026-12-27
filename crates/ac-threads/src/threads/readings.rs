@@ -38,7 +38,7 @@ pub fn subjects(named: &[&str]) -> Result<()> {
 /// Removes the actor's named readings without touching the others, and settles occurrences.
 /// A subject that is not reported is simply gone; retracting one that was never there removes
 /// nothing and still settles, so a retry is harmless.
-pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+pub(crate) fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let Command::Retract {
         subjects: wanted,
         report_sequence: expected,
@@ -98,7 +98,7 @@ pub fn report_sequence(db: &Connection, reporter: &str) -> Result<Option<u64>> {
 }
 
 /// End only the report the manager saw, even if the next report has the same time.
-pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+pub(crate) fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let Command::EndReporter {
         reporter,
         report_sequence: expected,
@@ -142,7 +142,7 @@ pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Valu
 
 /// Replaces the actor's standing readings with the reported set. A subject keeps its `since`
 /// while its level is unchanged, and a subject left out of the set is no longer reported.
-pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+pub(crate) fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let Command::Observe {
         valid_seconds,
         unknown_seconds,
