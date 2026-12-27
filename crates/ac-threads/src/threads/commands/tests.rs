@@ -2,6 +2,7 @@ use super::*;
 use crate::{journal, storage, threads};
 
 mod amended;
+mod guarded;
 mod owing;
 mod promised;
 mod retracted;
@@ -92,6 +93,15 @@ impl Store {
     fn source(&self) -> Value {
         let digest = self.text("SELECT digest FROM workspace_comments WHERE id='intent'");
         json!({"session":"ac.workspace","event":"intent","snapshot":digest})
+    }
+
+    fn goal(&self, thread: &str) -> Value {
+        let interpret = json!({"operation":"interpret","thread":thread,"basis":self.basis(thread),"mission":null,"mission_revision":null,"title":"First use works","intent":"Make the actual conversation journey usable without per-case operator dispatch.","source":self.source(),"reason":"Interpret the preserved standing intent"});
+        self.apply("goal", "worker-a", interpret)["result"]["object"].clone()
+    }
+
+    fn work(&self, thread: &str, mission: &Value) -> Value {
+        json!({"operation":"work","thread":thread,"basis":self.basis(thread),"mission":mission,"mission_revision":1,"title":"Repair the observed journey","requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-b","session":null})
     }
 
     fn basis(&self, thread: &str) -> Value {

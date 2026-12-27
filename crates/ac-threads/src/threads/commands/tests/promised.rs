@@ -52,10 +52,8 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
     assert_eq!(shown(&w)["promises"][0]["overdue"], false);
     w.apply("outcome-answer", "worker-a", json!({"operation":"message_outcome","thread":main,"source":"intent","kind":"answered","reference":"promise-one"}));
     w.reject("outcome-human", "worker-a", json!({"operation":"message_outcome","thread":main,"source":"intent","kind":"declined","reference":"intent"}));
-    let interpret = json!({"operation":"interpret","thread":main,"basis":w.basis(&main),"mission":null,"mission_revision":null,"title":"First use works","intent":"Make the actual conversation journey usable without per-case operator dispatch.","source":w.source(),"reason":"Interpret the preserved standing intent"});
-    let mission = w.apply("goal", "worker-a", interpret)["result"]["object"].clone();
-    let work = || json!({"operation":"work","thread":main,"basis":w.basis(&main),"mission":mission,"mission_revision":1,"title":"Repair the observed journey","requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-b","session":null});
-    let task = w.apply("work", "worker-a", work())["result"]["object"].clone();
+    let mission = w.goal(&main);
+    let task = w.apply("work", "worker-a", w.work(&main, &mission))["result"]["object"].clone();
     w.apply("outcome-work", "worker-a", json!({"operation":"message_outcome","thread":main,"source":"intent","kind":"work","reference":task}));
     let reply = |body: &str, source: &str, reason: Value| json!({"operation":"comment","thread":main,"body":body,"in_reply_to":source,"outcome":"declined","reason":reason});
     w.apply(
@@ -69,7 +67,7 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
         "worker-a",
         reply("Rolled back.", "direct-reply", json!("Not a request.")),
     );
-    let mut command = work();
+    let mut command = w.work(&main, &mission);
     command["in_reply_to"] = json!("intent");
     let direct = w.apply("direct-work", "worker-a", command)["result"]["object"].clone();
     let outcomes = shown(&w)["message_outcomes"].clone();
