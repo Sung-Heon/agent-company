@@ -58,6 +58,7 @@ function parseCredit(wrapper: unknown) {
     fresh: row.fresh === true,
     observedAt: number(row.observed_at),
     error: textOrNull(row.error),
+    state: textOrNull(row.state),
     snapshot,
   };
 }
@@ -89,7 +90,6 @@ function elapsed(at: number, now: number) {
 
 export type Account = Limits['accounts'][number];
 export type Credit = Limits['credits'][number];
-type CreditSnapshot = NonNullable<Credit['snapshot']>;
 
 export function condition(a: Account, now: number, failed: boolean) {
   if (a.windows.some(w => w.resetsAt && w.resetsAt * 1000 <= now)) return 'Reset passed';
@@ -127,25 +127,8 @@ export function creditStale(c: Credit, now: number, failed: boolean) {
   return failed || !c.fresh || elapsed(c.observedAt, now) || elapsed(c.checked, now);
 }
 
-function usableModelCredits(snapshot: CreditSnapshot, now: number) {
-  return snapshot.modelCredits.filter(m => m.expiresAt > now && m.remainingMicros > 0);
-}
-
-function limitExhausted(snapshot: CreditSnapshot, now: number) {
-  const limit = snapshot.spendingLimit;
-  return limit?.enforcement === 'hard'
-    && [limit.daily, limit.weekly, limit.monthly].some(w => !!w && w.remainingMicros === 0 && w.resetsAt > now);
-}
-
-function hasCredit(snapshot: CreditSnapshot, now: number) {
-  return snapshot.availableMicros > 0 || usableModelCredits(snapshot, now).length > 0;
-}
-
 export function creditLabel(c: Credit, now: number, failed: boolean) {
   if (creditStale(c, now, failed)) return 'Stale';
   if (c.error) return creditError(c.error);
-  if (!c.snapshot) return 'No reading';
-  if (c.snapshot.keyStatus === 'suspended') return 'Suspended';
-  if (c.snapshot.keyStatus !== 'active' || !hasCredit(c.snapshot, now)) return 'No credit';
-  return limitExhausted(c.snapshot, now) ? 'Limit exhausted' : 'Active';
+  return c.state ?? 'No reading';
 }

@@ -78,6 +78,16 @@ pub(in crate::worker) struct Snapshot {
     pub spending_limit: Option<SpendingLimit>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub(in crate::worker) enum Standing {
+    Suspended,
+    #[serde(rename = "No credit")]
+    NoCredit,
+    #[serde(rename = "Limit exhausted")]
+    LimitExhausted,
+    Active,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reading {
@@ -92,12 +102,30 @@ impl Reading {
     }
 
     pub(in crate::worker) fn has_balance(&self, model: Option<&str>, now: u64) -> Option<bool> {
+        Some(self.standing(model, now)? == Standing::Active)
+    }
+
+    pub(in crate::worker) fn best(&self, models: &[String], now: u64) -> Option<Standing> {
+        let each = models.iter().map(|model| self.standing(Some(model), now));
+        each.max().unwrap_or_else(|| self.standing(None, now))
+    }
+
+    fn standing(&self, model: Option<&str>, now: u64) -> Option<Standing> {
         if self.error.is_some() || !self.fresh(now) {
             return None;
         }
         let snapshot = self.snapshot.as_ref()?;
         if snapshot.key_status != KeyStatus::Active {
-            return Some(false);
+            return Some(Standing::Suspended);
+        }
+        let credit = snapshot.available_balance_micros > 0
+            || snapshot.model_credits.iter().any(|c| {
+                c.remaining_micros > 0
+                    && c.expires_at > now
+                    && model.is_some_and(|m| c.models.iter().any(|p| applies(p, m)))
+            });
+        if !credit {
+            return Some(Standing::NoCredit);
         }
         if let Some(limit) = &snapshot.spending_limit
             && limit.enforcement == Enforcement::Hard
@@ -106,16 +134,9 @@ impl Reading {
                 .flatten()
                 .any(|w| w.remaining_micros <= 0)
         {
-            return Some(false);
+            return Some(Standing::LimitExhausted);
         }
-        Some(
-            snapshot.available_balance_micros > 0
-                || snapshot.model_credits.iter().any(|c| {
-                    c.remaining_micros > 0
-                        && c.expires_at > now
-                        && model.is_some_and(|m| c.models.iter().any(|p| applies(p, m)))
-                }),
-        )
+        Some(Standing::Active)
     }
 
     fn failed(observed_at: u64, error: Error) -> Self {

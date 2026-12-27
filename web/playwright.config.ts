@@ -40,10 +40,10 @@ function screens(data: Workspace) {
 function measure(page: Page) {
   return page.evaluate(() => {
     // Conversation prose is the person's words; the product rules bind the
-    // board chrome around them, so read the chrome without the post-its, pane
-    // and message bodies.
+    // board chrome around them, so read the chrome without the post-its, pane,
+    // message and promise bodies.
     const clone = document.body.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll('.note, .pane, .canvas, .message').forEach(el => el.remove());
+    clone.querySelectorAll('.note, .pane, .canvas, .message, [data-promise] a').forEach(el => el.remove());
     // A condition line's text is written content (it may quote a banned number
     // as its subject); the unsourced-numbers rule binds the generated chrome
     // around conditions, not the quoted text inside them.

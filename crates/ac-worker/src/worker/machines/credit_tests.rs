@@ -70,6 +70,51 @@ fn suspended_zero_credit_line_and_missing_records_are_distinct() {
 }
 
 #[test]
+fn a_start_needs_credit_for_an_enabled_model_and_no_spent_hard_limit() {
+    let at = 1_000_000;
+    let judged = |change: fn(&mut Snapshot), models: &[&str]| {
+        let mut snapshot = parse_snapshot(body().as_bytes()).unwrap();
+        change(&mut snapshot);
+        let snapshot = Some(snapshot);
+        let models: Vec<_> = models.iter().map(|model| (*model).to_owned()).collect();
+        let reading = Reading {
+            observed_at: at,
+            error: None,
+            snapshot,
+        };
+        let best = reading.best(&models, at);
+        let starts = models
+            .iter()
+            .any(|m| reading.has_balance(Some(m), at) == Some(true));
+        assert_eq!(best == Some(Standing::Active), starts);
+        best.unwrap()
+    };
+    let spent = |s: &mut Snapshot| {
+        let daily = s.spending_limit.as_mut().unwrap().daily.as_mut().unwrap();
+        (daily.remaining_micros, daily.resets_at) = (0, 999_999);
+    };
+    let soft = |s: &mut Snapshot| {
+        let limit = s.spending_limit.as_mut().unwrap();
+        limit.enforcement = Enforcement::Soft;
+        limit.daily.as_mut().unwrap().remaining_micros = 0;
+    };
+    let empty = |s: &mut Snapshot| s.available_balance_micros = 0;
+    let expired = |s: &mut Snapshot| {
+        s.available_balance_micros = 0;
+        s.model_credits[0].expires_at = 1_000_000;
+    };
+    let suspended = |s: &mut Snapshot| s.key_status = KeyStatus::Suspended;
+    assert_eq!(judged(|_| (), &["none/x"]), Standing::Active);
+    assert_eq!(judged(spent, &["deepseek/x"]), Standing::LimitExhausted);
+    assert_eq!(judged(soft, &["deepseek/x"]), Standing::Active);
+    assert_eq!(judged(empty, &["deepseek/x"]), Standing::Active);
+    assert_eq!(judged(empty, &["none/x", "other/x"]), Standing::Active);
+    assert_eq!(judged(empty, &["none/x"]), Standing::NoCredit);
+    assert_eq!(judged(expired, &["deepseek/x"]), Standing::NoCredit);
+    assert_eq!(judged(suspended, &["deepseek/x"]), Standing::Suspended);
+}
+
+#[test]
 fn malformed_and_inconsistent_responses_are_rejected() {
     let mut padded = body().into_bytes();
     padded.resize(LIMIT, b' ');
