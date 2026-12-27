@@ -1,4 +1,5 @@
-use super::{Result, command, run};
+use super::phase::phase;
+use super::process::{Result, command, run};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -166,6 +167,10 @@ fn found(root: &str) -> Result<Vec<String>> {
 }
 
 pub(super) fn check() -> Result {
+    phase("File cycles", none)
+}
+
+fn none() -> Result {
     let found = std::thread::scope(|scope| {
         let tools = scope.spawn(|| found("tools"));
         let product = found(".");

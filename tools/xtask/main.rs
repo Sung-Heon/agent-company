@@ -130,7 +130,7 @@ fn dispatch(args: &[&str]) -> Result {
             web::browser(&[&["install"][..], flags, &["chromium"]].concat())
         }
         ["webkit-phone"] => web::webkit(),
-        ["cycles"] => phase("File cycles", cycles::check),
+        ["cycles"] => cycles::check(),
         ["web-lint"] => web::lint_only(),
         ["web-checks"] => web::checks(),
         ["suites", ..] if env::consts::OS != "linux" => {
@@ -177,7 +177,8 @@ fn dispatch(args: &[&str]) -> Result {
         ["ci-rust"] => rust_parts::verify(),
         ["ci-static"] => phase("Rust format", checks::format_rust)
             .and_then(|()| phase("Context hook", checks::context))
-            .and_then(|()| phase("Clippy", checks::clippy)),
+            .and_then(|()| phase("Clippy", checks::clippy))
+            .and_then(|()| cycles::check()),
         ["ci-docs"] => pins::ci_docs().and_then(|()| verify::verify_docs(true)),
         ["ci-web"] => web::hosted(),
         ["--help" | "-h"] => {

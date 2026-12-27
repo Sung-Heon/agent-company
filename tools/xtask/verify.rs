@@ -4,8 +4,8 @@ use super::overlap::all;
 use super::phase::phase;
 use super::process::{Result, ac, clean_tree, command, git, run, slot};
 use super::{
-    ci, formal, generated, hook, lanes, main_receiver, overlap, overlord, passed, pins, platform,
-    prepare, reuse, rust_parts, scope, suites, web,
+    ci, cycles, formal, generated, hook, lanes, main_receiver, overlap, overlord, passed, pins,
+    platform, prepare, reuse, rust_parts, scope, suites, web,
 };
 use std::{
     env, fs,
@@ -146,7 +146,12 @@ fn tested(overlap: bool, budget: usize, binary: &str, built: Vec<rust_parts::Bui
     };
     all(
         overlap && cfg!(target_os = "linux"),
-        vec![Box::new(tests), Box::new(daemon), Box::new(checks)],
+        vec![
+            Box::new(tests),
+            Box::new(daemon),
+            Box::new(checks),
+            Box::new(cycles::check),
+        ],
     )
 }
 
