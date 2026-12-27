@@ -77,12 +77,6 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn committed(&self, receipt: Value) -> Result<Value> {
-        self.mark(Mark::Refresh).map_err(|e| uncertain::ReceiptUncertain(
-            format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
-        Ok(receipt)
-    }
-
     // data_version is comparable only on the same connection. Never write
     // through this handle or keep a transaction open across observations.
     pub(super) fn revision(&self) -> Option<i64> {

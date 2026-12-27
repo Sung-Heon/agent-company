@@ -140,7 +140,7 @@ pub(super) async fn connect(
         }
         let command = json!({"operation":"assign","thread":choice.thread,"generation":generation,
             "expected":null,"session":session,"reason":"The commander connected this terminal session."});
-        app.committed(apply("connect", command, Some(connection::ORIGIN))?)
+        apply("connect", command, Some(connection::ORIGIN))
     })
     .await
 }
