@@ -208,18 +208,22 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
     let mut by = None;
     let mut held: Vec<String> = Vec::new();
     for p in holds(task).flat_map(|w| &w.after) {
-        let (text, owner) = match standing(p, lookup(&p.task)) {
+        let found = lookup(&p.task);
+        let name = found
+            .and_then(|task| task.revisions.last())
+            .map_or(p.task.as_str(), |revision| revision.title.as_str());
+        let (text, owner) = match standing(p, found) {
             Standing::Met => continue,
             Standing::Open(phase) => (
-                format!("waits for {} · {phase:?}", p.task),
+                format!("waits for {name} · {phase:?}"),
                 By::Task(p.task.clone()),
             ),
             Standing::Revised => (
-                format!("{} revised since the wait · main decides", p.task),
+                format!("{name} revised since the wait · main decides"),
                 By::Main,
             ),
-            Standing::Cancelled => (format!("{} cancelled · main decides", p.task), By::Main),
-            Standing::Missing => (format!("{} missing · main decides", p.task), By::Main),
+            Standing::Cancelled => (format!("{name} cancelled · main decides"), By::Main),
+            Standing::Missing => (format!("{name} missing · main decides"), By::Main),
         };
         if by.is_none() || owner == By::Main {
             by = Some(owner);

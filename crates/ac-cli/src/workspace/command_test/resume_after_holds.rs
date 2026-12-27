@@ -16,12 +16,12 @@ fn an_earlier_hold_outranks_a_later_prose_or_uncertain_wait_until_it_is_accepted
         "worker-a",
         wait(&w, draft, &p.draft_sortie, json!(null), false),
     );
-    let step = format!("Waits for {composer} · Running");
+    let step = "Waits for Repair the observed journey · Running";
     assert_eq!(standing(&w, draft), step);
     let row = goal_row(&w, draft);
     assert_eq!(
         row["why"],
-        step.as_str(),
+        step,
         "the earlier hold stays the reason: {row}"
     );
     company(&w, "standing-b", "worker-b");
