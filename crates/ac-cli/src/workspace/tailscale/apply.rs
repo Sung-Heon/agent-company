@@ -1,6 +1,7 @@
 use super::{
-    PlanRecord, PlanStatus, Result, policy,
-    tick::{Action, Candidate, key},
+    Result,
+    plan::{Action, Candidate, PlanRecord, PlanStatus, ask, key},
+    policy,
 };
 use crate::workspace::{
     messages, threads,
@@ -88,7 +89,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 command,
             };
             let before = super::super::push::outbox::start(&tx, root, &request.command);
-            super::ask(&tx, &request, &at)?;
+            ask(&tx, &request, &at)?;
             super::super::push::outbox::finish(&tx, root, before, &at);
         }
     }

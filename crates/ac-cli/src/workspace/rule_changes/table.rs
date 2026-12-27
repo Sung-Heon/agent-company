@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Value, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::{
@@ -6,11 +6,11 @@ use super::super::{
     rule_decision::{NO_RULES, TABLE_HEADER, fits_phone, width},
 };
 use super::words::*;
-use super::{Result, Samples};
 
+pub(super) type Result<T> = std::result::Result<T, String>;
+pub(super) type Samples = BTreeMap<String, Box<RawValue>>;
 type Rows = BTreeMap<String, Vec<Value>>;
 
-pub(super) const RESULT_WIDTH: usize = 270;
 const DETAIL_ROWS: usize = 12;
 const WHOLE_BYTES: usize = 4000;
 const LISTED_WIDTH: usize = 480;

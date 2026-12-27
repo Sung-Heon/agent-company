@@ -52,7 +52,7 @@ impl Confirmation {
             .pairs
             .iter()
             .filter(|pair| pair.previous_us >= 1_000)
-            .filter(|pair| pair.current_us as f64 / pair.previous_us as f64 > super::REGRESSION)
+            .filter(|pair| pair.current_us as f64 / pair.previous_us as f64 > REGRESSION)
             .count();
         let load = self
             .load_1
@@ -66,6 +66,7 @@ impl Confirmation {
     }
 }
 
+pub const REGRESSION: f64 = 1.5;
 const ROUNDS: usize = 3;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -129,10 +130,7 @@ fn load_one() -> Option<f64> {
 fn decided(pairs: &[Pair]) -> bool {
     let left = ROUNDS.saturating_sub(pairs.len());
     let ratio = |pair: &Pair| pair.current_us as f64 / pair.previous_us as f64;
-    let clear = pairs
-        .iter()
-        .filter(|pair| ratio(pair) > super::REGRESSION)
-        .count();
+    let clear = pairs.iter().filter(|pair| ratio(pair) > REGRESSION).count();
     left == 0 || pairs.iter().any(|pair| ratio(pair) <= 1.0) || clear + left < ROUNDS - 1
 }
 
@@ -168,11 +166,7 @@ fn classification(pairs: &[Pair]) -> (Option<f64>, bool) {
         .collect();
     let reproduced = ratio.is_some()
         && paired.iter().all(|ratio| *ratio > 1.0)
-        && paired
-            .iter()
-            .filter(|ratio| **ratio > super::REGRESSION)
-            .count()
-            >= ROUNDS - 1;
+        && paired.iter().filter(|ratio| **ratio > REGRESSION).count() >= ROUNDS - 1;
     (ratio, reproduced)
 }
 

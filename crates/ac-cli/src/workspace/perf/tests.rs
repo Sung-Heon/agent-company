@@ -1,17 +1,11 @@
 use super::*;
 
 fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
-    append_sample(
-        store,
-        revision,
-        ms,
-        origin,
-        Some(timing::Build::fixture(true)),
-    )
+    append_sample(store, revision, ms, origin, Some(Build::fixture(true)))
 }
 
 fn unreproduced(store: &Path, revision: &str, ms: f64) {
-    let build = Some(timing::Build::fixture(false));
+    let build = Some(Build::fixture(false));
     append_sample(store, revision, ms, None, build).unwrap();
 }
 
