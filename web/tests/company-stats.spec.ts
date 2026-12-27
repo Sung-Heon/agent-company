@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { message, open, pane, started } from './comment-fixture.ts';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, recordState } from './workspace-fixture.ts';
 import { workspaceAccessKey, type Workspace } from '../src/page/workspace.ts';
 import type { HomeBlock } from '../src/board/board.ts';
 import type { Machine } from '../src/worker/readiness.ts';
@@ -577,13 +577,10 @@ test.describe('Browser timings', () => {
 		const f = await started(page);
 		try {
 			await expect(await index(page)).toContainText('First view · 0 samples · Not measured yet');
-			await page.goto('about:blank');
-			const reads: string[] = [];
+			const reads = await recordState(page);
 			let delay = 0;
 			await page.route('**/api/state', async route => {
-				const view = route.request().headers()['ac-view'];
-				reads.push(view);
-				if (view === 'first' && delay) await new Promise(done => setTimeout(done, delay));
+				if (route.request().headers()['ac-view'] === 'first' && delay) await new Promise(done => setTimeout(done, delay));
 				await route.continue();
 			});
 			const root = f.origin + '/agent-company/';
@@ -591,7 +588,7 @@ test.describe('Browser timings', () => {
 				await page.goto(root);
 				await expect(page.locator('.first-read button')).toBeEnabled();
 				await frames(page);
-				expect([...new Set(reads)]).toEqual(['first']);
+				expect([...new Set(reads.map(read => read.view))]).toEqual(['first']);
 			}
 			await f.whole(page);
 			await f.zoom(page);

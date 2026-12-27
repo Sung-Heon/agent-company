@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { Fixture, pauseClock } from './workspace-fixture.ts';
+import { Fixture, pauseClock, watchState } from './workspace-fixture.ts';
 
 async function pushBrowser(page: Page) {
   await page.addInitScript(() => {
@@ -542,8 +542,7 @@ test.describe('push notification open', () => {
       expect(beforeDraft.body).toBe('A하');
       expect(beforeDraft.images).toHaveLength(1);
       const beforeNode = await field.elementHandle();
-      let secondReads = 0;
-      second.on('request', request => { if (request.url().endsWith('/api/state')) secondReads++; });
+      const secondReads = watchState(second);
       const prepare = await hold(page);
       const prepared = await ask(f, a.thread, 'Prepared decision marker', oldDecision);
       await push();
@@ -563,7 +562,7 @@ test.describe('push notification open', () => {
       const afterDraft = await draft();
       expect(afterDraft.body).toBe('A한ㄱ');
       expect(afterDraft.images[0].id).toBe(beforeDraft.images[0].id);
-      expect(secondReads).toBe(0);
+      expect(secondReads).toEqual([]);
       await page.unroute('**/api/state');
       // A silent prepare failure keeps the composer editable and does not disable actions or claim disconnection.
       await page.route('**/api/state', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));

@@ -98,11 +98,9 @@ for (const width of [390, 1280]) {
       // Count only reads caused by connecting and opening History.
       await pauseClock(page);
       let projected = true;
-      const reads: string[] = [];
+      const reads = await recordState(page);
       await page.route('**/api/state', async route => {
-        const view = route.request().headers()['ac-view'];
-        reads.push(view);
-        if (view !== 'board') return route.continue();
+        if (route.request().headers()['ac-view'] !== 'board') return route.continue();
         await delay.promise;
         const response = await route.fetch({ headers: { ...route.request().headers(), 'ac-base': '' } });
         if (response.status() !== 200) return route.fulfill({ response });
@@ -121,7 +119,7 @@ for (const width of [390, 1280]) {
         await page.getByRole('button', { name: 'Connect', exact: true }).tap();
         await expect(page.getByText('No decision is waiting for you.')).toBeInViewport();
         await expect(toggle).toBeInViewport();
-        expect(reads).toEqual(['first']);
+        expect(reads.map(read => read.view)).toEqual(['first']);
         await page.screenshot({ path: info.outputPath('first-empty.png') });
         await toggle.tap();
         await expect(page.getByText('Loading the full board…')).toBeVisible();
@@ -136,7 +134,7 @@ for (const width of [390, 1280]) {
       const entries = history.locator('details');
       await expect(entries).toHaveCount(5);
       await expect(entries.first()).toBeInViewport();
-      expect(reads).toEqual(width === 390 ? ['first', 'board'] : ['board']);
+      expect(reads.map(read => read.view)).toEqual(width === 390 ? ['first', 'board'] : ['board']);
       await page.screenshot({ path: info.outputPath(`opened-${width}.png`) });
       await expect(entries.first()).toContainText('Withdrawn by main');
       await entries.first().locator('summary').click();
@@ -611,7 +609,7 @@ test.describe('words not confirmed as recorded', () => {
       await page.locator('.composer input[type=file]').setInputFiles(refused);
       await expect(page.locator('.composer [data-notice="composer-upload"]')).toBeVisible();
       await page.evaluate(() => localStorage.setItem('ac.compose.board.main', JSON.stringify({ body: '', images: [], lost: 'An image did not reach the workspace. Attach it again.' })));
-      const reads = recordState(page);
+      const reads = await recordState(page);
       await page.goto(`${f.origin}/agent-company/`);
       await expect(page.locator('.composer [data-notice="composer-upload"]')).toBeVisible();
       await page.waitForTimeout(1500);

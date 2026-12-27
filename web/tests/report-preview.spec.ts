@@ -115,8 +115,7 @@ test.describe('words left on a report by an earlier page', () => {
     await page.evaluate(([key, id]) => {
       localStorage.setItem(`${key}.report.${id}`, JSON.stringify({ body: '쓰다 만 답장', images: [], keeping: { id: 'never-arrived', body: '보내지 못한 답장', images: [] } }));
     }, [key, id]);
-    await page.goto('about:blank');
-    const reads = recordState(page);
+    const reads = await recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
     await page.waitForTimeout(1500);
