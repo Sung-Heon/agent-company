@@ -9,14 +9,10 @@ use serde_json::{Value, json};
 use std::{fs, process::Command};
 
 fn asked(w: &Workspace, actor: &str) -> Vec<Value> {
-    let secret = std::fs::read_to_string(w.credential(actor)).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut answer = agent
+    let mut answer = w
+        .http
         .post(format!("{}/api/hook-replies", w.endpoint))
-        .header("authorization", format!("Bearer {}", secret.trim()))
+        .header("authorization", w.authorization(actor))
         .send_json(json!({"session":format!("fixture-{actor}"),"peer_replies":true}))
         .unwrap();
     let body: Value = answer.body_mut().read_json().unwrap();

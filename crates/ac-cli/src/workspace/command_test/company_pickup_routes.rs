@@ -49,9 +49,9 @@ impl Member {
         let root = w.directory.path().to_path_buf();
         let repo = root.join("project");
         fs::create_dir(&repo).unwrap();
-        crate::delivery::worker::git(&repo, &["init", "--quiet"]);
+        crate::fixture::git(&repo, &["init", "--quiet"]);
         let first = ["commit", "--quiet", "--allow-empty", "-m", "fixture"];
-        crate::delivery::worker::git(&repo, &first);
+        crate::fixture::git(&repo, &first);
         fs::create_dir(root.join("bin")).unwrap();
         std::os::unix::fs::symlink("/usr/bin/true", root.join("bin/claude")).unwrap();
         let mut member = Self {

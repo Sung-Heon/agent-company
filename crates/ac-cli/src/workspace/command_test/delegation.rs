@@ -279,12 +279,7 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
         "worker-a",
         publish(&w, &other, "other-proposal"),
     );
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let token = fs::read_to_string(w.credential("worker-a")).unwrap();
-    let spoof=agent.post(format!("{}/api/commands",w.endpoint)).header("authorization",format!("Bearer {token}"))
+    let spoof=w.http.post(format!("{}/api/commands",w.endpoint)).header("authorization",w.authorization("worker-a"))
         .send_json(json!({"key":"spoof","actor":"commander","command":{"operation":"revoke","grant":"scoped","reason":"Spoof"}})).unwrap();
     assert_eq!(spoof.status().as_u16(), 422);
     w.reject(

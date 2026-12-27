@@ -163,7 +163,7 @@ impl Workspace {
             });
             std::fs::create_dir_all(&bin).unwrap();
             if !bin.join("codex").exists() {
-                crate::fixture::executable::script(bin.join("codex"), "#!/bin/sh\nexit 1\n");
+                crate::fixture::executable::install("/usr/bin/false", &bin.join("codex"));
             }
             fixture_bin = Some(bin);
         } else {

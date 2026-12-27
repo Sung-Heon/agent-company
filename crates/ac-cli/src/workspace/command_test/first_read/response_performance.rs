@@ -1,7 +1,7 @@
 use super::*;
 
 fn trend(w: &Workspace) -> Vec<Value> {
-    let mut answer = get(w, "commander", "response-performance/trend", &[]);
+    let mut answer = w.get("commander", "response-performance/trend", &[]);
     let answer: Value = answer.body_mut().read_json().unwrap();
     answer["trend"].as_array().unwrap().clone()
 }
@@ -23,7 +23,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
     use std::io::Read;
     let mut w = Workspace::new();
     let first = |encoding: &'static str| [("ac-view", "first"), ("accept-encoding", encoding)];
-    let mut response = get(&w, "commander", "state", &first("gzip"));
+    let mut response = w.get("commander", "state", &first("gzip"));
     assert_eq!(response.status().as_u16(), 200);
     assert_eq!(response.headers()["content-encoding"], "gzip");
     let tag = response.headers()["etag"].to_str().unwrap().to_owned();
@@ -36,7 +36,8 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
     assert_eq!(sample["view"], "first");
     assert_eq!(sample["raw_bytes"], raw.len());
     assert_eq!(sample["encoded_bytes"], encoded.len());
-    let status: Value = get(&w, "commander", "response-performance", &[])
+    let status: Value = w
+        .get("commander", "response-performance", &[])
         .body_mut()
         .read_json()
         .unwrap();
@@ -46,11 +47,11 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         "status poll: {status}"
     );
     for path in ["response-performance", "response-performance/trend"] {
-        assert_eq!(get(&w, "worker-a", path, &[]).status().as_u16(), 403);
+        assert_eq!(w.get("worker-a", path, &[]).status().as_u16(), 403);
     }
     let again = |encoding: &'static str| {
         let sent = [&first(encoding)[..], &[("if-none-match", &tag)]].concat();
-        get(&w, "commander", "state", &sent)
+        w.get("commander", "state", &sent)
     };
     assert_eq!(again("gzip").status().as_u16(), 304);
     assert_eq!(trend(&w).len(), 1);
@@ -59,7 +60,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
     assert_eq!(redrawn.status().as_u16(), 200);
     assert_ne!(redrawn.headers()["etag"], tag.as_str());
     redrawn.body_mut().read_to_vec().unwrap();
-    let mut no_gzip = get(&w, "commander", "state", &first("gzip;q=0, zstd"));
+    let mut no_gzip = w.get("commander", "state", &first("gzip;q=0, zstd"));
     assert_eq!(no_gzip.headers()["content-encoding"], "zstd");
     no_gzip.body_mut().read_to_vec().unwrap();
     let trend = trend_with(&w, "encoding", "zstd");
@@ -122,7 +123,7 @@ fn an_unfinished_first_read_counts_and_a_scoped_board_read_does_not() {
         json!({"operation":"discuss","target":{"kind":"main"},"body":"Later","session":null});
     w.apply("later", "commander", later);
     let bounded = [("ac-view", "first"), ("ac-wait", "bounded")];
-    let mut waited = get(&w, "commander", "state", &bounded);
+    let mut waited = w.get("commander", "state", &bounded);
     let ready = record.with_extension("ready");
     fs::write(&ready, json!({"samples": []}).to_string()).unwrap();
     fs::rename(&ready, &record).unwrap();
@@ -137,7 +138,7 @@ fn an_unfinished_first_read_counts_and_a_scoped_board_read_does_not() {
         ("ac-scope", "x"),
     ];
     for sent in [&scoped[..], &[scoped[0], ("accept-encoding", "gzip")]] {
-        let mut board = get(&w, "commander", "state", sent);
+        let mut board = w.get("commander", "state", sent);
         assert_eq!(board.status().as_u16(), 200);
         board.body_mut().read_to_vec().unwrap();
     }

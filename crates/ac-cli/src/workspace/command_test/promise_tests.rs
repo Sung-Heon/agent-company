@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::git;
 
 fn bound_promise<'a>(view: &'a Value, id: &str) -> &'a Value {
     view["promises"]
@@ -205,26 +206,6 @@ fn the_live_main_closes_a_promise_a_former_main_made_as_main() {
     assert_eq!(closer["actor"], "worker-b");
     w.apply("own-still", "worker-a", close("after-tenure"));
     w.reject("other-worker", "worker-a", close("worker-vow"));
-}
-
-fn git(directory: &std::path::Path, args: &[&str]) -> String {
-    let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(directory)
-        .args(identity)
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
 fn commit_checkout(w: &Workspace) -> (std::path::PathBuf, String) {

@@ -22,11 +22,10 @@ fn say(revision: &str, previous: Option<&str>, text: &str) -> Value {
 }
 
 pub(crate) fn peer_debts(w: &Workspace) -> Vec<Value> {
-    let key = fs::read_to_string(w.credential("worker-a")).unwrap();
     let mut response = w
         .http
         .post(format!("{}/api/hook-replies", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("authorization", w.authorization("worker-a"))
         .send_json(json!({"session":"fixture-worker-a","peer_replies":true}))
         .unwrap();
     assert_eq!(response.status(), 200);

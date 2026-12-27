@@ -1,5 +1,5 @@
 use super::*;
-use crate::seat_entry::{assert_login_refused, set_go_key};
+use crate::seat_discovery::{assert_login_refused, set_go_key};
 use std::time::Duration;
 
 const ACCOUNT: &str = "go:1a40d318853e04e906f7";

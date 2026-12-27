@@ -50,13 +50,8 @@ fn serve(listener: TcpListener, state: Arc<Mutex<Stand>>) {
     });
 }
 fn settings(w: &Workspace, route: &str, decisions: bool, comments: bool) {
-    let token = fs::read_to_string(w.credential("commander")).unwrap();
     let url = format!("{}/api/push/settings/test_device_123456", w.endpoint);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut result = agent.put(&url).header("authorization",format!("Bearer {}",token.trim())).send_json(json!({"route":route,"decisions":decisions,"comments":comments,"overlordEndpoint":if route == "overlord" {Some("https://push.example.test/phone")} else {None::<&str>}})).unwrap();
+    let mut result = w.http.put(&url).header("authorization",w.authorization("commander")).send_json(json!({"route":route,"decisions":decisions,"comments":comments,"overlordEndpoint":if route == "overlord" {Some("https://push.example.test/phone")} else {None::<&str>}})).unwrap();
     let status = result.status().as_u16();
     let body: Value = result.body_mut().read_json().unwrap();
     assert_eq!(status, 200, "settings failed: {body}");

@@ -1,9 +1,9 @@
-use crate::{fixture::now, overlord::{Overlord, pane}, server::Workspace, success};
+use crate::{fixture::{git, now}, overlord::{Overlord, pane}, server::Workspace, success};
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Child, Command, Output, Stdio},
 };
 
@@ -11,13 +11,6 @@ pub(crate) const TASK: &str = "ws-request-task";
 pub(crate) const SECOND: &str = "ws-second-task";
 pub(crate) const THIRD: &str = "ws-third-task";
 pub(crate) const MAIN: &str = "z-main";
-
-pub(crate) fn git(project: &Path, args: &[&str]) {
-    let identity = ["-c", "user.name=F", "-c", concat!("user.email=f@", "example.invalid")];
-    let mut git = Command::new("git");
-    git.arg("-C").arg(project).args(identity).args(args);
-    assert!(git.status().unwrap().success());
-}
 
 /// A controller with a bound main, ready tasks and a roster naming the peers.
 pub(crate) fn controller(peers: &[&str], more: &[&str]) -> Workspace {
@@ -176,7 +169,7 @@ impl Peer {
         // Discovery needs only an executable on PATH; the tests never run codex.
         crate::fixture::executable::script(root.join("bin/codex"), "exit 0\n");
         // Before an OpenCode start its pinned models must be listed.
-        crate::seat_entry::fake(&root.join("bin/opencode"));
+        crate::seat_discovery::fake(&root.join("bin/opencode"));
         fs::write(root.join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
         fs::write(root.join("loadavg"), "0.01 0.01 0.01 1/100 1\n").unwrap();
         fs::create_dir_all(root.join("codex-home")).unwrap();
@@ -253,8 +246,7 @@ impl Peer {
 
 /// One authenticated GET as the peer sends it, without decoding; ENCODING asks for compression.
 pub(crate) fn get(w: &Workspace, key: &str, route: &str, encoding: &str) -> (u16, Vec<u8>) {
-    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-    let mut request = agent.get(format!("{}/api/{route}", w.endpoint)).header("authorization", format!("Bearer {}", key.trim()));
+    let mut request = w.http.get(format!("{}/api/{route}", w.endpoint)).header("authorization", format!("Bearer {}", key.trim()));
     if !encoding.is_empty() {
         request = request.header("accept-encoding", encoding);
     }

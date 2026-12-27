@@ -88,18 +88,8 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
         "worker-a",
         json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":picked["result"]["key"],"summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}]}),
     );
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
     let read = |tag: &str| {
-        let mut response = agent
-            .get(format!("{}/api/state", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("if-none-match", tag)
-            .call()
-            .unwrap();
+        let mut response = w.get("commander", "state", &[("if-none-match", tag)]);
         let tag = response.headers()["etag"].to_str().unwrap().to_owned();
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)

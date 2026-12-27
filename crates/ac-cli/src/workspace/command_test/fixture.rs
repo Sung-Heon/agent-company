@@ -100,6 +100,22 @@ impl Workspace {
             .send_json(json!({"key": key, "command": command}))
             .unwrap()
     }
+    pub(crate) fn get(
+        &self,
+        actor: &str,
+        route: &str,
+        headers: &[(&str, &str)],
+    ) -> Response<ureq::Body> {
+        let request = self.http.get(format!("{}/api/{route}", self.endpoint));
+        let request = request.header("Authorization", self.authorization(actor));
+        let sent = headers.iter().fold(request, |request, (name, value)| {
+            request.header(*name, *value)
+        });
+        sent.call().unwrap()
+    }
+    pub(crate) fn read(&self, actor: &str, route: &str, headers: &[(&str, &str)]) -> Value {
+        workspace_json(self.get(actor, route, headers), route)
+    }
     pub(super) fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
         workspace_json(self.submit(key, actor, command), key)
     }
@@ -117,14 +133,7 @@ impl Workspace {
         self.show_in_view(actor, "full")
     }
     pub(super) fn show_in_view(&self, actor: &str, view: &str) -> Value {
-        let response = current(|| {
-            self.http
-                .get(format!("{}/api/state", self.endpoint))
-                .header("Authorization", self.authorization(actor))
-                .header("AC-View", view)
-                .call()
-                .unwrap()
-        });
+        let response = current(|| self.get(actor, "state", &[("AC-View", view)]));
         workspace_json(response, actor)
     }
     pub(super) fn stored_proposal(&self, id: &str) -> Value {
@@ -342,4 +351,29 @@ pub(crate) fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> St
             .unwrap(),
     );
     result[0]["snapshot"].as_str().unwrap().to_owned()
+}
+
+pub(crate) fn git(directory: &Path, args: &[&str]) -> String {
+    let identity = [
+        "-c",
+        "user.name=F",
+        "-c",
+        concat!("user.email=f@", "example.test"),
+    ];
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(identity)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }

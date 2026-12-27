@@ -1,4 +1,4 @@
-use super::{Queue, arrival, helpers::diagnostic, run};
+use super::{Queue, arrival, git, helpers::diagnostic};
 use crate::server::server_tools;
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
@@ -43,7 +43,7 @@ fn a_comparison_tells_a_broken_candidate_from_a_capture_that_could_not_run() {
     let root = &dir.path().canonicalize().unwrap();
     let repo = &root.join("builtin-checkout");
     arrival::setup(root, repo);
-    let git = |args: &[&str]| run(repo, args);
+    let git = |args: &[&str]| git(repo, args);
     git(&["switch", "-qc", "second"]);
     fs::write(repo.join("web/second"), "").unwrap();
     git(&["add", "web/second"]);
@@ -174,7 +174,7 @@ fn the_queue_captures_a_defect_again_and_rereads_verify_after_the_capture() {
     q.judge(&lane, "pass");
     photos_and_link(&q.root);
     fs::write(q.root.join("output-mode"), "product-observation").unwrap();
-    run(
+    git(
         &q.repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );

@@ -128,7 +128,7 @@ fn a_defective_screen_frees_its_lane_and_leaves_the_other_one_to_merge() {
     fs::write(q.root.join("output-mode"), "product-observation").unwrap();
     let (merge, _) = q.merge_of(&first);
     let photographed = format!("+{merge}:refs/pull/7/merge");
-    run(&q.repo, &["push", "-q", "origin", &photographed]);
+    git(&q.repo, &["push", "-q", "origin", &photographed]);
     q.judge(&first, "pass");
     q.verify(&first);
     q.publish("third", &commits[2], 9);

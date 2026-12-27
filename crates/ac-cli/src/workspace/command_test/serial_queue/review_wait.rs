@@ -44,7 +44,7 @@ fn reviewed_off_lane(w: &mut Workspace) {
             ))
         });
     }
-    arrival_passed(w, "clean", &run(&repo, &["rev-parse", "main"]));
+    arrival_passed(w, "clean", &git(&repo, &["rev-parse", "main"]));
     assert_eq!(fs::read(root.join("created")).unwrap(), posts);
 }
 
@@ -122,7 +122,7 @@ fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
     });
     q.judge(&first, "pass");
     q.w.stop();
-    let git = |args: &[&str]| run(&q.repo, args);
+    let git = |args: &[&str]| git(&q.repo, args);
     git(&["switch", "-qc", "upstream", "main"]);
     fs::write(q.repo.join("upstream"), "upstream").unwrap();
     git(&["add", "upstream"]);

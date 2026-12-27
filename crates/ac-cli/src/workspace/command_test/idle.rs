@@ -3,17 +3,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 fn poll(w: &Workspace, actor: &str, route: &str, tag: &str) -> (u16, String) {
-    let key = std::fs::read_to_string(w.credential(actor)).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let response = agent
-        .get(format!("{}/api/{route}", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("if-none-match", tag)
-        .call()
-        .unwrap();
+    let response = w.get(actor, route, &[("if-none-match", tag)]);
     let tag = response.headers()["etag"].to_str().unwrap().to_owned();
     (response.status().as_u16(), tag)
 }
@@ -25,23 +15,10 @@ fn state(w: &Workspace, tag: &str) -> (u16, String) {
 #[test]
 fn push_route_changes_refresh_the_board_even_at_constant_registration_count() {
     let w = Workspace::new();
-    let auth = format!(
-        "Bearer {}",
-        std::fs::read_to_string(w.credential("commander"))
-            .unwrap()
-            .trim()
-    );
+    let auth = w.authorization("commander");
     let url = format!("{}/api/push/settings/test_device_123456", w.endpoint);
-    let registered = || {
-        ureq::get(&url)
-            .header("authorization", &auth)
-            .call()
-            .unwrap()
-            .body_mut()
-            .read_json::<Value>()
-            .unwrap()["registered"]
-            .clone()
-    };
+    let registered =
+        || w.read("commander", "push/settings/test_device_123456", &[])["registered"].clone();
     assert_eq!(registered(), false);
     let save = || {
         ureq::put(&url)

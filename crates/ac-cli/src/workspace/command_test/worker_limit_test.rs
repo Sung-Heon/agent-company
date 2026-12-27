@@ -1,5 +1,5 @@
 use super::*;
-use crate::{seat_entry, seat_loop};
+use crate::{seat_discovery, seat_loop};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -64,7 +64,7 @@ fn world() -> (Workspace, Overlord, PathBuf) {
     let root = w.directory.path().to_path_buf();
     seat_loop::project(&root);
     let stand = Overlord::start(&w, vec![]);
-    seat_entry::install(&root, &stand, "opencode");
+    seat_discovery::install(&root, &stand, "opencode");
     wait_script(&root);
     w.start();
     seat_loop::ready_task(&w);

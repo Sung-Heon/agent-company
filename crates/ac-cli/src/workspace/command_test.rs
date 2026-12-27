@@ -18,8 +18,8 @@ mod overlord;
 #[path = "command_test/peer_fixture.rs"]
 #[rustfmt::skip]
 mod peer_fixture;
-#[path = "command_test/seat_entry.rs"]
-mod seat_entry;
+#[path = "command_test/seat_discovery.rs"]
+mod seat_discovery;
 #[path = "command_test/server.rs"]
 mod server;
 use server::Workspace;

@@ -31,13 +31,7 @@ fn terminals_list_every_overlord_host_and_a_silent_one_holds_back_no_other() {
     stand.set_peers(peers);
     let commander = std::fs::read_to_string(w.credential("commander")).unwrap();
     let begun = Instant::now();
-    let answer: Value = ureq::get(format!("{}/api/sidebar", w.endpoint))
-        .header("Authorization", format!("Bearer {commander}"))
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_json()
-        .unwrap();
+    let answer = w.read("commander", "sidebar", &[]);
     let took = begun.elapsed();
     let hosts = answer["hosts"].as_array().unwrap();
     let names: Vec<_> = hosts.iter().map(|h| h["name"].as_str().unwrap()).collect();

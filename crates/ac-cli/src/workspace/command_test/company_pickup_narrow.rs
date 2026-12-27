@@ -1,6 +1,6 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
-use std::{os::unix::fs::PermissionsExt, process::Command};
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -81,12 +81,7 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     let root = w.directory.path();
     let repo = root.join("project");
     fs::create_dir(&repo).unwrap();
-    let git = |args: &[&str]| {
-        let identity = ["-c", "user.name=T", "-c", "user.email=fixture"];
-        let mut git = Command::new("git");
-        git.arg("-C").arg(&repo).args(identity).args(args);
-        assert!(git.status().unwrap().success());
-    };
+    let git = |args: &[&str]| crate::fixture::git(&repo, args);
     git(&["init", "--quiet"]);
     git(&["commit", "--quiet", "--allow-empty", "-m", "fixture"]);
     let bin = root.join("bin");
@@ -216,12 +211,7 @@ pub(in super::super::super) fn compare(w: &Workspace) {
 }
 
 fn read(w: &Workspace, route: &str) -> Value {
-    let credential = fs::read_to_string(w.credential("worker-a")).unwrap();
-    let mut answer = ureq::get(format!("{}/api/{route}", w.endpoint))
-        .header("authorization", format!("Bearer {}", credential.trim()))
-        .call()
-        .unwrap();
-    answer.body_mut().read_json().unwrap()
+    w.read("worker-a", route, &[])
 }
 
 pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<String>>>) {

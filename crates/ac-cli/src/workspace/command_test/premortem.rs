@@ -48,16 +48,8 @@ fn unclaimed() -> (Workspace, Connection, String, String) {
 }
 
 pub(crate) fn connected_status(w: &Workspace, thread: &str, read: &str) -> Value {
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let answer: Value = ureq::get(format!("{}/api/state?status={thread}{read}", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("ac-view", "look")
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_json()
-        .unwrap();
-    answer["status"].clone()
+    let route = format!("state?status={thread}{read}");
+    w.read("commander", &route, &[("ac-view", "look")])["status"].clone()
 }
 
 pub(crate) fn connected_read_matches_full_status(w: &Workspace) {
@@ -247,14 +239,7 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     let mut sibling = work(&w, main, view["goals"][0]["mission"].as_str().unwrap());
     sibling["session"] = json!("worker-b");
     w.apply("sibling", "worker-a", sibling);
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let narrowed: Value = ureq::get(format!("{}/api/state?session=worker-b", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_json()
-        .unwrap();
+    let narrowed = w.read("commander", "state?session=worker-b", &[]);
     let turns = narrowed["goals"][0]["pulse"]["turns"].as_array().unwrap();
     let narrowed = turns.iter().find(|t| t["task"] == task.as_str()).unwrap();
     assert_eq!(narrowed["next"], "hold");

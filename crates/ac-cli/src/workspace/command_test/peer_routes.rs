@@ -1,6 +1,6 @@
 //! Peer CLI readiness, model routes and evidence of automatic starts.
 use super::*;
-use crate::seat_entry::{enter, install};
+use crate::seat_discovery::{enter, install};
 use crate::seat_tick_test::discovery::entry::{self, Case};
 
 fn peer_entry(case: Case) {
