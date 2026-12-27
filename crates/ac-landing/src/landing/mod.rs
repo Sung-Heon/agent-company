@@ -27,14 +27,17 @@ pub mod supervisor;
 #[cfg(test)]
 mod tests;
 
-use crate::{Result, journal::oid, types::Request};
+use crate::{
+    Result,
+    commands::{Opening, Settled},
+    journal::oid,
+};
 use ac_agents::file_lock::FileLock;
 use ac_agents::runner::{
     self, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{fs::OpenOptions, path::Path};
 
 /// The controller must obtain these from the currently delivered report, never from HEAD or prose.
@@ -49,7 +52,7 @@ struct Work {
 #[derive(Clone, Copy)]
 pub struct Application<'a> {
     pub root: &'a Path,
-    pub execute: fn(&Connection, &Path, &Request, &str) -> Result<Value>,
+    pub execute: for<'r> fn(&Connection, &Path, &'r Opening) -> Result<Settled<'r>>,
     pub stage: screens::Stage,
 }
 

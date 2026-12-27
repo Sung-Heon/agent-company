@@ -1,5 +1,6 @@
 use super::*;
 use crate::landing::{step, tests::Board};
+use serde_json::json;
 
 #[test]
 fn a_ci_repair_says_what_became_of_the_same_tree_rerun() {
@@ -95,4 +96,15 @@ fn legacy_retry_without_a_request_says_so_once_and_names_available_evidence() {
         assert!(body.contains("이전 커밋: c"), "{body}");
         assert_eq!(body.contains("landing-review-"), review, "{body}");
     }
+}
+
+#[test]
+fn a_repeated_repair_request_is_recorded_once_and_a_different_one_is_refused() {
+    let (board, work) = landed("");
+    let ask = |body: &str| comment(&board.db, board.app(), "main", &work, body.into());
+    ask("repair").unwrap();
+    ask("repair").unwrap();
+    assert!(ask("another").is_err());
+    let [(id, body)] = said(&board).try_into().unwrap();
+    assert_eq!((id, body.as_str()), (repair_key(TASK, "r"), "repair"));
 }

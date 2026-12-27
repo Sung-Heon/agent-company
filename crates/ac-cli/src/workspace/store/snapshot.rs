@@ -150,7 +150,7 @@ fn project(
         &mains,
     );
     retro::actions::annotate(tx, &journal, &mut goals, &mains)?;
-    let wip = wip::view(tx, &goals)?;
+    let wip = wip::view(tx, goals.iter().filter(|g| !g.closed).count() as u64)?;
     let landing = landing::board::standing(tx, &journal)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());

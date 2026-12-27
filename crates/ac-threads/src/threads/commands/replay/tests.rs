@@ -1,5 +1,5 @@
 use super::{changed, same};
-use crate::workspace::{generated::COMMAND_DESCRIPTIONS, types::Request};
+use crate::threads::{generated::COMMAND_DESCRIPTIONS, types::Request};
 use serde_json::{Value, json};
 
 /// A question with every optional field set, encoded as `apply` encodes the typed request.

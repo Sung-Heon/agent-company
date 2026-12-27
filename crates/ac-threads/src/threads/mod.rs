@@ -1,6 +1,7 @@
 pub mod amendments;
 pub mod authority;
 mod command_generated;
+pub mod commands;
 pub mod connection;
 pub mod conversation;
 pub mod credentials;
@@ -26,6 +27,7 @@ pub mod types;
 pub mod uncertain;
 pub mod verdict_delivery;
 pub mod wiki;
+pub mod wip;
 pub mod work_sources;
 
 use crate::{
@@ -374,7 +376,7 @@ pub fn initial_route(db: &Connection, thread: &str, session: Option<&str>) -> Re
     )?;
     Ok(())
 }
-pub fn context(
+pub(crate) fn context(
     db: &Connection,
     request: &Request,
     thread: &str,
@@ -407,7 +409,11 @@ pub fn context(
 
 /// Sets how long automated input waits in a conversation before it may start a turn. The route
 /// generation is untouched, so a delivery in flight and a successor's binding are unaffected.
-pub fn hold(db: &Connection, request: &types::Request, at: &str) -> Result<serde_json::Value> {
+pub(crate) fn hold(
+    db: &Connection,
+    request: &types::Request,
+    at: &str,
+) -> Result<serde_json::Value> {
     let Command::Hold {
         thread,
         seconds,

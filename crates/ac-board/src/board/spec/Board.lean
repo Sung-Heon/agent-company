@@ -4,7 +4,7 @@ import Emit
 import Lean
 import Translate
 namespace AcBoard
-open AcJournal (Phase phases finished workFinished)
+open AcJournal (Phase GoalOutcome goalClosed phases finished workFinished)
 
 /-- A configured decision route needs an endpoint and explicit consent. -/
 def decisionEnabled (routed endpoint consent : Bool) : Bool :=
@@ -301,14 +301,11 @@ theorem selection_rank_orders_commander_recovery_goal (r g : Bool) :
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
-  emit_foreign GoalOutcome as GoalOutcome
   emit_foreign Phase as Phase
   emit_fn phases
   emit_fn finishedPhases
   emit_fn decisionEnabled
   emit_fn decisionPush
-  emit_fn goalClosed
-  emit_fn wipRoom
   emit_fn retroInterval
   emit_fn retroDue
   emit_type Effect "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
@@ -365,7 +362,7 @@ rust_module rules where
 
 def rustSource : String :=
   "// Generated from board/spec/Board.lean.\n" ++
-  "use crate::board::types::{Attention, Level};\nuse crate::journal::generated::{Phase, finished, work_finished};\nuse crate::journal::types::GoalOutcome;\n\n" ++ rules.rust
+  "use crate::board::types::{Attention, Level};\nuse crate::journal::generated::{Phase, finished};\n\n" ++ rules.rust
 
 def outputs : List (String × String) := [
   ("crates/ac-board/src/board/generated.rs", rustSource),

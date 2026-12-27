@@ -125,7 +125,7 @@ def mapSource : String :=
   "In the synchronization map, green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
   "An arrow there is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake conditions with its route and resume phases from Worker/Observation.lean, the receipt examples from Delivery.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.\n" ++
+  "Computed from Lean: the task phases, actions, transitions and mission closure examples, which come from Contract.lean, the terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake conditions with its route and resume phases from Worker/Observation.lean, the receipt examples from Delivery.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.\n" ++
   "Written by hand: the needs and their reasons, how the wake observes processes, locks and routes, the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.\n" ++
   "Not covered yet: the product apps, and vocabulary entries for " ++
     named ((concepts.filter (·.vocabulary.isNone)).map (·.id)) ++ ".\n\n" ++

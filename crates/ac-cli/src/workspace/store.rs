@@ -1,14 +1,15 @@
 use super::{
-    Result, authority, connection,
+    Result, commands, connection,
     landing::{Application, screens::Stage},
     operations,
     session_list::{load_session, schema, sessions},
+    threads,
     types::*,
     uncertain::ReceiptUncertain,
     wiki,
 };
 use crate::{journal, storage};
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -17,7 +18,6 @@ pub(super) mod connected;
 mod find;
 mod linked;
 mod reach;
-mod replay;
 mod scope;
 mod screen;
 mod seat_view;
@@ -33,7 +33,6 @@ pub(super) use super::board::{
     history, recent, task_view,
 };
 pub(super) use find::{Links, find};
-use replay::replay;
 pub(super) use scope::scope_value;
 pub(super) use screen::{amendment_cursors, comment_cursors};
 pub(super) use seat_view::seat_view;
@@ -162,13 +161,6 @@ pub fn initialize(root: &Path) -> Result<()> {
          WHERE json_extract(request,'$.command.request_reply')=1",
     )?;
     tx.execute_batch(
-        "CREATE INDEX IF NOT EXISTS workspace_commander_comments
-         ON workspace_comments(thread,sequence) WHERE actor='commander';
-         CREATE INDEX IF NOT EXISTS workspace_commander_comments_read ON workspace_comments(
-             thread,sequence,id,actor,json_extract(source,'$.kind'),
-             json_extract(source,'$.record.main'),recorded_at,digest) WHERE actor='commander'",
-    )?;
-    tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_effect_comments
          ON workspace_comments(id) WHERE body GLOB 'ac:effect:*';
          CREATE INDEX IF NOT EXISTS workspace_effect_amendments
@@ -181,10 +173,7 @@ pub fn initialize(root: &Path) -> Result<()> {
     )?;
     // Each delivery read refills main's history from these four operations; the
     // index keeps that read off the other requests' JSON.
-    tx.execute_batch(
-        "CREATE INDEX IF NOT EXISTS workspace_request_operation
-         ON workspace_requests(json_extract(request,'$.command.operation'))",
-    )?;
+    tx.execute_batch(threads::main_history::INDEXES)?;
     tx.execute_batch(
         "DROP INDEX IF EXISTS workspace_task_comments;
          CREATE INDEX IF NOT EXISTS workspace_delivery_seen ON workspace_deliveries(session,seen_at)",
@@ -282,17 +271,13 @@ pub(super) fn apply_from(
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
     let encoded = serde_json::to_string(request)?;
-    if let Some(receipt) = replay(&tx, &request.key, &encoded)? {
+    if let Some(receipt) = commands::replay(&tx, &request.key, &encoded)? {
         drop(tx);
         if matches!(request.command, Command::Publish { .. }) {
             wiki::finish(root, &request.key)?;
         }
         return Ok(receipt);
     }
-    if request.key.starts_with(super::terminal::COPIED) {
-        return Err("Request keys starting with terminal- name copied terminal words".into());
-    }
-    let at = journal::store::now(&tx)?;
     let mut noted: Request = serde_json::from_str(&encoded)?;
     if let Command::Report { summary: said, .. } | Command::Wait { reason: said, .. } =
         &mut noted.command
@@ -301,24 +286,13 @@ pub(super) fn apply_from(
         said.push_str(&left_out);
     }
     let request = if left_out.is_empty() { request } else { &noted };
-    super::drafts::leave(&tx, request)?;
-    let authority = authority::decision_authority(&tx, request)?;
+    let opening = commands::open(&tx, request, &encoded)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
-    let mut result = operations::execute(&tx, root, request, &at)?;
-    super::report_handoff::attach(&tx, &request.command, &mut result)?;
-    operations::insert_report_or_wait_notice(&tx, request, &at, &result);
-    super::push::outbox::finish(&tx, root, push_before, &at);
-    let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
-    if let Some(acting) = &request.acting {
-        receipt["acting"] = json!(acting);
-    }
-    if let Some(origin) = origin {
-        receipt["origin"] = json!(origin);
-    }
-    tx.execute(
-        "INSERT INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
-        params![request.key, encoded, receipt.to_string()],
-    )?;
+    let mut settled = operations::execute(&tx, root, &opening)?;
+    super::report_handoff::attach(&tx, &request.command, &mut settled.result)?;
+    operations::insert_report_or_wait_notice(&tx, request, &opening.at, &settled.result);
+    super::push::outbox::finish(&tx, root, push_before, &opening.at);
+    let receipt = settled.record(&tx, boundary, origin)?;
     connection::only_duty(&tx)?;
     tx.commit().map_err(|e| {
         ReceiptUncertain(format!(
