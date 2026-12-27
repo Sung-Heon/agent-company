@@ -1,6 +1,7 @@
 //! Local and hosted build entry point. Run from the checkout root.
 mod ci;
 mod ci_isolation;
+mod cycles;
 mod docscope;
 mod formal;
 mod generated;
@@ -404,6 +405,7 @@ fn dispatch(args: &[&str]) -> Result {
             web::browser(&[&["install"][..], flags, &["chromium"]].concat())
         }
         ["webkit-phone"] => web::webkit(),
+        ["cycles"] => phase("File cycles", cycles::check),
         ["web-lint"] => web::lint_only(),
         ["web-checks"] => web::checks(),
         ["suites", ..] if env::consts::OS != "linux" => {
