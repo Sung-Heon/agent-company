@@ -58,7 +58,7 @@
   const touch = isCoarsePointer();
   const virtualKeyboard = touch;
   let pasteSheet = $state(false);
-  let message = $state(''), queued = $state(0);
+  let message = $state(''), queued = $state(0), stopped = $state(false);
   // Web links on the screen: the one under the mouse is underlined; a click or tap
   // on one offers to open or copy it instead of reaching the pane.
   // `note`: for a file path, what became of asking the host about it.
@@ -79,7 +79,7 @@
   let rightPct = $state(loadRightPct());
   let initialFilePreview = $state<boolean | undefined>(undefined), syncedRoutePath = '';
   const opening = $derived(!revealed || !(view ? renderReady : snapshot));
-  const notice = $derived(detailNotice(connectionNotice, host, queued, message));
+  const notice = $derived(detailNotice(connectionNotice, host, queued, stopped ? `${message || 'An input was refused'} · tap the terminal to go on typing` : message));
   let box = $state<HTMLDivElement>(), root = $state<HTMLDivElement>(), canvas = $state<HTMLCanvasElement>(), textarea = $state<HTMLTextAreaElement>();
   let watcher: ScreenWatch | null = null, controller: ReturnType<typeof gestures> | null = null;
   // The canvas renderer keeps the device pixel ratio it was created with.
@@ -430,6 +430,7 @@
       send, control: () => control || vkbControl, releaseControl: () => { control = false; onvkbcontrol?.(false); },
       focus: (focused) => { composing = focused; if (!focused) unechoed = ''; },
       onQueue: (count) => { queued = count; },
+      onStop: (now) => { stopped = now; }, tooLong: () => { setMessage('Too long to paste (1 MB at most)'); },
       composition: (text, sent = '') => {
         compositionText = text;
         if (!sent) return;
@@ -498,7 +499,9 @@
       if (snapshot?.mode === 'copy-mode' && watcher) {
         await watcher.pointer({ action:'follow', x:0, y:0, delta:0, width:snapshot.width, height:snapshot.height });
       }
-      await api(url, '/api/keys', { method: 'POST', headers, body: JSON.stringify({ pane, id, ...body }) });
+      // A long paste may take a phone longer to upload than a key ever needs.
+      const limit = 'text' in body && body.text.length > 16_384 ? 60_000 : 6000;
+      await api(url, '/api/keys', { method: 'POST', headers, body: JSON.stringify({ pane, id, ...body }) }, limit);
       if (mounted) { setMessage(''); watcher?.refresh(); } return true;
     } catch (e) {
       if (isTransientError(e)) return 'retry';
