@@ -6,7 +6,7 @@ A pull request whose merge commit has unexpected parents fails the plan instead.
 
 ## Documentation-only scope
 
-A change runs only the documentation and structural checks when [every changed path](docscope.rs#document_path) meets all of these:
+A change runs only the documentation and structural checks when [every changed path](scope.rs#document_path) meets all of these:
 
 - It is not hidden, lies directly in `docs/design/reviews/` and ends in `.md`, `.yaml` or `.yml`, but not in `.spec.md`, `.fixture.md` or `.test.md`.
 - No tracked file names that path literally. A local run searches both the branch head and `origin/main`.
@@ -17,7 +17,7 @@ A program that reads review records must first take its inputs out of this scope
 
 ## Browser tests
 
-[playwright_scope](ci.rs#playwright_scope) chooses the specs for local runs and pull requests alike:
+[playwright_scope](scope.rs#playwright_scope) chooses the specs for local runs and pull requests alike:
 
 | Changed files | Specs |
 |---|---|
@@ -40,7 +40,7 @@ CI still verifies the merge result after a local pass.
 
 ## Local capacity
 
-On Linux, runs of one OS account share [CPU lanes](verify.rs#reserved) across every checkout. Elsewhere one run at a time holds the machine.
+On Linux, runs of one OS account share [CPU lanes](lanes.rs#reserve) across every checkout. Elsewhere one run at a time holds the machine.
 A lane has at least ten CPUs where they fit, and up to four stay free for interactive work.
 A run takes every lane that is free when it starts, so a run alone uses them all and a later one waits for the first to end.
 
@@ -51,7 +51,7 @@ The non-Linux path serializes full verification with its single machine lock and
 A run whose tree changes while it waits stops instead of certifying another tree.
 
 With ten or more CPUs, the steps overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
-[Proofs run beside the builds](verify_run.rs#prepared), and Clippy, web lint and the daemon beside the Rust and browser tests, because the slowest browser files leave part of the lane idle.
+[Proofs run beside the builds](verify.rs#prepared), and Clippy, web lint and the daemon beside the Rust and browser tests, because the slowest browser files leave part of the lane idle.
 The first step that fails [stops every other step and its descendants](overlap.rs#all) and is the last line of the output. A step's new launches fail once stopping begins; its descendants are stopped, killed and reaped before the lane is released. The Rust and browser tests are one step, which fails after its last check.
 A model that was stopped keeps neither a pass nor a failure.
 Off Linux the tests, daemon and lint still run one after another.

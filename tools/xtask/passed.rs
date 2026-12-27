@@ -1,7 +1,9 @@
-use super::{Result, env, fs, generated::verify_reuse};
+use super::generated::verify_reuse;
+use super::process::{Result, stopped};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    env, fs,
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
@@ -170,7 +172,7 @@ impl Book {
         COUNTS.lock().unwrap().ran += 1;
         let done = work();
         let after = inputs()?;
-        if super::overlap::stopped() {
+        if stopped() {
             return done;
         }
         if done.is_err() {

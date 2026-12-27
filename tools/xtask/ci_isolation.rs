@@ -1,5 +1,5 @@
-use super::{Result, command, env, run};
-use std::path::Path;
+use super::process::{Result, command, run};
+use std::{env, path::Path};
 
 pub fn prepare() -> Result {
     if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
