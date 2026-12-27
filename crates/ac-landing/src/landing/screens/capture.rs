@@ -2,7 +2,7 @@ use super::{
     evidence, invalid,
     measure::{Pair, bind_side, candidate_rules, record, validate_side},
 };
-use crate::{Result, host_output, landing::generated, look};
+use crate::{Result as WorkspaceResult, host_output, landing::Result, landing::generated, look};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
@@ -49,7 +49,7 @@ fn command(
     program: &str,
     args: &[&str],
     seconds: u64,
-) -> Result<Vec<u8>> {
+) -> WorkspaceResult<Vec<u8>> {
     let mut command = Command::new(program);
     command.current_dir(root).args(args);
     let limit = std::time::Duration::from_secs(seconds);
@@ -57,7 +57,7 @@ fn command(
         .map_err(|error| format!("{error} (environment unavailable)").into())
 }
 
-fn bounded_line(root: &Path, args: &[&str]) -> Result<String> {
+fn bounded_line(root: &Path, args: &[&str]) -> WorkspaceResult<String> {
     let output = command("Screen checkout", root, "git", args, 120)?;
     Ok(String::from_utf8(output)?.trim().to_owned())
 }
@@ -117,7 +117,7 @@ fn page(root: &Path, side: &str) -> std::result::Result<String, CaptureFailure> 
     })
 }
 
-fn stage(root: &Path, out: &Path, html: &str) -> Result<()> {
+fn stage(root: &Path, out: &Path, html: &str) -> WorkspaceResult<()> {
     fs::create_dir(out)?;
     fs::copy(root.join("target/debug/ac"), out.join("ac"))?;
     let assets = out.join("workspace");
@@ -212,7 +212,7 @@ impl std::fmt::Display for NoSlot {
 impl std::error::Error for NoSlot {}
 
 // Lock only admission. A completed rename frees a place without discarding evidence.
-fn admit(parent: &Path, merge: &str) -> Result<tempfile::TempDir> {
+fn admit(parent: &Path, merge: &str) -> WorkspaceResult<tempfile::TempDir> {
     let lock = fs::File::open(parent)?;
     lock.lock()?;
     let dir = parent.join(merge);
