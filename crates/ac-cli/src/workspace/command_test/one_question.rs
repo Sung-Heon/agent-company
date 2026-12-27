@@ -168,8 +168,13 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
     let mut bad = cmd.clone();
     bad["digest"] = json!("different");
     w.reject("digest", "worker-a", bad);
+    let plan = json!({"operation":"propose","thread":task,"basis":thread(&w, &task)["basis"],"title":"Plan","markdown":"Install.","critique":{"required":0,"reason":"Routine","exception":null}});
+    let plan = w.apply("plan", "worker-a", plan)["result"].clone();
     let before = w.show();
     let receipt = w.apply("recognize", "worker-a", cmd.clone());
+    let publish =
+        json!({"operation":"publish","thread":task,"proposal":"plan","digest":plan["digest"]});
+    w.reject("undecided-plan", "worker-a", publish);
     assert_eq!(receipt, w.apply("recognize", "worker-a", cmd.clone()));
     w.reject("duplicate", "worker-a", cmd);
     let after = w.show();

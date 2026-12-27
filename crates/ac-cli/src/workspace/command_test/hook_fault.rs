@@ -193,9 +193,13 @@ fn ending_a_session_removes_only_its_fault_state() {
     use sha2_10::{Digest, Sha256};
     let (w, _stand, _thread) = begun("codex", vec![]);
     let source = w.show()["comments"][0]["source"].clone();
-    for id in ["worker-a", "automat"] {
+    for (grant, id) in [
+        ("worker-a", "worker-a"),
+        ("automat", "automat"),
+        ("second", "automat"),
+    ] {
         w.apply(
-            &format!("grant-{id}"),
+            &format!("grant-{grant}"),
             "commander",
             json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}),
         );
@@ -228,5 +232,7 @@ fn ending_a_session_removes_only_its_fault_state() {
     );
     assert_eq!(left(), [0, 5, 5]);
     revoke("grant-automat");
+    assert_eq!(left(), [0, 5, 5], "still granted");
+    revoke("grant-second");
     assert_eq!(left(), [0, 0, 5]);
 }

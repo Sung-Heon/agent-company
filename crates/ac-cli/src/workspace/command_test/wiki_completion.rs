@@ -66,6 +66,7 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
     assert!(!content.contains("stub without answers"));
     assert!(content.contains("## Decisions Made"));
     assert!(content.contains("Fresh bytes"));
+    assert!(content.contains("Ruled out by reading"));
     let source_line = format!("Source: thread {task} · question ask · answer answer");
     assert_eq!(content.lines().last(), Some(source_line.as_str()));
     assert_eq!(&stored["decisions"], decisions);
@@ -121,5 +122,7 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
         let page = &screen["wiki"]["publications"][0];
         assert_eq!(page["id"], "adoption");
         assert_eq!(page["html"].is_string(), read, "{thread}");
+        let words = &screen["wiki"]["proposals"][0]["content"];
+        assert_eq!(words != "", read, "{thread}");
     }
 }

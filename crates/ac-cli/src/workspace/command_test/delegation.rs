@@ -378,6 +378,9 @@ fn dispositions_preserve_delivered_verdicts_and_unresolved_findings_cannot_be_ou
         "worker-a",
         review(&w, &thread, "proposal", "different-context", "INTENT"),
     );
+    let mut bare = review(&w, &thread, "proposal", "bare-context", "state");
+    bare["review"]["evidence"] = json!([]);
+    w.apply("bare-review", "worker-a", bare);
     w.reject(
         "insufficient-perspectives",
         "worker-a",
@@ -391,6 +394,9 @@ fn dispositions_preserve_delivered_verdicts_and_unresolved_findings_cannot_be_ou
     let mut blocked = review(&w, &thread, "proposal", "third-context", "recovery");
     blocked["review"]["verdict"] = json!("block");
     blocked["review"]["findings"] = json!([{"id":"recovery-order","description":"Qualify the interrupted recovery observation.","evidence":[{"reference":"fixture","observation":"Initial review did not observe the interruption."}]}]);
+    let mut bare = blocked.clone();
+    bare["review"]["findings"][0]["evidence"] = json!([]);
+    w.reject("bare-finding", "worker-a", bare);
     w.apply("blocked-review", "worker-a", blocked);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let original: String = db
