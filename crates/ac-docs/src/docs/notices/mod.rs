@@ -1,101 +1,14 @@
-use regex::Regex;
-use serde_json::Value;
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    sync::LazyLock,
-};
+use std::path::{Path, PathBuf};
 
 mod catalog;
 mod expressions;
 mod source;
 mod workspace;
-pub use catalog::validate_catalog;
-pub use source::audit_source;
+pub use catalog::{Lifetime, NoticeEntry, validate_catalog};
+pub use source::{Issue, audit_source};
 pub use workspace::audit_workspace;
 #[cfg(test)]
 mod tests;
-
-static ID_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9-]*$").expect("valid notice id pattern"));
-static ERROR_STRONG: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b(failed|unavailable|not found|not kept|not saved|not open|refused|disconnected|did not|could not|couldn't|not answering|not accepted|limit reached|is missing|missing from|unreachable|error)\b"#)
-        .expect("valid notice error pattern")
-});
-static ERROR_START: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(could not|cannot|can't|couldn't|failure|problem|error|unavailable|failed|missing|refused|not found)")
-        .expect("valid notice start pattern")
-});
-static ERROR_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(error|problem|failure|failed|warning|unavailable)")
-        .expect("valid notice identifier pattern")
-});
-static DATA_NOTICE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:data-notice["']?\s*[=:,]\s*["']|dataset\.notice\s*=\s*["'])([a-z0-9-]+)["']"#)
-        .expect("valid data-notice pattern")
-});
-
-const FORBIDDEN_CLASSES: &[&str] = &[
-    "problem", "failure", "failed", "warning", "stale", "unkept", "alert", "error", "banner",
-    "undo",
-];
-const VOID_TAGS: &[&str] = &[
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
-    "track", "wbr",
-];
-
-#[derive(Debug, Clone)]
-pub struct Issue {
-    pub file: String,
-    pub line: usize,
-    pub message: String,
-}
-
-#[derive(Debug, Clone)]
-pub enum Lifetime {
-    Cause,
-    NextInput,
-    Time(f64),
-    FirstOf(Vec<Trigger>),
-}
-
-#[derive(Debug, Clone)]
-pub struct Trigger {
-    pub kind: String,
-    pub ms: Option<f64>,
-}
-
-#[derive(Debug, Clone)]
-pub struct NoticeEntry {
-    pub role: String,
-    pub lifetime: Lifetime,
-    #[allow(dead_code)]
-    pub where_: String,
-    pub disappears: String,
-}
-
-#[derive(Debug, Default)]
-pub struct Audit {
-    pub entries: BTreeMap<String, NoticeEntry>,
-    #[allow(dead_code)]
-    pub referenced: Vec<String>,
-    pub issues: Vec<Issue>,
-}
-
-fn blank(value: Option<&Value>) -> bool {
-    !matches!(value, Some(Value::String(text)) if !text.trim().is_empty())
-}
-
-fn error_text(text: &str) -> bool {
-    let value = text.trim();
-    !value.is_empty() && (ERROR_START.is_match(value) || ERROR_STRONG.is_match(value))
-}
-
-fn positive_ms(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(Value::as_f64)
-        .filter(|number| number.is_finite() && *number > 0.0)
-}
 
 fn lifetime_text(lifetime: &Lifetime) -> String {
     match lifetime {
@@ -121,16 +34,16 @@ fn format_ms(ms: f64) -> String {
     }
 }
 
-pub fn run(args: &[String]) -> Result<bool, String> {
+pub fn run(args: &[String], usage: &str) -> Result<bool, String> {
     let mut list = false;
     let mut dir: Option<PathBuf> = None;
     for arg in args {
         if arg == "--list" {
             list = true;
         } else if arg.starts_with('-') {
-            return Err(format!("unknown option {arg}\n{}", super::USAGE));
+            return Err(format!("unknown option {arg}\n{}", usage));
         } else if dir.replace(PathBuf::from(arg)).is_some() {
-            return Err(format!("one directory only\n{}", super::USAGE));
+            return Err(format!("one directory only\n{}", usage));
         }
     }
     let root = match dir {

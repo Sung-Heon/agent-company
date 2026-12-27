@@ -1,4 +1,7 @@
-use super::{Result, output};
+use super::{
+    Result,
+    system::{atomic, output},
+};
 use crate::docs::{mutation_succeeded, publish_mutation};
 use std::{env, fs, path::Path, process::Command};
 
@@ -53,8 +56,11 @@ pub(super) fn level(head: Option<&str>, reviewed: &str, local: usize) -> &'stati
     }
 }
 
+fn short(commit: &str) -> String {
+    commit.chars().take(8).collect()
+}
+
 pub(super) fn said(head: Option<&str>, reviewed: &str, base: &str, local: usize) -> String {
-    let short = super::short;
     let upstream = match head {
         None => "Could not read overlord main",
         Some(h) if h != reviewed => "New overlord commits to review",
@@ -139,7 +145,7 @@ fn suite(tree: &Path, out: &Path, publish: bool, ac: &Path) -> Result<(bool, boo
                     ("unknown", "Overlord 비교 기준을 확인할 수 없습니다".into())
                 });
                 rows.push(serde_json::json!({"subject":"Overlord exchange","level":level,"summary":summary}));
-                super::atomic(&request, &serde_json::to_vec_pretty(&batch)?)?;
+                atomic(&request, &serde_json::to_vec_pretty(&batch)?)?;
             }
         }
         fs::rename(request, &current)?;
@@ -173,8 +179,8 @@ pub(super) fn ending(runner_ok: bool, fresh: bool, applied: bool, released: bool
     format!("daily mutation check failed: {}", failures.join("; "))
 }
 
-pub(super) fn run(args: &[String]) -> Result<bool> {
-    let (out, flags) = args.split_first().ok_or(super::USAGE)?;
+pub(super) fn run(args: &[String], usage: &str) -> Result<bool> {
+    let (out, flags) = args.split_first().ok_or(usage)?;
     let out = std::path::absolute(out)?;
     fs::create_dir_all(&out)?;
     let runtime = env::var_os("XDG_RUNTIME_DIR")
@@ -187,9 +193,9 @@ pub(super) fn run(args: &[String]) -> Result<bool> {
     let mut flags = flags.iter();
     while let Some(flag) = flags.next() {
         match flag.as_str() {
-            "--ac" => ac = flags.next().ok_or(super::USAGE)?.into(),
+            "--ac" => ac = flags.next().ok_or(usage)?.into(),
             "--publish" => publish = true,
-            _ => return Err(super::USAGE.into()),
+            _ => return Err(usage.into()),
         }
     }
     if publish {

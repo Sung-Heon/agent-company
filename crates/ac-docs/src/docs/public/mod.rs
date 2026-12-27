@@ -3,7 +3,7 @@ mod scan;
 mod tests;
 
 use super::generated::inventory_accepts;
-use scan::{Scanner, manuscript};
+use scan::{Hits, Scanner, manuscript};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -14,7 +14,6 @@ use std::{
 
 use ac_agents::Result;
 type Inventory = BTreeMap<String, u64>;
-type Hits = Vec<(usize, &'static str, String)>;
 const FILE: &str = "tools/public-exceptions.txt";
 const BEFORE: &str = "83037150745d0e089ae7937f3c271f3eb621fc06";
 

@@ -1,4 +1,8 @@
-use super::{Draft, Result, github, payload};
+use super::{
+    Result,
+    draft::{Draft, payload},
+    github,
+};
 use crate::storage::create_directory;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};

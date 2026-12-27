@@ -1,4 +1,8 @@
-use super::{Report, Violation, generated};
+use super::{
+    Report, Violation,
+    checkout::{generated, git_output},
+    generated,
+};
 use std::{collections::BTreeMap, fs, io, path::Path, process::Command};
 
 pub fn check(
@@ -98,26 +102,6 @@ pub fn check(
         println!("{name}: {count} lines");
     }
     Ok(reports)
-}
-
-pub(super) fn generated(name: &str) -> bool {
-    name.rsplit('/').next() == Some("generated.rs")
-        || super::outputs_generated::OUTPUTS.contains(&name)
-        || (name.ends_with(".tla") && name.contains("/spec/generated/"))
-}
-
-pub(super) fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(out.stdout)
-    } else {
-        None
-    }
 }
 
 fn resolve_base(root: &Path, base_flag: Option<&str>) -> Option<String> {
