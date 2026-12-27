@@ -577,6 +577,7 @@ test.describe('Browser timings', () => {
 		const f = await started(page);
 		try {
 			await expect(await index(page)).toContainText('First view · 0 samples · Not measured yet');
+			await page.goto('about:blank');
 			const reads: string[] = [];
 			let delay = 0;
 			await page.route('**/api/state', async route => {
