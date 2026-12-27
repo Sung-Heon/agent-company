@@ -3,6 +3,7 @@ use super::{
     landing::{Application, screens::Stage},
     operations,
     session_list::{load_session, schema, sessions},
+    threads,
     types::*,
     uncertain::ReceiptUncertain,
     wiki,
@@ -160,13 +161,6 @@ pub fn initialize(root: &Path) -> Result<()> {
          WHERE json_extract(request,'$.command.request_reply')=1",
     )?;
     tx.execute_batch(
-        "CREATE INDEX IF NOT EXISTS workspace_commander_comments
-         ON workspace_comments(thread,sequence) WHERE actor='commander';
-         CREATE INDEX IF NOT EXISTS workspace_commander_comments_read ON workspace_comments(
-             thread,sequence,id,actor,json_extract(source,'$.kind'),
-             json_extract(source,'$.record.main'),recorded_at,digest) WHERE actor='commander'",
-    )?;
-    tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_effect_comments
          ON workspace_comments(id) WHERE body GLOB 'ac:effect:*';
          CREATE INDEX IF NOT EXISTS workspace_effect_amendments
@@ -179,10 +173,7 @@ pub fn initialize(root: &Path) -> Result<()> {
     )?;
     // Each delivery read refills main's history from these four operations; the
     // index keeps that read off the other requests' JSON.
-    tx.execute_batch(
-        "CREATE INDEX IF NOT EXISTS workspace_request_operation
-         ON workspace_requests(json_extract(request,'$.command.operation'))",
-    )?;
+    tx.execute_batch(threads::main_history::INDEXES)?;
     tx.execute_batch(
         "DROP INDEX IF EXISTS workspace_task_comments;
          CREATE INDEX IF NOT EXISTS workspace_delivery_seen ON workspace_deliveries(session,seen_at)",

@@ -158,64 +158,6 @@ fn a_refused_attempt_never_takes_back_the_text_its_receiver_acknowledged_by_hand
 }
 
 #[test]
-fn an_amendment_belongs_to_its_message_and_moment_and_never_replaces_a_text_its_author_did_not_read() {
-    let (w, _stand, thread) = started(vec![]);
-    let other = w.apply(
-        "other",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"Elsewhere","session":null}),
-    )["result"]["thread"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    w.reject(
-        "wrong-conversation",
-        "commander",
-        amend(&other, "request", "Moved"),
-    );
-    w.reject("blank", "commander", amend(&thread, "request", " \n "));
-    let original = w.show()["comments"][0].clone();
-    let fix = amend(&thread, "request", "Fixed");
-    let receipt = w.apply("fix", "commander", fix.clone());
-    assert_eq!(w.apply("fix", "commander", fix.clone()), receipt);
-    let amended = w.show()["comments"][0]["amended"].clone();
-    assert_eq!(amended["at"], receipt["recorded_at"]);
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let stored: (String, String, String) = db
-        .query_row(
-            "SELECT json_extract(source,'$.record.amends'),json_extract(source,'$.timestamp'),recorded_at FROM workspace_amendments WHERE id='fix'",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .unwrap();
-    let at = receipt["recorded_at"].as_str().unwrap().to_owned();
-    assert_eq!(stored, ("request".into(), at.clone(), at));
-    let logged: String = db
-        .query_row(
-            "SELECT request FROM workspace_requests WHERE key='fix'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert!(
-        !logged.contains("expected_digest"),
-        "a correction stored before this field existed must still replay: {logged}"
-    );
-    let save = |body: &str, read: &Value| {
-        let mut save = amend(&thread, "request", body);
-        save["expected_digest"] = read.clone();
-        save
-    };
-    let stale = save("Stale save", &original["source"]["snapshot"]);
-    w.reject("stale-save", "commander", stale);
-    let current = save("Fixed second", &amended["digest"]);
-    w.apply("current-save", "commander", current);
-    let view = w.show();
-    assert_eq!(view["comments"][0]["body"], "Fixed second");
-    assert_eq!(view["comments"][0]["amended"]["original"], original["body"]);
-}
-
-#[test]
 fn reports_only_after_reading_each_required_task_message() {
     for engine in ["codex", "opencode"] {
         check_report_reads(engine);

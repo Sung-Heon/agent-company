@@ -2,6 +2,14 @@ use crate::threads::Result;
 use rusqlite::Connection;
 use std::collections::HashSet;
 
+pub const INDEXES: &str = "CREATE INDEX IF NOT EXISTS workspace_commander_comments
+         ON workspace_comments(thread,sequence) WHERE actor='commander';
+         CREATE INDEX IF NOT EXISTS workspace_commander_comments_read ON workspace_comments(
+             thread,sequence,id,actor,json_extract(source,'$.kind'),
+             json_extract(source,'$.record.main'),recorded_at,digest) WHERE actor='commander';
+         CREATE INDEX IF NOT EXISTS workspace_request_operation
+         ON workspace_requests(json_extract(request,'$.command.operation'))";
+
 const HISTORY: &str = include_str!("main_history.sql");
 
 /// Fills main's bind history from this connection's current snapshot for the

@@ -290,3 +290,6 @@ impl Settled<'_> {
         Ok(receipt)
     }
 }
+
+#[cfg(test)]
+mod tests;

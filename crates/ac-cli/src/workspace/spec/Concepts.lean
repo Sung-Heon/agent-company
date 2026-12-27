@@ -249,7 +249,7 @@ def concepts : List Concept := [
       ⟨"refuse", "Refuse changed input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes."⟩]
     principle := "Repeating a request under its key returns the stored receipt instead of applying it again. A workspace receipt alone cannot establish that an external product change happened exactly once."
     evidence := [.lean ``AcWorkspace.replays, .lean ``AcWorkspace.a_changed_decision_never_replays,
-      .code "crates/ac-cli/src/workspace/store/replay.rs"] },
+      .code "crates/ac-threads/src/threads/commands/replay.rs"] },
   { id := "conversation", name := "Conversation", alias := "thread, comment, inbox", vocabulary := some "thread",
     purpose := "Keep the original messages on a stable target so a summary never replaces or hides what was said."
     needs := []
@@ -339,7 +339,7 @@ def syncs : List Sync := [
     .lean ``AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text⟩,
   ⟨"retry-after-loss", "memory.relay", "replay.retry",
     "After a lost reply, identical input under the same key returns the receipt without another post.",
-    .code "crates/ac-cli/src/workspace/store/replay.rs"⟩,
+    .code "crates/ac-threads/src/threads/commands/replay.rs"⟩,
   ⟨"correction-changes-result", "memory.correct", "report.report",
     "Even if main was busy, the member should check the corrected request and report the remaining difference.",
     .unverified⟩,

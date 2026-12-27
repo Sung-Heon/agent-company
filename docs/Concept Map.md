@@ -158,7 +158,7 @@ Rules open from many phases are not drawn:
 | web-follow-up | memory.correct | conversation.comment | A different author posts a new message because only the author can amend the original. | Lean `AcWorkspace.only_its_author_amends_a_message` | Lean name resolves |
 | missing-return-link | memory.correct | memory.return | AC still needs to connect the web follow-up to the original relay so Grok Bot can retrieve the corrected result. | Intended, not verified | intended, unverified |
 | amendment-reaches-receiver | conversation.amend | memory.deliver | A receiver holding older text is due a correction. A receiver holding nothing is due the latest text as its first delivery. | Lean `AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text` | Lean name resolves |
-| retry-after-loss | memory.relay | replay.retry | After a lost reply, identical input under the same key returns the receipt without another post. | Code [crates/ac-cli/src/workspace/store/replay.rs](<../crates/ac-cli/src/workspace/store/replay.rs>) | cited, unchecked |
+| retry-after-loss | memory.relay | replay.retry | After a lost reply, identical input under the same key returns the receipt without another post. | Code [crates/ac-threads/src/threads/commands/replay.rs](<../crates/ac-threads/src/threads/commands/replay.rs>) | cited, unchecked |
 | correction-changes-result | memory.correct | report.report | Even if main was busy, the member should check the corrected request and report the remaining difference. | Intended, not verified | intended, unverified |
 | one-effect | replay.retry | memory.return | The web board and Grok Bot should point to one request and one authorized effect with the original evidence. | Intended, not verified | intended, unverified |
 | ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until its member acknowledges the selected messages written or amended after its take by main or commander. OpenCode must acknowledge every selected message, including earlier ones by main or commander or peer. | Lean `AcDelivery.needsReadReceipt` | Lean name resolves |
@@ -504,7 +504,7 @@ Repeating a request under its key returns the stored receipt instead of applying
 
 - Lean `AcWorkspace.replays`
 - Lean `AcWorkspace.a_changed_decision_never_replays`
-- Code [crates/ac-cli/src/workspace/store/replay.rs](<../crates/ac-cli/src/workspace/store/replay.rs>)
+- Code [crates/ac-threads/src/threads/commands/replay.rs](<../crates/ac-threads/src/threads/commands/replay.rs>)
 
 ## Conversation
 
