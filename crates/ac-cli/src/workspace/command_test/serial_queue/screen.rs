@@ -100,7 +100,11 @@ fn a_comparison_tells_a_broken_candidate_from_a_capture_that_could_not_run() {
             UNAVAILABLE,
             "Cannot launch disposable server",
         ),
-        ("baseline-exit", UNAVAILABLE, "Baseline capture unavailable"),
+        (
+            "baseline-exit",
+            UNAVAILABLE,
+            "Baseline capture unavailable\n(environment unavailable)",
+        ),
         (
             "baseline-empty",
             UNAVAILABLE,
@@ -137,7 +141,7 @@ fn a_comparison_tells_a_broken_candidate_from_a_capture_that_could_not_run() {
             fs::remove_file(&marker).unwrap();
         }
     }
-    for mode in ["product-observation", "idle-driver"] {
+    for mode in ["product-observation", "launch-error"] {
         let (captured, said) = screens(mode);
         assert!(!captured && !evidence.exists(), "{mode}: {said}");
         let observed = fs::read_to_string(&marker).unwrap();

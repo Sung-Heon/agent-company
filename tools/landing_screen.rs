@@ -21,7 +21,8 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
     let mode = mode.as_str();
     match (program, args) {
         ("cargo", ["build", ..]) => {
-            if mode == "build" {
+            let candidate = Path::new("web/second").is_file();
+            if mode == "build" || !candidate && mode == "noop" {
                 println!("TOKEN=fixture_private_123");
                 eprintln!("fixture build unavailable: missing web dependency");
                 exit(1);
@@ -29,7 +30,6 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             fs::create_dir_all("target/debug").unwrap();
             let binary = "target/debug/ac";
             let _ = fs::remove_file(binary);
-            let candidate = Path::new("web/second").is_file();
             if candidate && mode == "launch-error" {
                 return fs::write(binary, "").unwrap();
             }

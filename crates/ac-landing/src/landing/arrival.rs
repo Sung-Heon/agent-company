@@ -408,6 +408,7 @@ mod tests {
         ] {
             let mut wrong = row.clone();
             wrong[field] = json!(value);
+            assert!(!valid(&wrong, &head, PROVIDERS[0]));
             fs::write(&path, wrong.to_string()).unwrap();
             assert_eq!(
                 guard(root, &work, &base, &head).unwrap().unwrap()["terminal_hold"],

@@ -42,7 +42,7 @@ pub fn arrival(args: &[&str]) {
     assert!(text.contains("Land the change") && text.contains("diff --git"));
     if Path::new("unusable-arrival").exists() {
         let borrowed =
-            json!({"provider":"codex","head":head,"verdict":"pass","detail":"another reviewer"});
+            json!({"provider":"claude","head":head,"verdict":"pass","detail":"another reviewer"});
         println!(
             "{}",
             if *provider == "claude" {
