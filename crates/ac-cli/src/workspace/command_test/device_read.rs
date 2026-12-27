@@ -14,7 +14,7 @@ fn reading_push_settings_keeps_the_state_tag_and_a_route_switch_with_constant_co
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
-            let Some((head, _)) = crate::delivery::whole_request(&mut stream) else {
+            let Some((head, _)) = crate::overlord::whole_request(&mut stream) else {
                 continue;
             };
             let body = if head.starts_with("post /api/push/readiness") {

@@ -1,7 +1,7 @@
 #[path = "../../testing/executable.rs"]
 pub mod executable;
 
-use super::{Workspace, delivery::Overlord, success};
+use super::{overlord::Overlord, server::Workspace, success};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -11,57 +11,19 @@ use std::{
 use ureq::http::{Response, StatusCode};
 
 impl Workspace {
-    pub(super) fn empty() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let store = directory.path().join("store");
-        Self {
-            directory,
-            store,
-            endpoint: String::new(),
-            server: None,
-            no_resume: None,
-            http: ureq::Agent::config_builder()
-                .max_redirects(0)
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(30)))
-                .build()
-                .new_agent(),
-        }
-    }
     pub(super) fn new() -> Self {
         let mut fixture = Self::empty();
         fixture.start();
         for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
             fixture.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
-            assert!(
-                Command::new(env!("CARGO_BIN_EXE_ac"))
-                    .args(["workspace", "key"])
-                    .arg(&fixture.store)
-                    .arg(id)
-                    .output()
-                    .unwrap()
-                    .status
-                    .success()
-            );
+            fixture.issue_key(id);
         }
         fixture
     }
-    pub(super) fn stop(&mut self) {
-        if let Some(mut child) = self.server.take() {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            self.await_lock_kept_by_unexecuted_children();
-        }
-    }
-    fn await_lock_kept_by_unexecuted_children(&self) {
-        let lock = self.store.join("controller.lock");
-        if lock.exists() {
-            let _ = Command::new("flock")
-                .args(["--wait", "10"])
-                .arg(lock)
-                .arg("true")
-                .status();
-        }
+    pub(crate) fn issue_key(&self, session: &str) {
+        let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
+        key.args(["workspace", "key"]).arg(&self.store).arg(session);
+        assert!(key.output().unwrap().status.success());
     }
     pub(super) fn credential(&self, actor: &str) -> PathBuf {
         if ["commander", "administration"].contains(&actor) {
@@ -138,6 +100,22 @@ impl Workspace {
             .send_json(json!({"key": key, "command": command}))
             .unwrap()
     }
+    pub(crate) fn get(
+        &self,
+        actor: &str,
+        route: &str,
+        headers: &[(&str, &str)],
+    ) -> Response<ureq::Body> {
+        let request = self.http.get(format!("{}/api/{route}", self.endpoint));
+        let request = request.header("Authorization", self.authorization(actor));
+        let sent = headers.iter().fold(request, |request, (name, value)| {
+            request.header(*name, *value)
+        });
+        sent.call().unwrap()
+    }
+    pub(crate) fn read(&self, actor: &str, route: &str, headers: &[(&str, &str)]) -> Value {
+        workspace_json(self.get(actor, route, headers), route)
+    }
     pub(super) fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
         workspace_json(self.submit(key, actor, command), key)
     }
@@ -155,14 +133,7 @@ impl Workspace {
         self.show_in_view(actor, "full")
     }
     pub(super) fn show_in_view(&self, actor: &str, view: &str) -> Value {
-        let response = current(|| {
-            self.http
-                .get(format!("{}/api/state", self.endpoint))
-                .header("Authorization", self.authorization(actor))
-                .header("AC-View", view)
-                .call()
-                .unwrap()
-        });
+        let response = current(|| self.get(actor, "state", &[("AC-View", view)]));
         workspace_json(response, actor)
     }
     pub(super) fn stored_proposal(&self, id: &str) -> Value {
@@ -173,6 +144,57 @@ impl Workspace {
             .find(|p| p["id"] == id)
             .unwrap()
             .clone()
+    }
+    // Keep background writes out of comparisons between otherwise identical reads.
+    pub(crate) fn hold_revision(&self) -> rusqlite::Connection {
+        let journal = rusqlite::Connection::open(self.store.join("journal.sqlite3")).unwrap();
+        journal.busy_timeout(Duration::from_secs(5)).unwrap();
+        journal.execute_batch("BEGIN IMMEDIATE").unwrap();
+        journal
+    }
+
+    pub(crate) fn read_message(&self, actor: &str, id: &str, body: &str) {
+        let view = self.show();
+        let row = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(row["body"], body);
+        self.apply(&format!("read-{id}"), actor, json!({"operation":"acknowledge","thread":row["thread"],"comment":id,"digest":row["source"]["snapshot"]}));
+    }
+
+    pub(crate) fn basis_for(&self, task: &str) -> serde_json::Value {
+        let view = self.show();
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["id"] == task)
+            .unwrap()["basis"]["task"]["expected"]
+            .clone()
+    }
+
+    pub(crate) fn accepted(&self) {
+        self.open();
+        self.apply(
+            "pickup",
+            "worker-a",
+            json!({"operation":"take","task":"ws-request-task","expected":self.basis()}),
+        );
+        self.apply("report", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":self.basis(),"sortie":"ws-pickup","summary":"Recovered the original.","evidence":[{"reference":"fixture","observation":"Compared bytes after restart."}]}));
+        self.apply("accepted", "commander", json!({"operation":"assess","task":"ws-request-task","expected":self.basis(),"report":"ws-report","verdict":"accept","summary":"Original recovered.","evidence":[{"reference":"fixture","observation":"Counterexample: Edited text replaces the original.\nRuled out by reading the preserved original."}]}));
+    }
+
+    pub(crate) fn proposal(&self, title: &str, previous: Option<&str>) -> Value {
+        let mut basis = self.show()["threads"][0]["basis"].clone();
+        basis["previous"] = json!(previous);
+        json!({"operation":"propose","thread":"ws-request-task","basis":basis,"critique":{"required":0,"reason":"Routine fixture conclusion","exception":null},"title":title,"markdown":"The conclusion survives restart.\n\n<script>window.injected=true</script>\n\n[bad](javascript:alert(1))\n![remote](https://example.test/track)"})
+    }
+
+    pub(crate) fn publish(&self, proposal: &str) -> Value {
+        json!({"operation":"publish","thread":"ws-request-task","proposal":proposal,"digest":self.show()["wiki"]["proposals"].as_array().unwrap().iter().find(|p|p["id"]==proposal).unwrap()["digest"]})
     }
     pub(super) fn basis(&self) -> Value {
         let v = self.show();
@@ -234,16 +256,6 @@ pub(crate) fn without_messages(mut pending: Value) -> Value {
 
 pub(crate) fn now() -> u64 {
     std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
-}
-
-pub(crate) fn expected(w: &Workspace, task: &str) -> Value {
-    w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["basis"]["task"]["expected"]
-        .clone()
 }
 
 fn workspace_json(mut response: ureq::http::Response<ureq::Body>, label: &str) -> Value {
@@ -322,4 +334,46 @@ fn a_stopped_server_leaves_its_store_free_after_its_last_child_lets_go() {
     w.stop();
     std::fs::File::open(&path).unwrap().try_lock().unwrap();
     child.join().unwrap();
+}
+
+pub(crate) fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
+    std::fs::write(
+        log,
+        records.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    let result = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["conversations", "import", "codex"])
+            .arg(&w.store)
+            .arg(log)
+            .output()
+            .unwrap(),
+    );
+    result[0]["snapshot"].as_str().unwrap().to_owned()
+}
+
+pub(crate) fn git(directory: &Path, args: &[&str]) -> String {
+    let identity = [
+        "-c",
+        "user.name=F",
+        "-c",
+        concat!("user.email=f@", "example.test"),
+    ];
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(identity)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }

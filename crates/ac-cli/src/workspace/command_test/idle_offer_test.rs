@@ -2,8 +2,6 @@ use super::Workspace;
 use serde_json::{Value, json};
 use std::process::Command;
 
-use crate::fixture::expected;
-
 fn add_work(w: &Workspace, main: &str, mission: &str, title: &str) -> String {
     let basis = w.show()["threads"]
         .as_array()
@@ -66,42 +64,32 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
     w.apply(
         "take-held",
         "worker-a",
-        json!({"operation":"take","task":waiting,"expected":expected(&w, &waiting)}),
+        json!({"operation":"take","task":waiting,"expected":w.basis_for(&waiting)}),
     );
     w.apply(
         "wait-held",
         "worker-a",
-        json!({"operation":"wait","task":waiting,"expected":expected(&w, &waiting),"sortie":"ws-take-held","reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false}),
+        json!({"operation":"wait","task":waiting,"expected":w.basis_for(&waiting),"sortie":"ws-take-held","reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false}),
     );
     let asked = add_work(&w, &main, &mission, "Revised candidate");
     let view = w.show();
     let mut threads = view["threads"].as_array().unwrap().iter();
     let basis = &threads.find(|t| t["id"] == asked).unwrap()["basis"];
     w.apply("before-revision","commander",json!({"operation":"question","thread":asked,"basis":basis,"body":"Which scope?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
-    w.apply("new-scope","commander",json!({"operation":"revise","task":asked,"expected":expected(&w,&asked),"title":"New scope","requirements":"Check the revised scope.","consumer":"commander","reason":"New evidence"}));
+    w.apply("new-scope","commander",json!({"operation":"revise","task":asked,"expected":w.basis_for(&asked),"title":"New scope","requirements":"Check the revised scope.","consumer":"commander","reason":"New evidence"}));
     assert_eq!(w.show()["questions"][0]["state"], "stale");
     let picked = w.apply(
         "take-first",
         "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":expected(&w, "ws-request-task")}),
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply(
         "report-first",
         "worker-a",
-        json!({"operation":"report","task":"ws-request-task","expected":expected(&w, "ws-request-task"),"sortie":picked["result"]["key"],"summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}]}),
+        json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":picked["result"]["key"],"summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}]}),
     );
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
     let read = |tag: &str| {
-        let mut response = agent
-            .get(format!("{}/api/state", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("if-none-match", tag)
-            .call()
-            .unwrap();
+        let mut response = w.get("commander", "state", &[("if-none-match", tag)]);
         let tag = response.headers()["etag"].to_str().unwrap().to_owned();
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)

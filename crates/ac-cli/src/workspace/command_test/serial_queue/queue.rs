@@ -1,4 +1,4 @@
-use super::{Workspace, helpers, review_wait, run, wait};
+use super::{Workspace, arrival, git, helpers, wait};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
@@ -43,10 +43,10 @@ impl Queue {
     }
 
     fn over(names: &[&str], lanes: bool, arrival: &str) -> (Self, Vec<String>) {
-        let (w, reports) = review_wait::setup_with(names, lanes, arrival);
+        let (w, reports) = arrival::setup_with(names, lanes, arrival);
         let root = w.directory.path().canonicalize().unwrap();
         let repo = root.join("builtin-checkout");
-        let base = run(&repo, &["rev-parse", "main"]);
+        let base = git(&repo, &["rev-parse", "main"]);
         let queue = Self {
             w,
             root,
@@ -148,8 +148,8 @@ impl Queue {
     pub fn created(&self, commit: &str) -> Option<(String, String)> {
         self.posts().iter().find_map(|post| {
             let branch = post["head"].as_str().unwrap().to_owned();
-            let head = run(&self.repo, &["rev-parse", &format!("origin/{branch}")]);
-            let parents = run(&self.repo, &["show", "-s", "--format=%P", &head]);
+            let head = git(&self.repo, &["rev-parse", &format!("origin/{branch}")]);
+            let parents = git(&self.repo, &["show", "-s", "--format=%P", &head]);
             (parents == format!("{} {commit}", self.base)).then_some((branch, head))
         })
     }
@@ -172,7 +172,7 @@ impl Queue {
     }
 
     pub fn expose(&self, lane: &Lane, comments: &Value) {
-        let changed = run(
+        let changed = git(
             &self.repo,
             &[
                 "diff",
@@ -261,7 +261,7 @@ impl Queue {
     }
 
     pub fn merge_of(&self, lane: &Lane) -> (String, String) {
-        let tree = run(
+        let tree = git(
             &self.repo,
             &["rev-parse", &format!("{}^{{tree}}", lane.head)],
         );
@@ -343,7 +343,7 @@ impl Queue {
     pub fn merge_overtaken(&mut self, lane: &Lane, newer: Option<&str>) {
         let merge = self.confirm(lane);
         let tip = format!("{}:refs/heads/main", newer.unwrap_or(&merge));
-        run(&self.repo, &["push", "-q", "origin", &tip]);
+        git(&self.repo, &["push", "-q", "origin", &tip]);
         self.green(&merge);
         self.base = merge;
     }
@@ -375,7 +375,7 @@ impl Queue {
             !self.repo.join(".git/ac-landing-pending").exists()
                 && fs::read_to_string(&revision).is_ok_and(|now| now == self.base)
         });
-        assert_eq!(run(&self.repo, &["rev-parse", "main"]), self.base);
+        assert_eq!(git(&self.repo, &["rev-parse", "main"]), self.base);
         fs::remove_file(self.root.join("sent")).unwrap();
         fs::remove_file(self.root.join("launches")).unwrap();
     }

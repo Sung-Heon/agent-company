@@ -1,25 +1,10 @@
 // serial_queue's helpers take Overlord and pane from here.
 use super::{
     Workspace,
-    delivery::{Overlord, pane, until},
-    import_records,
+    fixture::{git, import_records},
+    overlord::{Overlord, pane, until},
 };
 use serde_json::json;
-use std::{path::Path, process::Command};
-
-fn run(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().into()
-}
 
 #[path = "serial_queue.rs"]
 pub(crate) mod serial_queue;

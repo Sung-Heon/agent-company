@@ -9,19 +9,16 @@ fn call(
     route: &str,
     body: Option<Value>,
 ) -> (u16, Value) {
-    let token = std::fs::read_to_string(w.credential(actor)).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
     let url = format!("{}/api/drafts/{route}", w.endpoint);
-    let authorization = format!("Bearer {}", token.trim());
+    let authorization = w.authorization(actor);
     let mut response = match body {
-        Some(body) => agent
+        Some(body) => w
+            .http
             .put(&url)
             .header("authorization", &authorization)
             .send_json(body),
-        None if method == "DELETE" => agent
+        None if method == "DELETE" => w
+            .http
             .delete(&url)
             .header("authorization", &authorization)
             .call(),

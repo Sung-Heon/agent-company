@@ -4,11 +4,7 @@ use crate::fixture::amend;
 
 fn started_with_key() -> (Workspace, Overlord, String) {
     let started = started(vec![]);
-    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
-    key.args(["workspace", "key"])
-        .arg(&started.0.store)
-        .arg("worker-a");
-    assert!(key.output().unwrap().status.success());
+    started.0.issue_key("worker-a");
     started
 }
 
@@ -86,7 +82,7 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
         "reading an earlier text is not reading the latest"
     );
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
-    stand.answers(Some((409, super::refusal::INPUT_NOT_CLEAR)));
+    stand.answers(Some((409, crate::overlord::refusal::INPUT_NOT_CLEAR)));
     sql(&w, EXPIRE);
     stand.post(409, 0);
     stand.answers(None);
@@ -134,7 +130,7 @@ fn a_refused_attempt_never_takes_back_the_text_its_receiver_acknowledged_by_hand
     let original = w.show()["comments"][0]["source"]["snapshot"].clone();
     w.apply("fix", "commander", amend(&thread, "request", "Fixed"));
     stand.holds(true);
-    stand.answers(Some((409, super::refusal::INPUT_NOT_CLEAR)));
+    stand.answers(Some((409, crate::overlord::refusal::INPUT_NOT_CLEAR)));
     stand.set(vec![own()]);
     stand.asked();
     let latest = w.show()["comments"][0]["amended"]["digest"].clone();
@@ -228,7 +224,7 @@ fn reports_only_after_reading_each_required_task_message() {
 
 fn check_report_reads(engine: &str) {
     let (mut w, stand, task) = begun(engine, vec![]);
-    delivery_relief::bind_main(&w);
+    bind_main(&w);
     let first = w.show()["comments"][0].clone();
     w.apply("work","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work"],"source":first["source"],"reason":"Read corrections"}));
     w.apply("instruction","worker-c",json!({"operation":"comment","thread":task,"body":"Use blue"}));

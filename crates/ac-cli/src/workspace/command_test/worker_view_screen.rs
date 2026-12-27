@@ -21,19 +21,8 @@ fn with_headers(
     route: &str,
     extra: &[(&str, &str)],
 ) -> ureq::http::Response<ureq::Body> {
-    let key = fs::read_to_string(w.credential(actor)).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut request = agent
-        .get(format!("{}/api/{route}", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("accept-encoding", "identity");
-    for &(name, value) in extra {
-        request = request.header(name, value);
-    }
-    request.call().unwrap()
+    let sent = [&[("accept-encoding", "identity")], extra].concat();
+    w.get(actor, route, &sent)
 }
 
 fn board(w: &Workspace, extra: &[(&str, &str)]) -> Value {

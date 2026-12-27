@@ -83,7 +83,7 @@ fn a_due_runs_once_while_a_dangling_or_recorded_run_never_repeats_across_a_resta
 
 #[test]
 fn an_unowned_follow_up_wakes_main_once_without_another_write() {
-    use super::delivery::{Overlord, pane};
+    use crate::overlord::{Overlord, pane};
     use serde_json::json;
     let mut w = Workspace::new();
     let thread = super::conversation::start(&w);

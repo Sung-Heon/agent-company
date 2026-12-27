@@ -1,10 +1,10 @@
-use super::{OWN, Workspace, begun, delivery_relief, pane, receiver, say, seen, sql, until};
+use super::{OWN, Workspace, begun, install_main, pane, receiver, say, seen, sql, until};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
 fn bind_main(w: &Workspace) {
-    delivery_relief::key(w, "worker-a");
-    delivery_relief::install_main(w, "worker-a", "nudge-commission", "nudge-bind");
+    w.issue_key("worker-a");
+    install_main(w, "worker-a", "nudge-commission", "nudge-bind");
 }
 
 #[test]

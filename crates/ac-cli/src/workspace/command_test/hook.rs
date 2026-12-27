@@ -1,53 +1,7 @@
 use super::{super::Workspace, EXPIRE, OWN, begun, pane, receiver, say, sql, until};
+use crate::hook_run::{check_warning, feed, hook, hook_for, hook_in, quiet, said, warned};
 use serde_json::{Value, json};
-use std::{
-    io::Write,
-    process::{Child, Command, Stdio},
-};
-
-fn feed(command: &mut Command, event: &str) -> Child {
-    let child = command.stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = child.spawn().unwrap();
-    let _ = child.stdin.take().unwrap().write_all(event.as_bytes());
-    child
-}
-
-fn said(child: Child) -> String {
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
-    String::from_utf8(output.stdout).unwrap()
-}
-
-fn hook(w: &Workspace, name: &str, more: Value) -> Child {
-    hook_in(w, name, more, &w.directory.path().join("run"))
-}
-
-fn hook_in(w: &Workspace, name: &str, more: Value, runtime: &std::path::Path) -> Child {
-    hook_for(w, name, more, runtime, "claude")
-}
-
-fn hook_for(
-    w: &Workspace,
-    name: &str,
-    more: Value,
-    runtime: &std::path::Path,
-    engine: &str,
-) -> Child {
-    let mut event = json!({"hook_event_name":name,"session_id":OWN});
-    let more = more.as_object().unwrap().clone();
-    event.as_object_mut().unwrap().extend(more);
-    let mut ac = Command::new(env!("CARGO_BIN_EXE_ac"));
-    ac.args(["conversations", "context-hook", engine]);
-    let bin = w.directory.path().join("hook-bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let installed = bin.join("ac");
-    if !installed.exists() {
-        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &installed).unwrap();
-    }
-    ac.env_clear().env("PATH", &bin);
-    ac.env("XDG_RUNTIME_DIR", runtime);
-    feed(ac.env("HOME", w.directory.path()), &event.to_string())
-}
+use std::process::Command;
 
 fn age_reply(w: &Workspace, id: &str) {
     sql(
@@ -60,26 +14,6 @@ fn age_reply(w: &Workspace, id: &str) {
         .unwrap()
         .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(181))
         .unwrap();
-}
-
-fn quiet(w: &Workspace, name: &str, more: Value, why: &str) {
-    assert_eq!(said(hook(w, name, more)), "", "{why}");
-}
-
-fn warned(w: &Workspace, name: &str, more: Value, text: &str) {
-    check_warning(hook(w, name, more), text);
-}
-
-fn check_warning(child: Child, text: &str) {
-    let output: Value = serde_json::from_str(&said(child)).unwrap();
-    assert!(
-        output["systemMessage"]
-            .as_str()
-            .is_some_and(|message| message.contains(text)),
-        "expected warning about {text}, got {output}"
-    );
-    let only_message = output["decision"].is_null() && output["hookSpecificOutput"].is_null();
-    assert!(only_message, "warning outside a first Stop: {output}");
 }
 
 fn handed(w: &Workspace) -> String {
@@ -113,7 +47,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), named);
     let noted = |w: &Workspace, note: &str| {
         let off = format!("working · Mid-turn channel is off: {note}");
-        super::idle::wait_receiver(w, "busy", Some(&off));
+        super::wait_receiver(w, "busy", Some(&off));
     };
     noted(&w, "this session's hook has not claimed yet");
     for name in ["PostToolBatch", "Stop"] {
@@ -248,10 +182,10 @@ fn bind_main(w: &Workspace) {
         json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"source-event","content":[{"type":"input_text","text":"Be main"}]}}),
     ];
     let snapshot =
-        super::super::import_records(w, &w.directory.path().join("source.jsonl"), &records);
+        crate::fixture::import_records(w, &w.directory.path().join("source.jsonl"), &records);
     let source = json!({"session":"source-session","event":"source-event","snapshot":snapshot});
     w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Fixture main responsibility"}));
-    super::delivery_relief::key(w, "worker-a");
+    w.issue_key("worker-a");
     w.apply("bind", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}));
 }
 

@@ -1,4 +1,4 @@
-use super::{Overlord, until};
+use crate::overlord::{Overlord, until};
 use serde_json::Value;
 
 pub(crate) fn opencode_login(root: &std::path::Path) {
@@ -211,7 +211,7 @@ pub(crate) fn check_limits(
         "a superseded completion cannot reopen"
     );
     step(w, idle(finish + 3));
-    let main = super::pane("%90", "claude", "main", "idle", json!({}));
+    let main = crate::overlord::pane("%90", "claude", "main", "idle", json!({}));
     let matching = |posts: Vec<Value>, needle: &str| {
         posts
             .into_iter()
@@ -348,35 +348,6 @@ pub(crate) fn check_limits(
     assert_eq!(matching(stand.posts(200), stalled).len(), 1);
 }
 
-impl super::Stand {
-    pub(super) fn quota_reply(&self) -> Option<Value> {
-        if let Some(feed) = &self.quota {
-            return feed();
-        }
-        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-        let account = |provider: &str| serde_json::json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":75}]});
-        Some(serde_json::json!({"accounts":[account("codex"),account("claude")]}))
-    }
-}
-
-impl Overlord {
-    pub(crate) fn base(&self) -> String {
-        self.0.lock().unwrap().base.clone()
-    }
-    pub(crate) fn requested_window(&self) -> bool {
-        let stand = self.0.lock().unwrap();
-        stand.lost.is_some() || stand.posts.iter().any(|post| post.1 == 201)
-    }
-    pub(crate) fn on_create(&self, change: impl FnOnce() + Send + 'static) {
-        self.0.lock().unwrap().on_create = Some(Box::new(change));
-    }
-    pub(crate) fn quota_feed(&self, feed: impl Fn() -> Option<Value> + Send + 'static) {
-        self.0.lock().unwrap().quota = Some(Box::new(feed));
-    }
-    pub(crate) fn quotas(&self, snapshot: Value) {
-        self.quota_feed(move || Some(snapshot.clone()));
-    }
-}
 /// The tick's entry for the worker NAME.
 pub(crate) fn peer_entry(tick: &Value, name: &str) -> Value {
     let workers = tick["workers"].as_array().unwrap();

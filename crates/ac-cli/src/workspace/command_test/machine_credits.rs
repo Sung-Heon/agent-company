@@ -40,13 +40,7 @@ fn server_projects_per_machine_pi_credits_from_surveys() {
     )
     .unwrap();
     stand.quotas(json!({"accounts":[],"updated_at":at}));
-    let commander = fs::read_to_string(w.credential("commander")).unwrap();
-    let mut response = ureq::get(format!("{}/api/quotas", w.endpoint))
-        .header("Authorization", format!("Bearer {}", commander.trim()))
-        .call()
-        .unwrap();
-    assert_eq!(response.status().as_u16(), 200);
-    let view: Value = response.body_mut().read_json().unwrap();
+    let view = w.read("commander", "quotas", &[]);
     let credits = view["credits"].as_array().unwrap();
     assert_eq!(credits.len(), 2);
     assert_eq!(credits[0]["host"], "local");
