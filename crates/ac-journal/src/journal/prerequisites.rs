@@ -207,24 +207,30 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
     }
     let mut by = None;
     let mut held: Vec<String> = Vec::new();
+    let mut seen = Vec::new();
     for p in holds(task).flat_map(|w| &w.after) {
-        let (text, owner) = match standing(p, lookup(&p.task)) {
+        let found = lookup(&p.task);
+        let name = found
+            .and_then(|task| task.revisions.last())
+            .map_or(p.task.as_str(), |revision| revision.title.as_str());
+        let (text, owner) = match standing(p, found) {
             Standing::Met => continue,
             Standing::Open(phase) => (
-                format!("waits for {} · {phase:?}", p.task),
+                format!("waits for {name} · {phase:?}"),
                 By::Task(p.task.clone()),
             ),
             Standing::Revised => (
-                format!("{} revised since the wait · main decides", p.task),
+                format!("{name} revised since the wait · main decides"),
                 By::Main,
             ),
-            Standing::Cancelled => (format!("{} cancelled · main decides", p.task), By::Main),
-            Standing::Missing => (format!("{} missing · main decides", p.task), By::Main),
+            Standing::Cancelled => (format!("{name} cancelled · main decides"), By::Main),
+            Standing::Missing => (format!("{name} missing · main decides"), By::Main),
         };
         if by.is_none() || owner == By::Main {
             by = Some(owner);
         }
-        if !held.contains(&text) {
+        if !seen.contains(&(&p.task, text.clone())) {
+            seen.push((&p.task, text.clone()));
             held.push(text);
         }
     }
@@ -342,6 +348,13 @@ mod tests {
             (n.text, n.by)
         };
         let main = |text: &str| (text.to_owned(), By::Main);
+        let mut same = at(Some((Phase::Running, 1)), Some((Phase::Running, 1)));
+        same.iter_mut()
+            .for_each(|t| t.revisions[0].title = "Same".into());
+        assert_eq!(
+            next_step(&w, among(&same)).unwrap().text,
+            "Waits for Same · Running; waits for Same · Running"
+        );
         assert_eq!(
             step(&w, accepted, Some((Phase::Accepted, 2))),
             main("Q revised since the wait · main decides")
@@ -419,6 +432,12 @@ mod tests {
             (n.text.as_str(), n.by),
             ("B revised since the wait · main decides", By::Main)
         );
+        let mut twice = a.clone();
+        twice.reports[1].after[0].task = "b".into();
+        twice.reports[1].after[0].revision = 2;
+        let n = next_step(&twice, among(&with(Phase::Running, 2))).unwrap();
+        let both = "B revised since the wait · main decides; waits for b · Running";
+        assert_eq!(n.text, both);
         let mut unsure = a.clone();
         unsure.reports[1].outcome = Outcome::Uncertain;
         let reported = with(Phase::Reported, 1);
