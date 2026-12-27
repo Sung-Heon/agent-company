@@ -46,11 +46,7 @@ impl Board {
     pub fn app(&self) -> Application<'_> {
         Application {
             root: self.root(),
-            execute: |db, root, opening| {
-                let admitted = commands::ask(db, opening)?.admit(db)?;
-                let result = commands::execute(db, root, &admitted)?;
-                admitted.settle(db, result)
-            },
+            execute: |db, root, opening| commands::ask(db, opening)?.admit(db)?.run(db, root, None),
             stage: screens::Stage {
                 seed: |_| unreachable!("no comparison is made"),
                 node: || unreachable!("no comparison is made"),

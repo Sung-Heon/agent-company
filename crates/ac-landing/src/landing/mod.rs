@@ -52,7 +52,7 @@ struct Work {
 #[derive(Clone, Copy)]
 pub struct Application<'a> {
     pub root: &'a Path,
-    pub execute: for<'r> fn(&Connection, &Path, &'r Opening) -> Result<Settled<'r>>,
+    pub execute: for<'r> fn(&Connection, &Path, Opening<'r>) -> Result<Settled<'r>>,
     pub stage: screens::Stage,
 }
 

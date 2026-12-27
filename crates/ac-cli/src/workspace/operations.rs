@@ -15,8 +15,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub fn execute<'a>(db: &Connection, root: &Path, opening: &'a Opening) -> Result<Settled<'a>> {
-    let Opening { request, at, .. } = opening;
+pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result<Settled<'a>> {
+    let (request, at) = (opening.request, &opening.at.clone());
     let mut asked = commands::ask(db, opening)?;
     let assigned = asked.assigned.clone();
     let main_pickup = take::company_main_pickup(db, request, assigned.as_deref())?;
@@ -352,7 +352,7 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: &'a Opening) -> Result
             }
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
-        _ => commands::execute(db, root, &admitted),
+        _ => return admitted.run(db, root, None),
     };
-    admitted.settle(db, dispatched?)
+    admitted.run(db, root, Some(dispatched?))
 }

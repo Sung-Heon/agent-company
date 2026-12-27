@@ -288,10 +288,11 @@ pub(super) fn apply_from(
     let request = if left_out.is_empty() { request } else { &noted };
     let opening = commands::open(&tx, request, &encoded)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
-    let mut settled = operations::execute(&tx, root, &opening)?;
+    let at = opening.at.clone();
+    let mut settled = operations::execute(&tx, root, opening)?;
     super::report_handoff::attach(&tx, &request.command, &mut settled.result)?;
-    operations::insert_report_or_wait_notice(&tx, request, &opening.at, &settled.result);
-    super::push::outbox::finish(&tx, root, push_before, &opening.at);
+    operations::insert_report_or_wait_notice(&tx, request, &at, &settled.result);
+    super::push::outbox::finish(&tx, root, push_before, &at);
     let receipt = settled.record(&tx, boundary, origin)?;
     connection::only_duty(&tx)?;
     tx.commit().map_err(|e| {
