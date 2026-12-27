@@ -53,7 +53,7 @@ export function watchState(page: Page) {
   page.on('request', request => {
     if (!request.url().endsWith('/api/state')) return;
     const headers = request.headers();
-    const read: StateRead = { view: headers['ac-view'] ?? 'full', scope: headers['ac-scope'] ?? '', thread: headers['ac-thread'], known: !!headers['if-none-match'], status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, cancelled: false, stale: false, whole: headers['ac-view'] === 'board' && !headers['ac-refresh'] };
+    const read: StateRead = { view: headers['ac-view'] ?? 'full', scope: headers['ac-scope'] ?? '', thread: headers['ac-thread'], known: !!headers['if-none-match'], status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, cancelled: false, stale: false, whole: headers['ac-view'] === 'board' && headers['ac-refresh'] !== '1' };
     pending.set(request, read);
     reads.push(read);
   });
@@ -70,7 +70,6 @@ export function watchState(page: Page) {
       read.bytes = sizes.responseBodySize + sizes.responseHeadersSize;
     }).catch(() => {
       read.failed = true;
-      read.status = 0;
     }).finally(() => { read.settled = true; });
   });
   page.on('requestfailed', request => {
@@ -80,7 +79,6 @@ export function watchState(page: Page) {
     read.completedOrder = ++order;
     read.cancelled = request.failure()?.errorText === 'net::ERR_ABORTED';
     read.failed = !read.cancelled;
-    read.status = 0;
     read.settled = true;
   });
   return reads;
