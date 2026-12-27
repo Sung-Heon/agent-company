@@ -1,7 +1,7 @@
 use super::{
     self as threads, Result, authority,
     generated::{self, Asking, Facts, Replacement},
-    messages::{self, nonblank},
+    messages,
     types::*,
     wiki,
 };
@@ -137,12 +137,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             images,
             ..
         } => {
-            if let crate::threads::types::Target::Task { id } = threads::target(db, thread)? {
-                let task: crate::journal::types::Task =
-                    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-                if task.state.phase == crate::journal::generated::Phase::Cancelled {
-                    return Err("This question's work was cancelled".into());
-                }
+            if threads::subject_task(db, thread)?
+                .is_some_and(|task| task.state.phase == crate::journal::generated::Phase::Cancelled)
+            {
+                return Err("This question's work was cancelled".into());
             }
             let current_question = self::question(db, question, Some(&request.actor))?;
             if !current_question.current {
@@ -244,7 +242,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 title: title.clone(),
                 requirements: requirements.clone(),
                 consumer: consumer.clone(),
-                authority: messages::authority_text(db, request)?,
+                authority: authority::authority_text(db, request)?,
                 reference: Some(format!("ac:thread:{thread}")),
                 repository: repository.clone(),
             })?;
@@ -428,25 +426,28 @@ pub fn ask(db: &Connection, request: &Request, rule_changes: String, at: &str) -
         return Err("This conversation has no question to replace".into());
     }
     messages::append_comment(db, request, thread, body, at)?;
-    let mut q = Question::new(
-        request.key.clone(),
-        thread.clone(),
-        request.actor.clone(),
-        basis.clone(),
-        threads::basis(db, thread)?,
-        body.clone(),
-        options.clone(),
-        respondent.clone(),
-        affects.clone(),
-        replaces.clone(),
-        at.into(),
-    );
-    q.about = about.clone();
-    q.grounds = grounds_text;
-    q.rule_changes = rule_changes;
-    q.images = image_ids;
-    q.evidence_html = evidence_text;
-    q.tailscale = tailscale.clone();
+    let q = Question {
+        about: about.clone(),
+        id: request.key.clone(),
+        thread: thread.clone(),
+        actor: request.actor.clone(),
+        basis: basis.clone(),
+        response_basis: threads::basis(db, thread)?,
+        body: body.clone(),
+        options: options.clone(),
+        respondent: respondent.clone(),
+        affects: affects.clone(),
+        supersedes: replaces.clone(),
+        recorded_at: at.into(),
+        grounds: grounds_text,
+        rule_changes,
+        images: image_ids,
+        evidence_html: evidence_text,
+        withdrawal: None,
+        recognition: None,
+        tailscale: tailscale.clone(),
+        tailscale_approval_digest: None,
+    };
     let doc = serde_json::to_value(&q)?;
     db.execute(
         "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",

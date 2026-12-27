@@ -146,27 +146,32 @@ fn open(
     let question_id = format!("{prefix}{attempt}");
     let thread = format!("{question_id}-thread");
     let main = super::super::lifecycle::main_session(db)?;
-    db.execute(
-        "INSERT INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
-        params![thread, main],
-    )?;
+    threads::open_main(db, &thread, main.as_deref())?;
     let basis = threads::basis(db, &thread)?;
     let url = host_url(&watch.host, roster, page);
     let (body, grounds) = text(&watch.host, url.as_deref());
-    let mut question = Question::new(
-        question_id.clone(),
-        thread.clone(),
-        "controller".into(),
-        basis.clone(),
-        basis,
-        body.clone(),
-        Vec::new(),
-        "commander".into(),
-        Vec::new(),
-        None,
-        at.into(),
-    );
-    question.grounds = grounds;
+    let question = Question {
+        about: None,
+        id: question_id.clone(),
+        thread: thread.clone(),
+        actor: "controller".into(),
+        basis: basis.clone(),
+        response_basis: basis,
+        body: body.clone(),
+        options: Vec::new(),
+        respondent: "commander".into(),
+        affects: Vec::new(),
+        supersedes: None,
+        recorded_at: at.into(),
+        grounds,
+        rule_changes: String::new(),
+        images: Vec::new(),
+        evidence_html: String::new(),
+        withdrawal: None,
+        recognition: None,
+        tailscale: None,
+        tailscale_approval_digest: None,
+    };
     db.execute(
         "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES (?1,?2,NULL,?3)",
         params![question_id, thread, serde_json::to_string(&question)?],

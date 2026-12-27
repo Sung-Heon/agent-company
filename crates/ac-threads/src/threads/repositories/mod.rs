@@ -199,9 +199,9 @@ pub fn register(
     {
         return Err("A repository's slug is 1 to 32 lowercase letters, digits and single hyphens that begin with a letter, and is not other, design or api".into());
     }
-    super::messages::nonblank(reason, "Repository reason")?;
+    super::types::nonblank(reason, "Repository reason")?;
     if let Some(remote) = remote {
-        super::messages::nonblank(remote, "Repository remote")?;
+        super::types::nonblank(remote, "Repository remote")?;
     }
     if exists(db, slug)? {
         return Err(format!("Repository {slug} is already registered").into());

@@ -30,10 +30,13 @@ fn activity(
 ) -> Result<Option<Move>> {
     Ok(db
         .query_row(
-            "SELECT id,thread,actor,recorded_at FROM workspace_comments
+            &format!(
+                "SELECT id,thread,actor,recorded_at FROM workspace_comments c
              WHERE thread=?1 AND (recorded_at>=?2 OR id=?3) AND actor!='controller'
-               AND COALESCE(json_extract(source,'$.kind'),'') NOT IN ('report_notice','wait_notice','landing_review')
+               AND {}
              ORDER BY recorded_at DESC, sequence DESC LIMIT 1",
+                crate::board::threads::MESSAGE
+            ),
             rusqlite::params![task, since, fallback],
             |r| {
                 Ok(Move {

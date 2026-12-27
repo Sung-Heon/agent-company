@@ -1,8 +1,17 @@
 pub use super::generated::{Capability, Command};
 
 pub mod question;
+use super::wiki::types::{Basis, Coverage};
 use crate::journal::Source;
+use ac_agents::Result;
 use serde::{Deserialize, Serialize};
+
+pub fn nonblank(value: &str, field: &str) -> Result<()> {
+    if value.trim().is_empty() || value.len() > 65536 {
+        return Err(format!("{field} must contain 1 to 65536 bytes of nonblank text").into());
+    }
+    Ok(())
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -13,6 +22,30 @@ pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acting: Option<String>,
     pub command: Command,
+}
+
+impl Request {
+    pub fn comment(key: String, actor: &str, thread: &str, body: &str) -> Self {
+        Self {
+            key,
+            actor: actor.into(),
+            acting: None,
+            command: Command::Comment {
+                thread: thread.into(),
+                body: body.into(),
+                images: None,
+                image_releases: None,
+                in_reply_to: None,
+                request_reply: None,
+                reply_digest: None,
+                opinion_only: None,
+                landing_review: None,
+                outcome: None,
+                reason: None,
+                report: None,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -70,6 +103,15 @@ impl Target {
 pub enum Scope {
     Company,
     Target { key: String },
+}
+
+impl Scope {
+    pub fn covers(&self, target: Option<&str>) -> bool {
+        match self {
+            Self::Company => true,
+            Self::Target { key } => target == Some(key.as_str()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -139,7 +181,7 @@ pub struct Frame {
     pub id: String,
     pub thread: String,
     pub actor: String,
-    pub basis: super::wiki::Basis,
+    pub basis: Basis,
     pub title: String,
     pub summary: String,
     pub next: String,
@@ -169,8 +211,8 @@ pub struct Question {
     pub id: String,
     pub thread: String,
     pub actor: String,
-    pub basis: super::wiki::Basis,
-    pub response_basis: super::wiki::Basis,
+    pub basis: Basis,
+    pub response_basis: Basis,
     pub body: String,
     pub options: Vec<String>,
     pub respondent: String,
@@ -278,6 +320,21 @@ pub struct ReadingEdit {
     pub present: bool,
 }
 
+/// The open occurrence beside a condition: its own, or its silent reporter's outage.
+#[derive(Debug, Serialize)]
+pub struct Occurrence {
+    pub id: i64,
+    pub key: String,
+    pub kind: String,
+    pub cause: String,
+    pub began_at: String,
+    /// `owner`, `main` or `waiting`.
+    pub placement: &'static str,
+    /// The words the board shows.
+    pub state: String,
+    pub told: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Condition {
     pub session: String,
@@ -292,7 +349,7 @@ pub struct Condition {
     pub report_sequence: Option<u64>,
     pub valid_seconds: u64,
     /// The open occurrence of this condition, or of its silent reporter's outage.
-    pub occurrence: Option<super::duty::Occurrence>,
+    pub occurrence: Option<Occurrence>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -311,8 +368,21 @@ pub struct Thread<C = ConversationBasis> {
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConversationBasis {
-    pub coverage: super::wiki::Coverage,
-    pub basis: super::wiki::Basis,
+    pub coverage: Coverage,
+    pub basis: Basis,
+}
+
+/// The latest amendment of a message: the page shows `body` in the message's place, `original`
+/// behind it, and a receiver holds `sequence` once it was given this text.
+#[derive(Debug, Serialize)]
+pub struct Amended {
+    pub id: String,
+    pub at: String,
+    pub digest: String,
+    pub original: String,
+    pub sequence: u64,
+    #[serde(skip)]
+    pub body: String,
 }
 
 #[derive(Serialize)]
@@ -341,7 +411,7 @@ pub struct Comment {
     pub report_commit: Option<String>,
     /// The latest amendment, when the author corrected the message; `body` is then its text.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub amended: Option<super::amendments::Amended>,
+    pub amended: Option<Amended>,
     /// How the message stands against the adopted knowledge and the latest interpretation.
     pub mark: super::generated::Mark,
     /// Present only when the server recorded the author as main when the original was written.

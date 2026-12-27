@@ -1,5 +1,4 @@
-use super::messages::append_comment;
-use super::types::{Command, Request};
+use super::{messages, types::Request};
 use crate::journal::{self, types::Task};
 use rusqlite::{Connection, OptionalExtension};
 
@@ -79,26 +78,7 @@ pub fn deliver_verdict(
             .clone()
             .unwrap_or_else(|| format!("ws-{}-verdict", request.key));
         if held.is_none() {
-            let synthetic = Request {
-                key: key.clone(),
-                actor: "controller".into(),
-                acting: None,
-                command: Command::Comment {
-                    opinion_only: None,
-                    landing_review: None,
-                    thread: task.to_owned(),
-                    body: body.clone(),
-                    images: None,
-                    image_releases: None,
-                    in_reply_to: None,
-                    request_reply: None,
-                    reply_digest: None,
-                    outcome: None,
-                    reason: None,
-                    report: None,
-                },
-            };
-            append_comment(db, &synthetic, task, &body, at)?;
+            messages::post(db, &key, task, &body, at)?;
         }
         for reader in [request.actor.as_str(), a.consumer.as_str()] {
             db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) SELECT id,?2,?3,0 FROM workspace_sessions WHERE id=?1 ON CONFLICT DO NOTHING", rusqlite::params![reader, key, at])?;

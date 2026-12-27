@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub(crate) struct Item(pub String, pub Value);
 
 pub(crate) fn exchange(db: &Connection) -> Result<String> {
-    let readings = super::super::readings::all(db)?;
+    let readings = super::super::duty::all(db)?;
     let line = match readings
         .iter()
         .filter(|c| c.subject == "Overlord exchange")

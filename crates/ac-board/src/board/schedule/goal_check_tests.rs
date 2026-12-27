@@ -119,6 +119,9 @@ fn only_a_real_comment_on_stalled_work_counts_as_a_move() {
     assert_eq!(moved(after, Some("m1")).as_deref(), Some("m1"));
     assert_eq!(moved(None, Some("m1")).as_deref(), Some("m1"));
     assert_eq!(moved(after, None), None);
+    let notice = r#"UPDATE workspace_comments SET source='{"kind":"wait_notice"}' WHERE id='m3'"#;
+    db.execute(notice, []).unwrap();
+    assert_eq!(moved(before, None).as_deref(), Some("m1"));
 }
 
 #[test]

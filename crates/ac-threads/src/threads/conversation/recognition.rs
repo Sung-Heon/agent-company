@@ -2,15 +2,6 @@ use super::*;
 use crate::journal::generated::Phase;
 use rusqlite::OptionalExtension;
 
-fn phase(db: &Connection, thread: &str) -> Result<Option<Phase>> {
-    let Target::Task { id } = threads::target(db, thread)? else {
-        return Ok(None);
-    };
-    let task: journal::types::Task =
-        journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-    Ok(Some(task.state.phase))
-}
-
 // The agent cites every later commander message except explicit notes, in order.
 // The current basis and source checks are evaluated in the same transaction.
 fn source(
@@ -61,7 +52,7 @@ pub(crate) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
     };
     let view = super::question(db, question, Some(&request.actor))?;
     let q = view.question;
-    let phase = phase(db, thread)?;
+    let phase = threads::subject_task(db, thread)?.map(|task| task.state.phase);
     if q.thread != *thread
         || !generated::review_answers(
             crate::threads::lifecycle::main_session(db)?.as_ref() == Some(&request.actor),
@@ -84,7 +75,7 @@ pub(crate) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
         later.first().map(String::as_str),
     )?;
     if let Some(text) = rationale {
-        messages::nonblank(text, "Reason for recognizing the answer")?;
+        nonblank(text, "Reason for recognizing the answer")?;
     }
     let install = choice
         .strip_prefix("Install ")

@@ -6,21 +6,7 @@ use super::{
     types::*,
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
 use serde_json::{Value, json};
-
-/// The latest amendment of a message: the page shows `body` in the message's place, `original`
-/// behind it, and a receiver holds `sequence` once it was given this text.
-#[derive(Debug, Serialize)]
-pub struct Amended {
-    pub id: String,
-    pub at: String,
-    pub digest: String,
-    pub original: String,
-    pub sequence: u64,
-    #[serde(skip)]
-    pub body: String,
-}
 
 // The point read and workspace snapshot use the same projection.
 pub const FIELDS: &str =
@@ -114,7 +100,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         [comment],
         |r| r.get(0),
     )?;
-    let blank = messages::nonblank(body, "Message").is_err();
+    let blank = nonblank(body, "Message").is_err();
     match generated::amending(answer, blank, current == *body) {
         Amending::Accepted => (),
         refused => return Err(generated::amending_refusal(refused).into()),

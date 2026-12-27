@@ -30,28 +30,6 @@ fn record(db: &Connection, app: Application, request: &Request, encoded: &str) -
     Ok(())
 }
 
-fn task_comment(key: String, main: &str, work: &Work, body: String) -> Request {
-    Request {
-        key,
-        actor: main.into(),
-        acting: None,
-        command: Command::Comment {
-            thread: work.task.clone(),
-            body,
-            images: None,
-            image_releases: None,
-            in_reply_to: None,
-            request_reply: None,
-            reply_digest: None,
-            opinion_only: None,
-            landing_review: None,
-            outcome: None,
-            reason: None,
-            report: None,
-        },
-    }
-}
-
 pub(super) fn comment(
     db: &Connection,
     app: Application,
@@ -60,7 +38,7 @@ pub(super) fn comment(
     body: String,
 ) -> Result<()> {
     let key = repair_key(&work.task, &work.report);
-    submit(db, app, &task_comment(key, main, work, body))
+    submit(db, app, &Request::comment(key, main, &work.task, &body))
 }
 
 pub(super) fn install_notices(db: &Connection, work: &Work, observed: &Value) -> Result<()> {
@@ -151,7 +129,7 @@ pub(super) fn limit_comment(
     if said(db, &key)? {
         return Ok(());
     }
-    submit(db, app, &task_comment(key, main, work, body))
+    submit(db, app, &Request::comment(key, main, &work.task, &body))
 }
 
 /// Record the independent review result on the task conversation exactly once per
@@ -191,7 +169,7 @@ pub(super) fn review_comment(
         )
         .optional()?;
     let author = original.as_ref().map_or(main, |(actor, _)| actor.as_str());
-    let mut request = task_comment(key, author, work, body);
+    let mut request = Request::comment(key, author, &work.task, &body);
     if let Command::Comment { landing_review, .. } = &mut request.command {
         *landing_review = Some(true);
     }
@@ -335,7 +313,7 @@ pub(super) fn limit_body(work: &Work, observed: &Value) -> String {
 }
 
 pub(super) fn notice(db: &Connection, work: &Work, key: String, text: &str) -> Result<()> {
-    let notice = task_comment(key, "controller", work, text.into());
+    let notice = Request::comment(key, "controller", &work.task, text);
     let at = crate::journal::store::now(db)?;
     messages::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
     Ok(())

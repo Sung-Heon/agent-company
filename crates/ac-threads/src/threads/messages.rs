@@ -1,8 +1,6 @@
 use crate::threads::{
-    self as threads, Result,
-    authority::decision_authority,
-    images, session_list,
-    types::{Command, Request},
+    Result, images, session_list,
+    types::{Command, Request, nonblank},
 };
 use crate::{conversations::Event, journal::Source, storage};
 use rusqlite::{Connection, params};
@@ -14,29 +12,6 @@ pub fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
     }
     Ok(())
 }
-pub fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
-    match &request.command {
-        Command::Discuss { target, .. } => Ok(Some(target.key())),
-        Command::ConcludeGoal { mission, .. } => Ok(Some(format!("mission:{mission}"))),
-        _ => request
-            .command
-            .thread()
-            .map(|id| Ok(threads::target(db, id)?.key()))
-            .transpose(),
-    }
-}
-pub fn authority_text(db: &Connection, request: &Request) -> Result<String> {
-    Ok(format!(
-        "Authenticated workspace authority {}; the named consumer's assessment is recorded separately from independent critique and human acceptance.",
-        serde_json::to_string(&decision_authority(db, request)?)?
-    ))
-}
-pub fn nonblank(value: &str, field: &str) -> Result<()> {
-    if value.trim().is_empty() || value.len() > 65536 {
-        return Err(format!("{field} must contain 1 to 65536 bytes of nonblank text").into());
-    }
-    Ok(())
-}
 pub fn append_comment(
     db: &Connection,
     request: &Request,
@@ -45,6 +20,10 @@ pub fn append_comment(
     at: &str,
 ) -> Result<Source> {
     append_with_images(db, request, thread, body, &[], at)
+}
+pub fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    let request = Request::comment(key.into(), "controller", thread, body);
+    append_comment(db, &request, thread, body, at).map(drop)
 }
 pub fn append_with_images(
     db: &Connection,

@@ -2,7 +2,7 @@ use super::{
     Result,
     duty::generated as duty,
     generated,
-    types::{Condition, Level, Reading, Request},
+    types::{Reading, Request},
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -165,7 +165,7 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         return Err("Fine ends an occurrence after 0 to 86400 seconds".into());
     }
     super::duty::settle(db, at, Some(&request.actor))?;
-    let prior = all(db)?;
+    let prior = super::duty::all(db)?;
     let silent = prior.iter().any(|c| c.session == request.actor && c.stale);
     let merged;
     let readings = if let Some(edit) = edit_reading {
@@ -260,97 +260,4 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     Ok(
         json!({"source":request.actor,"readings":readings.len(),"changed":changed,"removed":gone,"recorded_at":at,"occurrences":super::duty::reported(db, &request.actor)?}),
     )
-}
-
-/// Every standing reading as the board shows it now: one whose source has stopped reporting
-/// within its validity, or whose time cannot be read or lies ahead, is shown as unknown.
-pub fn all(db: &Connection) -> Result<Vec<Condition>> {
-    let rows = db
-        .prepare("SELECT source,subject,level,summary,since,observed_at,valid_seconds,(julianday('now')-julianday(observed_at))*86400 FROM workspace_readings ORDER BY source,subject")?
-        .query_map([], |row| {
-            Ok((
-                Reading {
-                    subject: row.get(1)?,
-                    level: Level::named(&row.get::<_, String>(2)?),
-                    summary: row.get(3)?,
-                },
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, Option<f64>>(7)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows
-        .into_iter()
-        .map(|(reading, session, since, observed_at, valid, age)| {
-            let valid = u64::try_from(valid).unwrap_or(0);
-            // A report from the future, as after a clock step back, says nothing about now.
-            let stale = !age.is_some_and(|age| {
-                age > -2.0 && generated::fresh(age.max(0.0).ceil() as u64, valid)
-            });
-            Condition {
-                session,
-                subject: reading.subject,
-                level: if stale { Level::Unknown } else { reading.level },
-                reported: reading.level,
-                stale,
-                summary: reading.summary,
-                since,
-                observed_at,
-                report_sequence: None,
-                valid_seconds: valid,
-                occurrence: None,
-            }
-        })
-        .collect())
-}
-
-#[test]
-fn a_reading_is_shown_as_reported_only_while_its_last_report_is_recent_and_readable() {
-    let db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY); INSERT INTO workspace_sessions VALUES ('w');")
-        .unwrap();
-    db.execute_batch(crate::journal::store::MIGRATIONS[9])
-        .unwrap();
-    for (subject, observed, valid) in [
-        (
-            "recent",
-            "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds')",
-            2,
-        ),
-        (
-            "just late",
-            "strftime('%Y-%m-%dT%H:%M:%fZ','now','-2.4 seconds')",
-            2,
-        ),
-        (
-            "ahead",
-            "strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 hours')",
-            2,
-        ),
-        ("unreadable", "'not a time'", 600),
-    ] {
-        db.execute(
-            &format!("INSERT INTO workspace_readings VALUES ('w',?1,'ok','','2026-01-01T00:00:00Z',{observed},?2)"),
-            rusqlite::params![subject, valid],
-        )
-        .unwrap();
-    }
-    let shown: Vec<_> = all(&db)
-        .unwrap()
-        .into_iter()
-        .map(|c| (c.subject, c.level, c.stale))
-        .collect();
-    use Level::{Ok, Unknown};
-    assert_eq!(
-        shown,
-        [
-            ("ahead".to_string(), Unknown, true),
-            ("just late".to_string(), Unknown, true),
-            ("recent".to_string(), Ok, false),
-            ("unreadable".to_string(), Unknown, true)
-        ]
-    );
 }

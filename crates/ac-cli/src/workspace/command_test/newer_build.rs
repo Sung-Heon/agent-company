@@ -128,8 +128,17 @@ fn a_newer_builds_officer_stand_in_is_kept_without_authority_and_unreadable_auth
         );
     }
     assert_eq!(read(&w).0, 403, "it reads nothing either");
-    let again = json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["stand_in"],"source":source,"reason":"Fixture"});
-    w.reject("again", "commander", again);
+    let company = json!({"kind":"company"});
+    let nowhere = json!({"kind":"target","key":"task:nowhere"});
+    for (key, scope, capability) in [("again", company, "stand_in"), ("lost", nowhere, "work")] {
+        let mut right = json!({"operation":"grant","session":"worker-a","scope":scope,"capabilities":[capability],"source":source,"reason":"Fixture"});
+        w.reject(key, "commander", right.clone());
+        right.as_object_mut().unwrap().remove("session");
+        right["operation"] = json!("commission");
+        right["role"] = json!("main");
+        right["sessions"] = json!(["worker-a"]);
+        w.reject(&format!("{key}-main"), "commander", right);
+    }
     w.apply("switch-again", "commander", switch(1));
     w.apply(
         "amended",

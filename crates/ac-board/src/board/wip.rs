@@ -112,7 +112,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<serde_jso
     if !(MIN_LIMIT..=MAX_LIMIT).contains(limit) {
         return Err(format!("The WIP limit must be {MIN_LIMIT} to {MAX_LIMIT}").into());
     }
-    super::messages::nonblank(reason, "WIP reason")?;
+    super::types::nonblank(reason, "WIP reason")?;
     db.execute(
         "INSERT INTO workspace_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         params![KEY, *limit as i64],

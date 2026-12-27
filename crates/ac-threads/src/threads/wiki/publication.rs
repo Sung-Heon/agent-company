@@ -1,8 +1,7 @@
 use super::{
-    Result, current, files,
+    Adoption, Result, files,
     generated::{self, Decision},
-    head,
-    types::{Proposal, Publication},
+    types::Publication,
 };
 use crate::{journal, storage, threads::uncertain::ReceiptUncertain};
 use rusqlite::{Connection, params};
@@ -47,17 +46,13 @@ fn recover_in(tx: &Connection, root: &Path, key: &str) -> Result<Option<String>>
         return Ok(Some(problem.unwrap_or(state)));
     }
     let publication: Publication = serde_json::from_str(&encoded)?;
-    let valid = current(
-        tx,
-        &publication.thread,
+    let proposal = super::load(tx, &publication.proposal)?;
+    let of = (
+        publication.thread.as_str(),
         publication.basis.as_ref(),
-        super::standing(publication.progress),
-    )?;
-    let previous = publication
-        .basis
-        .as_ref()
-        .is_some_and(|b| head(tx, &publication.thread).is_ok_and(|h| h == b.previous));
-    let covered = super::covered(tx, &publication.thread, publication.basis.as_ref())?;
+        publication.progress,
+    );
+    let now = Adoption::read(tx, of, &proposal)?;
     let authorized = match &publication.authority {
         Some(authority) => crate::threads::authority::valid(
             tx,
@@ -68,48 +63,34 @@ fn recover_in(tx: &Connection, root: &Path, key: &str) -> Result<Option<String>>
         )?,
         None => false,
     };
-    let proposal = super::load(tx, &publication.proposal)?;
     let reviewed = proposal.basis == publication.basis
         && proposal.digest == publication.digest
-        && super::reviews::ready(tx, &proposal)?;
-    if !super::decisions_complete(
-        &proposal.content,
-        &super::decisions_for(tx, &publication.thread)?,
-    ) {
+        && now.reviewed;
+    if !now.decisions {
         let problem = "The Decisions Made section is incomplete. It must list every answered decision with its source. Prepare a new proposal.";
         resolve(tx, key, "superseded", Some(problem))?;
         return Ok(Some(problem.into()));
     }
-    let mut observation = files::observe(root, &publication.path, &publication.digest)?;
-    let mut decision = generated::decide(
-        valid,
-        previous,
-        covered,
-        authorized,
-        reviewed,
-        observation.state,
-    );
+    let decide = || -> Result<Decision> {
+        let file = files::observe(root, &publication.path, &publication.digest)?.state;
+        Ok(generated::decide(
+            now.basis,
+            now.previous,
+            now.covered,
+            authorized,
+            reviewed,
+            file,
+        ))
+    };
+    let mut decision = decide()?;
     if decision == Decision::Write {
-        let proposal: Proposal = journal::store::load(
-            tx,
-            "SELECT document FROM workspace_proposals WHERE id=?1",
-            &publication.proposal,
-        )?;
         if storage::digest(proposal.content.as_bytes()) != publication.digest {
             return Err(
                 "Stored proposal content does not match the prepared publication digest".into(),
             );
         }
         files::create(root, &publication.path, &proposal.content)?;
-        observation = files::observe(root, &publication.path, &publication.digest)?;
-        decision = generated::decide(
-            valid,
-            previous,
-            covered,
-            authorized,
-            reviewed,
-            observation.state,
-        );
+        decision = decide()?;
     }
     let problem = match decision {
         Decision::Adopt => {
