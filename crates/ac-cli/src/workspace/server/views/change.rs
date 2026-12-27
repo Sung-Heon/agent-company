@@ -1,5 +1,5 @@
 use super::super::headers::text;
-use super::{Failure, Ready, Response, Value, Views, broken, json, respond};
+use super::{Failure, Ready, Response, Value, broken, json, respond};
 use serde_json::Map;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -9,9 +9,9 @@ use std::{
 const KEPT: usize = 16;
 
 #[derive(Default)]
-pub(super) struct Sent(Mutex<VecDeque<(String, Arc<Ready>)>>);
+pub(in crate::workspace::server) struct Sent(Mutex<VecDeque<(String, Arc<Ready>)>>);
 
-impl Views {
+impl Sent {
     pub(in crate::workspace::server) async fn answer(
         &self,
         reader: &str,
@@ -35,7 +35,7 @@ impl Views {
     }
 
     fn since(&self, reader: &str, base: &str, next: Option<&Arc<Ready>>) -> Option<Arc<Ready>> {
-        let mut sent = self.0.sent.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sent = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let held = sent
             .iter()
             .find(|(who, kept)| who == reader && kept.body == base)
