@@ -94,7 +94,7 @@ fn a_changed_constant_shows_both_values_with_the_rows() {
                 -pub const SAME: u64 = 1;\n+pub const SAME: u64 = 1;\n+let next = call();\n";
     let found = constants(diff);
     assert_eq!(found, ["ReceiptTimeoutMs 15000 → 16000"]);
-    let files = ["a/generated/R.tla", "web/src/compose.generated.ts"];
+    let files = ["a/generated/R.tla", "web/src/threads/compose.generated.ts"];
     let before = sampled(&[judges(false)]);
     let after = sampled(&[judges(true)]);
     let text = table::changed(&before, &after, &files, &found).unwrap();

@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test, expect, type Locator } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, recordState } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
@@ -84,8 +84,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: first, kind: 'answered', reference: answeredBy });
     const second = await start('commander', 'Second message'), topic = await start('fixture-codex', 'Agent started a topic');
     await comment('commander', topic, '- 100 USD (fee)');
-    const phone = await context.newPage(), boards: string[] = [];
-    phone.on('request', r => { if (r.headers()['ac-view'] === 'board') boards.push(r.headers()['ac-scope'] ?? 'whole'); });
+    const phone = await context.newPage(), reads = await recordState(phone);
     await f.openAuthenticated(phone, '/agent-company/');
     const recent = phone.getByRole('region', { name: 'Recent conversations' }), said = (id: string) => recent.locator(`[data-said="${id}"]`), of = (id: string) => recent.locator(`[data-recent="${id}"]`);
     const tab = phone.getByRole('button', { name: 'Recent', exact: true });
@@ -99,7 +98,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     await comment('fixture-codex', thread, 'The other is fixed too.');
     await expect.poll(() => parts(said(also)), { timeout: 15000 }).toEqual(['First message', 'Also fix the other', '● The other is fixed too.']);
     await expect(of(original), 'an accepted row folds only after its answer was seen').toBeVisible();
-    expect(boards).toEqual([]);
+    expect(reads.filter(read => read.view === 'board')).toEqual([]);
 
     await said(first).tap();
     const pane = phone.getByRole('complementary', { name: 'Selected conversation' }), answer = pane.getByRole('article', { name: 'Message from main', exact: true }).first(), box = pane.locator('.pane-body');
@@ -130,7 +129,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     await tab.tap();
     await recent.getByText('1 accepted', { exact: true }).tap();
     expect((await parts(of(original)))[0]).toBe('Make it and tell me.');
-    expect(boards).not.toContain('whole');
+    expect(reads.filter(read => read.view === 'board' && !read.scope)).toEqual([]);
     await phone.getByLabel('Find a conversation').fill('One more thing');
     await expect(phone.getByLabel('Matching conversations').getByRole('link')).toContainText('One more thing.');
   } finally { await context.close(); await f.close(); }

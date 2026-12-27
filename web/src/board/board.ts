@@ -1,4 +1,4 @@
-import { settled } from '../board.generated.ts';
+import { settled } from './board.generated.ts';
 import type { DeliveryState } from '../delivery/input-status.ts';
 import type { GoalOutcome } from '../journal/outcome.ts';
 import { firstLine } from '../shared/messageText.ts';

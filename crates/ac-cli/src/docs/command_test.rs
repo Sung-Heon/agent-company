@@ -270,7 +270,7 @@ fn length_without_git_falls_back_to_500() {
     fs::write(&source, "x\n".repeat(500)).unwrap();
     for path in [
         "crates/ac-worker/src/worker/rotation_generated.rs",
-        "web/src/board.generated.ts",
+        "web/src/board/board.generated.ts",
     ] {
         let file = dir.path().join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();

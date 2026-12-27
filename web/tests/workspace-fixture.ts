@@ -24,6 +24,9 @@ async function freeOrigin() {
 
 export interface StateRead {
   view: string;
+  scope: string;
+  thread?: string;
+  known: boolean;
   status: number;
   bytes: number;
   startedOrder: number;
@@ -36,14 +39,21 @@ export interface StateRead {
   whole: boolean;
 }
 
-/** Every state read from request start, in start order, with what crossed the wire and when it completed. */
-export function recordState(page: Page) {
+/** Leaves the page first, so a poll of what is open never counts as a read of what opens next. */
+export async function recordState(page: Page) {
+  await page.goto('about:blank');
+  return watchState(page);
+}
+
+/** Every state read of the open page from request start, in start order, with what crossed the wire and when it completed. */
+export function watchState(page: Page) {
   const reads: StateRead[] = [];
   const pending = new Map<Request, StateRead>();
   let order = 0;
   page.on('request', request => {
     if (!request.url().endsWith('/api/state')) return;
-    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, cancelled: false, stale: false, whole: request.headers()['ac-view'] === 'board' && !request.headers()['ac-refresh'] };
+    const headers = request.headers();
+    const read: StateRead = { view: headers['ac-view'] ?? 'full', scope: headers['ac-scope'] ?? '', thread: headers['ac-thread'], known: !!headers['if-none-match'], status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, cancelled: false, stale: false, whole: headers['ac-view'] === 'board' && headers['ac-refresh'] !== '1' };
     pending.set(request, read);
     reads.push(read);
   });
@@ -60,7 +70,6 @@ export function recordState(page: Page) {
       read.bytes = sizes.responseBodySize + sizes.responseHeadersSize;
     }).catch(() => {
       read.failed = true;
-      read.status = 0;
     }).finally(() => { read.settled = true; });
   });
   page.on('requestfailed', request => {
@@ -70,7 +79,6 @@ export function recordState(page: Page) {
     read.completedOrder = ++order;
     read.cancelled = request.failure()?.errorText === 'net::ERR_ABORTED';
     read.failed = !read.cancelled;
-    read.status = 0;
     read.settled = true;
   });
   return reads;

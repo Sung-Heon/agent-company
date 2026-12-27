@@ -12,7 +12,7 @@
   import { clock } from '../shared/basics.ts';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { amending } from '../compose.generated.ts';
+  import { amending } from './compose.generated.ts';
   
   let { report, reports = new Map(), root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, unseen, send, disabled, loadImage, loadEvidence, visit }: { report?: Snippet<[Comment]>; reports?: ReadonlyMap<string, unknown>; links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: ThreadsState; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; unseen?: (message: Comment) => Attachment | undefined; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same

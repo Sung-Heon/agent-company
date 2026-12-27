@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { echo, receiptTimeoutMs } from '../src/compose.generated.ts';
+import { echo, receiptTimeoutMs } from '../src/threads/compose.generated.ts';
 import { Fixture } from './workspace-fixture.ts';
 import { markSend, message, open, pane, send, shot, started } from './comment-fixture.ts';
 

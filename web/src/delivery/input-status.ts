@@ -1,4 +1,4 @@
-import { handed, inputLabels, inputState } from '../input-status.generated.ts';
+import { handed, inputLabels, inputState } from './input-status.generated.ts';
 import { actorName, type Comment, type Thread, type ThreadsState } from '../threads/threads.ts';
 
 export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; action?: string; blocked?: boolean; observed_at: string }

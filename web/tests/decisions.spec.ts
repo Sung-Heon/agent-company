@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterLayout, stood } from './comment-fixture.ts';
-import { expectState, Fixture, hurry, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
+import { expectState, Fixture, hurry, pauseClock, recordState, watchState, workspaceTest } from './workspace-fixture.ts';
 import { mergeScreen } from '../src/threads/screenMerge.ts';
 import type { Workspace } from '../src/page/workspace.ts';
 
@@ -453,7 +453,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     // Finish the receiver write before measuring an unchanged first-view poll.
     await f.receiverRecorded();
     const touch = await phone.newPage();
-    const reads = recordState(touch);
+    const reads = await recordState(touch);
     await login(touch, f);
     const decisions = touch.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const card = decisions.locator(`[data-decision="${id}"]`);
@@ -565,8 +565,7 @@ test('a long decision list keeps the goals one open away from the phone first re
 
     for (const context of [phone, desk]) {
       const page = await context.newPage();
-      const reads: string[] = [];
-      page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
+      const reads = await recordState(page);
       await pauseClock(page);
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
@@ -582,7 +581,7 @@ test('a long decision list keeps the goals one open away from the phone first re
       if (context === phone) {
         const deferredWorkBeforeNextPollMs = 1000;
         await page.clock.runFor(deferredWorkBeforeNextPollMs);
-        expect(reads).toEqual(['first']);
+        expect(reads.map(read => read.view)).toEqual(['first']);
       }
       const goalHref = await first.getAttribute('href');
       await first.click();
@@ -621,7 +620,7 @@ test('a long decision list keeps the goals one open away from the phone first re
         await oldDriver.click();
         await expect(page.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
         await Promise.all([boardRequest, boardIntercepted]);
-        await expect.poll(() => reads.slice(before)).toEqual(['board']);
+        await expect.poll(() => reads.slice(before).map(read => read.view)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
         await page.goto('about:blank');
@@ -650,7 +649,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
 
     // A first view still on its way when the screen widens is not drawn; the full board is read next.
     const touch = await phone.newPage();
-    const reads = recordState(touch);
+    const reads = await recordState(touch);
     const release = await hold(touch, 'first');
     await touch.goto(`${f.origin}/agent-company/`);
     await touch.getByLabel('Access key', { exact: true }).fill(f.token);
@@ -810,7 +809,7 @@ test.describe('answering where the grounds are open', () => {
 
   for (const lost of [false, true]) test(`a phone answers where the grounds are open, without the full board, and says where the answer went${lost ? ' after Retry' : ''}`, async ({ page, workspace: f }) => {
     const { thread, question } = await asked(f, '두 번째 기기는 어제부터 준비되어 있습니다.\n\n오늘 켜면 밀린 일 세 건이 바로 시작됩니다.');
-    const reads = recordState(page), sent: string[] = [];
+    const reads = await recordState(page), sent: string[] = [];
     page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.postDataJSON().command.operation); });
     await f.openAuthenticated(page);
     await expect(card(page, question).getByRole('link', { name: 'Read grounds' })).toBeVisible();
@@ -910,7 +909,7 @@ test.describe('answering where the grounds are open', () => {
     const first = await stood(page.locator(`[data-decision-target="${question}"]`).getByRole('button', { name: '오늘 밤 켠다', exact: true }));
     await first.focus();
     await first.evaluate((button: HTMLButtonElement) => new MutationObserver(() => { if (button.disabled) document.body.dataset.off = 'yes'; }).observe(button, { attributes: true }));
-    const reads = recordState(page);
+    const reads = watchState(page);
     for (let n = 0; n < 3; n++) {
       const seen = reads.length;
       await f.apply('fixture-codex', { operation: 'comment', thread: other, body: `다른 대화의 새 소식 ${n}` });

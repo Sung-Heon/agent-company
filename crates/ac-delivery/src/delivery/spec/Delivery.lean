@@ -439,6 +439,6 @@ def tsSource : String :=
 
 def outputs : List (String × String) := [
   ("crates/ac-delivery/src/delivery/generated.rs", rustSource),
-  ("web/src/input-status.generated.ts", tsSource)]
+  ("web/src/delivery/input-status.generated.ts", tsSource)]
 
 end AcDelivery

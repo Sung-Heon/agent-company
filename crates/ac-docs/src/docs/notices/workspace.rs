@@ -34,7 +34,7 @@ fn collect_svelte(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Resu
 }
 
 pub fn audit_workspace(root: &Path) -> io::Result<Audit> {
-    let catalog_path = root.join("notices.json");
+    let catalog_path = root.join("shared/notices.json");
     let catalog = match fs::read_to_string(&catalog_path) {
         Ok(text) => serde_json::from_str::<Value>(&text)
             .map_err(|cause| format!("cannot read catalog: {cause}")),
@@ -47,7 +47,7 @@ pub fn audit_workspace(root: &Path) -> io::Result<Audit> {
                 entries: BTreeMap::new(),
                 referenced: Vec::new(),
                 issues: vec![Issue {
-                    file: "src/notices.json".into(),
+                    file: "src/shared/notices.json".into(),
                     line: 1,
                     message,
                 }],
@@ -58,7 +58,7 @@ pub fn audit_workspace(root: &Path) -> io::Result<Audit> {
     let mut issues: Vec<Issue> = messages
         .into_iter()
         .map(|message| Issue {
-            file: "src/notices.json".into(),
+            file: "src/shared/notices.json".into(),
             line: 1,
             message,
         })
@@ -68,7 +68,7 @@ pub fn audit_workspace(root: &Path) -> io::Result<Audit> {
     collect_svelte(root, root, &mut files)?;
     for relative in files {
         let relative = relative.to_string_lossy().replace('\\', "/");
-        if relative == "Notice.svelte" || relative == "routes/design/+page.svelte" {
+        if relative == "shared/Notice.svelte" || relative == "routes/design/+page.svelte" {
             continue;
         }
         let source = fs::read_to_string(root.join(&relative))?;
@@ -78,7 +78,7 @@ pub fn audit_workspace(root: &Path) -> io::Result<Audit> {
     for id in entries.keys() {
         if !referenced.contains(id) {
             issues.push(Issue {
-                file: "src/notices.json".into(),
+                file: "src/shared/notices.json".into(),
                 line: 1,
                 message: format!("{id}: catalog entry is not used by any <Notice>"),
             });
