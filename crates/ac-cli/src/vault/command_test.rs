@@ -256,6 +256,8 @@ fn worker_flags_match_the_variable_reader() {
             assert_eq!(read.as_deref() == Some("fictional"), expected);
             assert_eq!(row["settings"]["SAMPLE_ID"], expected);
         }
+        let set = ["set", "ac", "worker-codex", "SAMPLE_ID"];
+        vault(home.path(), &set, b"replaced\n", 2);
     }
 }
 
