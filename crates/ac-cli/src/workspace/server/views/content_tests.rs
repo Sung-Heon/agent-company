@@ -98,3 +98,11 @@ fn a_page_answer_on_either_side_of_eight_mebibytes_is_whole_and_packs_the_same_f
     assert_ne!(tags[0], tags[1]);
     assert_eq!(body(&page(&json!({}))), json!({}));
 }
+
+#[test]
+fn a_whole_view_is_tagged_by_what_it_says() {
+    let [one, same, other] = [1, 1, 2].map(|n| Ready::whole(&json!({"n": n})).unwrap().tag);
+    assert_eq!(one, same);
+    assert_ne!(one, other);
+    assert!(one.starts_with('"') && one.ends_with('"'), "{one}");
+}

@@ -414,6 +414,8 @@ mod tests {
             "http://user@localhost",
         ] {
             assert!(!loopback(base), "{base}");
+            let refused = overlord_send(base, "", &json!({})).unwrap_err().to_string();
+            assert!(refused.contains("loopback"), "{refused}");
         }
     }
 }

@@ -431,5 +431,7 @@ mod tests {
             }
             server.join().unwrap();
         }
+        let remote = verify_overlord("http://example.test", "", "").unwrap_err();
+        assert!(remote.to_string().contains("loopback"), "{remote}");
     }
 }

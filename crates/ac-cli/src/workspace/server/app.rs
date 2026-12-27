@@ -160,3 +160,28 @@ pub(super) async fn blocking_value<T: Send + 'static>(
 pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
     blocking_value(move || action().map(Json)).await
 }
+
+#[test]
+fn a_busy_store_or_an_uncertain_receipt_may_be_asked_again_and_a_refusal_may_not() {
+    let sqlite = |code| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None);
+    let uncertain = uncertain::ReceiptUncertain("unknown".into());
+    let errors: [(Box<dyn std::error::Error>, StatusCode); 5] = [
+        (
+            sqlite(rusqlite::ffi::SQLITE_BUSY).into(),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            sqlite(rusqlite::ffi::SQLITE_LOCKED).into(),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (uncertain.into(), StatusCode::SERVICE_UNAVAILABLE),
+        (
+            sqlite(rusqlite::ffi::SQLITE_CORRUPT).into(),
+            StatusCode::CONFLICT,
+        ),
+        ("refused".into(), StatusCode::CONFLICT),
+    ];
+    for (error, status) in errors {
+        assert_eq!(failed(error).0, status);
+    }
+}

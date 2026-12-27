@@ -58,6 +58,16 @@ fn http_authority_origin_and_static_path_boundaries() {
             assert_eq!(refused, actor == "worker-a", "{actor} {route}");
         }
     }
+    let device = url("/api/push/settings/test_device_123456");
+    let forget = |actor| {
+        w.http
+            .delete(&device)
+            .header("Authorization", w.authorization(actor))
+    };
+    assert_eq!(forget("worker-a").call().unwrap().status(), 403);
+    assert_eq!(forget("commander").call().unwrap().status(), 200);
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    assert_eq!(status("/api/images/none", key.trim()), 409);
     for never in [&format!("nobody:{wrong}"), "short", ""] {
         assert_eq!(state(never), 401);
     }

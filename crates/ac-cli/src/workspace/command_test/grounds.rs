@@ -59,6 +59,13 @@ fn new_grounds_or_evidence_ask_anew_and_unusable_ones_are_refused() {
             _ => assert!(questions[2..].iter().all(|q| q["evidence_present"] == true)),
         }
     }
+    let url = format!("{}/api/evidence/page-2", w.endpoint);
+    let read = w
+        .http
+        .get(url)
+        .header("Authorization", w.authorization("worker-a"));
+    let page: Value = read.call().unwrap().body_mut().read_json().unwrap();
+    assert_eq!(page, json!({"evidence_html": "<p>second</p>"}));
     let oversize = with("evidence_html", json!("x".repeat(262_145)));
     w.reject("evidence-big", "worker-a", oversize);
     let missing = with("images", json!(["no-such-image"]));
