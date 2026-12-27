@@ -3,7 +3,6 @@ use super::{
     delivery::Mark,
     landing, session_list, store,
     types::{ClientRequest, Request},
-    uncertain,
 };
 use crate::storage;
 use axum::{
@@ -354,9 +353,7 @@ async fn command(
             "authenticated_workspace",
             patrol.then_some("patrol"),
         )?;
-        app.mark(Mark::Refresh).map_err(|e| uncertain::ReceiptUncertain(
-            format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
-        Ok(receipt)
+        app.committed(receipt)
     })
     .await
 }

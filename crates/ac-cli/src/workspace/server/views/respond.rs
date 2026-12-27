@@ -31,7 +31,7 @@ pub(in crate::workspace::server) const VARY: &str =
     "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope, AC-Base";
 
 pub(in crate::workspace::server) fn holds(known: Option<&str>, tag: &str) -> bool {
-    known.is_some_and(|known| known == "*" || known.contains(tag))
+    known.is_some_and(|known| known.contains(tag))
 }
 
 pub(in crate::workspace::server) fn unchanged(tag: String) -> Response {
@@ -49,7 +49,7 @@ pub(in crate::workspace::server) async fn respond(
         ("ac-base", ready.body.clone()),
         ("vary", VARY.into()),
     ];
-    if known.is_some_and(|known| known.contains(&ready.tag)) {
+    if holds(known, &ready.tag) {
         return Ok((StatusCode::NOT_MODIFIED, tag).into_response());
     }
     let json = [("content-type", "application/json")];

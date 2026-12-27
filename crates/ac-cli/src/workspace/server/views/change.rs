@@ -20,7 +20,7 @@ impl Views {
         headers: &axum::http::HeaderMap,
     ) -> Result<Response, Failure> {
         let base = text(headers, "ac-base");
-        let same = known.is_some_and(|known| known.contains(&ready.tag));
+        let same = super::holds(known, &ready.tag);
         let next = (!same || base == Some(&*ready.body)).then_some(&ready);
         let held = base.and_then(|base| self.since(reader, base, next));
         let Some(base) = held.filter(|_| !same) else {

@@ -125,7 +125,6 @@ fn a_tag_answers_only_its_unchanged_state_its_own_reader_and_its_selection() {
     let w = Workspace::new();
     let mut tag = state(&w, "none").1;
     assert_eq!(state(&w, &tag), (304, tag.clone()));
-    assert_eq!(state(&w, "*"), (304, tag.clone()));
     let read = |name: &str, value: &str| {
         let request = w.http.get(format!("{}/api/state", w.endpoint));
         let request = request.header("authorization", w.authorization("commander"));
