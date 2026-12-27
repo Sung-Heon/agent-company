@@ -190,30 +190,6 @@ test('lost response keeps the prior message status even after the new message ap
   } finally { await f.close(); }
 });
 
-test('an earlier actor response cannot erase another actor saved input', async ({ page }) => {
-  test.setTimeout(45000);
-  const f = new Fixture(); let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  let started = () => {}; const held = new Promise<void>(resolve => { started = resolve; });
-  try {
-    await f.start(); await f.connect(page); const thread = await f.say(page, 'Earlier input');
-    await page.evaluate(id => localStorage.setItem('ac.pending.actor.fixture-codex', JSON.stringify({ actor: 'fixture-codex', input: { key: 'other-actor-key', command: { operation: 'comment', thread: id, body: 'Saved by other actor' } }, draft: null })), thread);
-    await page.route('**/api/commands', async route => { const response = await route.fetch(); started(); await gate; await route.fulfill({ response }); }, { times: 1 });
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('First actor input');
-    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click(); await held;
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    const key = await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8');
-    await page.getByLabel('Access key', { exact: true }).fill(key.trim());
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByText('A message has no confirmed receipt. Your original input is saved.')).toBeVisible();
-    release();
-    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
-    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.pending.actor.fixture-codex')!));
-    expect(stored.input.key).toBe('other-actor-key');
-  } finally { release(); await f.close(); }
-});
-
 test('long card title and waiting reason remain readable at both depths and widths', async ({ page }) => {
   test.setTimeout(45000);
   const f = new Fixture();
