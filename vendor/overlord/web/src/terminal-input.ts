@@ -4,6 +4,8 @@ import { graphemes } from './ansi';
 // replaying it, and makes compositionend + the final input event idempotent.
 export type TerminalCommand = { key: string } | { text: string; submit: false; raw?: true };
 export type SendResult = boolean | 'retry';
+/** The longest paste a host takes, in bytes of UTF-8. */
+const MAX_PASTE = 1024 * 1024;
 interface Options {
   enabled: () => boolean;
   control?: () => boolean;
@@ -16,6 +18,10 @@ interface Options {
   composition: (text: string, sent?: string) => void;
   /** Called with the number of buffered inputs when retrying after a transient failure (0 once flushed). */
   onQueue?: (count: number) => void;
+  /** A paste was too long, and nothing of it was sent. */
+  tooLong?: () => void;
+  /** Typing goes nowhere since an input was refused, until the terminal is tapped (false again). */
+  onStop?: (stopped: boolean) => void;
 }
 export function shiftedKey(key: string, shift: boolean): string {
   if (!shift) return key;
@@ -128,6 +134,12 @@ class TerminalInputController {
     node.addEventListener('blur', this.blur);
   }
 
+  private stop(stopped: boolean): void {
+    if (stopped === this.failed) return;
+    this.failed = stopped;
+    this.options.onStop?.(stopped);
+  }
+
   private reportQueue(count: number): void {
     if (count !== this.buffered) {
       this.buffered = count;
@@ -202,7 +214,7 @@ class TerminalInputController {
     }
     this.queue.shift();
     item.done?.(false);
-    this.failed = true;
+    this.stop(true);
     this.discard();
     return false;
   }
@@ -280,7 +292,7 @@ class TerminalInputController {
 
   readonly key = (k: string): Promise<boolean> => {
     if (this.failed && !this.composing) {
-      this.failed = false;
+      this.stop(false);
       this.reset();
     }
     return this.sendKey(k);
@@ -289,7 +301,7 @@ class TerminalInputController {
   readonly text = (value: string): void => {
     if (!value || this.composing) return;
     if (this.failed) {
-      this.failed = false;
+      this.stop(false);
       this.reset();
     }
     this.commit();
@@ -412,7 +424,11 @@ class TerminalInputController {
   /** One paste, so its line breaks do not submit it line by line. */
   readonly pasteText = (text: string): void => {
     if (!text || this.composing) return;
-    this.failed = false;
+    if (text.length > MAX_PASTE / 4 && new TextEncoder().encode(text).length > MAX_PASTE) {
+      this.options.tooLong?.();
+      return;
+    }
+    this.stop(false);
     this.commit();
     this.consumeControl();
     this.enqueue({ text, submit: false });
@@ -420,7 +436,7 @@ class TerminalInputController {
   };
 
   private readonly focus = (): void => {
-    this.failed = false;
+    this.stop(false);
     this.reset();
     this.options.focus(true);
   };
@@ -440,7 +456,7 @@ class TerminalInputController {
   // re-arms it; so does a tap, because the focused editor gets no new focus event.
   private readonly click = (): void => {
     if (this.failed && !this.composing) {
-      this.failed = false;
+      this.stop(false);
       this.reset();
     }
     if (!this.composing) this.node.setSelectionRange(this.node.value.length, this.node.value.length);
@@ -449,7 +465,7 @@ class TerminalInputController {
   readonly shifted = (): boolean => this.shiftDown;
 
   readonly cancel = (): void => {
-    this.failed = false;
+    this.stop(false);
     this.shiftDown = false;
     this.discard();
     clearTimeout(this.finish);

@@ -53,7 +53,7 @@ Upstream does none of these.
 
 ## Daily exchange
 
-Reviewed upstream `6e572b33f37a40bb33798dab41feff0711460bc7` on 2026-12-25 for phone terminal pacing and the tmux client review.
+Reviewed upstream `9dcf8e61bdd39335c8f6412d4572745da621c7c3` on 2026-12-27 for long pastes, control keys and the names of changed files.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -62,6 +62,16 @@ Keep the marker on a line of its own.
 Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.
 After an import, run the package, terminal authorization and phone keyboard checks, and keep the prior revision for rollback.
+
+### Changes since 6e572b3
+
+The review covers 1 commit.
+
+| Upstream | Result |
+| --- | --- |
+| 9dcf8e6 | Take a paste of up to 1 MB, the four missing control keys, the notice that stays while refused input has stopped typing, changed files listed by their own names, and a listed file's diff looked up from the repository root. Left out unsaved drafts and the line-ending and encoding rules of the file editor: a large change that nobody asked for here. |
+
+Upstream merged [PR 47](https://github.com/corca-ai/overlord/pull/47), the held-letter correction. Pull requests 16, 24, 33 and 40 are still open.
 
 ### Changes since 6a6b33e
 
@@ -90,7 +100,7 @@ The review covers 28 commits.
 | b9ee0ea, 8cb09df, 745a0d8, 4811e2d | Left out. We do not load Markdown images, and hidden comments and a wider rule in file previews are cosmetic. |
 | f4cdc05, bab6677, 6a6b33e, a1424da, 5aac001 and the remaining design, test and CI commits | New features or upstream's own structure. Nobody asked for them here. |
 
-In the other direction, [PR 47](https://github.com/corca-ai/overlord/pull/47) offers the held-letter correction and is open.
+In the other direction, [PR 47](https://github.com/corca-ai/overlord/pull/47) offers the held-letter correction.
 
 ### Changes since d126b98c
 
