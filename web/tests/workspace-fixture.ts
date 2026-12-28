@@ -1,6 +1,6 @@
 import type { Journal } from '../src/journal/journal.ts';
 import { test as base, expect, type Page, type Request, type Route } from '@playwright/test';
-import { mkdtemp, realpath, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -121,7 +121,7 @@ export class Fixture {
   /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
   overlord: { base: string; page: string } | undefined;
   async start(sessions: readonly FixtureSession[] = ['fixture-codex', 'fixture-claude']) {
-    this.directory = await realpath(await mkdtemp(join(tmpdir(), 'ac-workspace-browser-')));
+    this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
     try {
       mkdirSync(this.store, { recursive: true });
