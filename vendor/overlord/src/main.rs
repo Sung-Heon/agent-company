@@ -12,6 +12,10 @@ mod metrics;
 mod pointer;
 mod procs;
 mod project;
+#[allow(dead_code)]
+#[cfg(test)]
+#[path = "../build-provenance.rs"]
+mod provenance;
 mod push;
 mod push_crypto;
 mod push_http;
@@ -24,6 +28,13 @@ mod tmux;
 mod viewport;
 
 use std::path::PathBuf;
+
+/// The verified vendor build input reported to ac through `/api/sessions?watcher=1`.
+/// Empty when the embedded dashboard did not match the built source.
+pub fn build_source() -> Option<&'static str> {
+    let value = env!("OVERLORD_SOURCE_HASH");
+    (!value.is_empty()).then_some(value)
+}
 
 /// A file in overlord's state directory (`~/.overlord`). `OVERLORD_SOCK` names the
 /// retired hook socket; its directory still relocates all state, as tests rely on.

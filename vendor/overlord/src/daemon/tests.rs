@@ -2,9 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use super::http_util::percent_decode;
-use super::input::{
-    check_idle, expected_session_refusal, idle_refusal, input_refusal, reported_input, runs_session,
-};
+use super::input::{check_idle, expected_session_refusal, idle_refusal, input_refusal, reported_input, runs_session};
 use super::scan::{Session, session_json};
 use super::seen::{IdleSettle, stop_fingerprint, sync_seen};
 use super::subproc::output_within;
@@ -554,3 +552,41 @@ mod preview_address {
 
 /// The same rule where requests arrive: the origin check, the route and the headers.
 mod requests;
+
+#[test]
+fn the_sessions_tag_changes_with_the_server_source_and_not_only_the_list() {
+    use super::routes::session_tag;
+    let list = vec![serde_json::json!({"pane":"%1"})];
+    let one = session_tag(&list, Some("a"));
+    assert_eq!(one, session_tag(&list, Some("a")));
+    assert_ne!(one, session_tag(&list, Some("b")));
+    assert_ne!(one, session_tag(&list, None));
+    let other = vec![serde_json::json!({"pane":"%2"})];
+    assert_ne!(one, session_tag(&other, Some("a")));
+}
+
+#[test]
+fn verified_source_binds_the_embedded_dashboard_to_its_source_stamp() {
+    let dir = std::env::temp_dir().join(format!("overlord-provenance-{}", std::process::id()));
+    let vendor = dir.join("vendor/overlord");
+    let _ = std::fs::remove_dir_all(&dir);
+    for path in ["src", "web/src", "web/dist/assets"] {
+        std::fs::create_dir_all(vendor.join(path)).unwrap();
+    }
+    std::fs::write(vendor.join("Cargo.toml"), "v1").unwrap();
+    std::fs::write(vendor.join("src/lib.rs"), "one").unwrap();
+    std::fs::write(vendor.join("web/src/app.ts"), "ui").unwrap();
+    std::fs::write(vendor.join("web/dist/index.html"), "html").unwrap();
+    let source = crate::provenance::source_hash(&dir).unwrap();
+    assert!(crate::provenance::valid_identity(&source));
+    assert_eq!(crate::provenance::verified_source(&dir), None);
+    crate::provenance::write_stamp(&dir).unwrap();
+    assert_eq!(crate::provenance::verified_source(&dir), Some(source.clone()));
+    std::fs::write(vendor.join("src/lib.rs"), "two").unwrap();
+    assert_eq!(crate::provenance::verified_source(&dir), None);
+    std::fs::write(vendor.join("src/lib.rs"), "one").unwrap();
+    assert_eq!(crate::provenance::verified_source(&dir), Some(source.clone()));
+    std::fs::write(vendor.join("web/dist/assets/a.js"), "new").unwrap();
+    assert_eq!(crate::provenance::verified_source(&dir), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

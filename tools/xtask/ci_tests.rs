@@ -46,27 +46,18 @@ pub fn cases() -> Result {
     let code_merge = merge(&base, &code)?;
     let input_merge = merge(&advanced, &input)?;
     let spec_merge = merge(&advanced, &spec)?;
-    git(&["checkout", "--detach", &code])?;
-    let adr = commit(
-        "docs/adr/New Decision.md",
-        "A record used by the ADR corpus",
-    )?;
-    let adr_merge = merge(&advanced, &adr)?;
-    git(&["checkout", "--detach", &code])?;
-    let lookalike = commit("docs/design/reviews-extra/Notes.md", "unknown folder")?;
-    let lookalike_merge = merge(&advanced, &lookalike)?;
-    git(&["checkout", "--detach", &docs])?;
-    let data = commit("docs/design/reviews/index.json", "{}")?;
-    let data_merge = merge(&advanced, &data)?;
-    git(&["checkout", "--detach", &code])?;
-    let agent = commit(".agents/example.yaml", "version: 1")?;
-    let agent_merge = merge(&advanced, &agent)?;
-    git(&["checkout", "--detach", &code])?;
-    let workflow = commit(".github/workflows/verify.yml", "workflow")?;
-    let workflow_merge = merge(&advanced, &workflow)?;
-    git(&["checkout", "--detach", &code])?;
-    let template = commit(".github/ISSUE_TEMPLATE/Design.md", "template")?;
-    let template_merge = merge(&advanced, &template)?;
+    #[rustfmt::skip]
+    let full_cases = [
+        ("adr", "docs/adr/New Decision.md", "A record used by the ADR corpus"),
+        ("lookalike", "docs/design/reviews-extra/Notes.md", "unknown folder"),
+        ("data", "docs/design/reviews/index.json", "{}"),
+        ("agent", ".agents/example.yaml", "version: 1"),
+        ("workflow", ".github/workflows/verify.yml", "workflow"),
+        ("template", ".github/ISSUE_TEMPLATE/Design.md", "template"),
+    ]
+    .into_iter()
+    .map(|(name, path, content)| { let root = if name == "data" { &docs } else { &code }; git(&["checkout", "--detach", root])?; let id = commit(path, content)?; let merged = merge(&advanced, &id)?; Ok((name, id, merged)) })
+    .collect::<Result<Vec<_>>>()?;
     git(&["checkout", "--detach", &code])?;
     let mixed = commit("src/consumer.rs", "changed code")?;
     let mixed_merge = merge(&advanced, &mixed)?;
@@ -97,27 +88,10 @@ pub fn cases() -> Result {
         pull(false, &advanced, &mixed, &mixed_merge)?["profile"],
         "full"
     );
-    assert_eq!(pull(false, &advanced, &adr, &adr_merge)?["profile"], "full");
-    assert_eq!(
-        pull(false, &advanced, &lookalike, &lookalike_merge)?["profile"],
-        "full"
-    );
-    assert_eq!(
-        pull(false, &advanced, &data, &data_merge)?["profile"],
-        "full"
-    );
-    assert_eq!(
-        pull(false, &advanced, &agent, &agent_merge)?["profile"],
-        "full"
-    );
-    assert_eq!(
-        pull(false, &advanced, &workflow, &workflow_merge)?["profile"],
-        "full"
-    );
-    assert_eq!(
-        pull(false, &advanced, &template, &template_merge)?["profile"],
-        "full"
-    );
+    for (name, id, merged) in &full_cases {
+        let row = pull(false, &advanced, id, merged)?;
+        assert_eq!(row["profile"], "full", "{name}");
+    }
     assert_ne!(git(&["merge-base", &advanced, &docs])?, advanced);
     for (a, b, checkout) in [
         (&input, &docs, &docs_merge),
@@ -363,6 +337,14 @@ pub fn cases() -> Result {
             .collect::<Vec<_>>(),
         [2, 4, 7]
     );
+    let vendor = dir.join("vendor/overlord/src");
+    fs::create_dir_all(&vendor)?;
+    fs::write(vendor.join("lib.rs"), "one")?;
+    let source = crate::provenance::source_hash(dir).ok_or("No provenance source hash")?;
+    fs::write(vendor.join("lib.rs"), "two")?;
+    assert_ne!(crate::provenance::source_hash(dir), Some(source.clone()));
+    fs::write(vendor.join("lib.rs"), "one")?;
+    assert_eq!(crate::provenance::source_hash(dir), Some(source));
     Ok(())
 }
 

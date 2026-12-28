@@ -627,6 +627,24 @@ Nothing here admits or holds work; the network verdict joins `observeAfter` when
 Capacity shows the facts in an opened machine with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**; a peer whose version reports none reads **Host facts not reported**.
 Older peers omit `machine`; an older controller refuses a survey that carries it, in an import and in an automatic peer reservation alike, so upgrade the controller before its peers.
 
+### Terminal server source
+
+Overlord reports an optional top-level `source` on `/api/sessions?watcher=1` when its embedded
+dashboard matches the fixed vendor source it was built from; older servers omit it and a stale or
+missing dashboard stamp leaves it absent. `ac workspace upgrade` writes the installed binary's
+vendor source hash into `runtime/releases/REVISION/overlord-source`, reached through `runtime/current`,
+so the installed baseline is confirmed on that machine and never taken from the survey binary.
+The controller's local loop writes `worker-local-overlord.json` with `{host, installed, running, checked_at}`
+on every survey attempt; a failed refresh clears `running` and records a fresh time.
+For each peer the operator runs `ac worker server-source` under its home and `AC_OVERLORD`
+(or `AC_STORE` when the store is not the default) and merges its `{installed, running, checked_at}`
+into `worker-peers-overlord.json` keyed by the roster name; the command exits zero with
+`running: null` when Overlord is unreachable, and a failed SSH refresh may write that same null entry.
+A missing field, old server, refresh failure, invalid identity, future-skewed time or sample older
+than the twenty-minute survey rule is unknown; when every machine's fresh installed and running
+sources match, no standing condition is shown. Neither file changes the `Survey` shape, so
+Discover, Reserve and older controllers keep their existing JSON.
+
 ### Peer readings
 
 The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.

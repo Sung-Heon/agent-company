@@ -1,6 +1,6 @@
 use super::facts;
 use crate::worker::{
-    machines::survey::{LOCAL, Survey, survey_with},
+    machines::survey::{LOCAL, Survey, status, survey_with, write_local_server},
     rotation_generated::{self as rules, Mobility},
     this_machine::now_ms,
 };
@@ -21,13 +21,26 @@ pub fn start(root: &Path, base: Option<&str>) {
                 rules::refresh_due(at.elapsed().as_secs())
             });
             let fresh = due.then(|| survey_with(&base).ok()).flatten();
+            let failed = due && fresh.is_none();
             let mut after = 300;
             if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now_ms())) {
                 after = next;
-                if let Some(((survey, _), _)) = &mut last
-                    && let Some(members) = crate::worker::members::members(&base, now_ms())
-                {
-                    survey.members = members;
+                let mut host = None;
+                if let Some(((survey, _), _)) = &mut last {
+                    if let Some(members) = crate::worker::members::members(&base, now_ms()) {
+                        survey.members = members;
+                    }
+                    host = Some(survey.host.clone());
+                }
+                let server = (due && host.is_some()).then(|| {
+                    if failed {
+                        status(&root, None)
+                    } else {
+                        status(&root, Some(&base))
+                    }
+                });
+                if let (Some(host), Some(reading)) = (&host, &server) {
+                    let _ = write_local_server(&root, host, reading);
                 }
                 if let Some((reading, _)) = &last
                     && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)

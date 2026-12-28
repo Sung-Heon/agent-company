@@ -45,7 +45,10 @@ pub fn dashboard() -> Result {
             .current_dir(&dir)
             .args(args))?;
     }
-    check_bundle(&dir.join("web/dist/assets"))
+    check_bundle(&dir.join("web/dist/assets"))?;
+    super::provenance::write_stamp(&env::current_dir()?)
+        .ok_or("Could not write the dashboard provenance stamp")?;
+    Ok(())
 }
 
 pub fn check_bundle(assets: &Path) -> Result {
@@ -111,7 +114,7 @@ pub fn prepare(hosted: bool) -> Result {
         temp = None;
         PathBuf::from("/tmp/home")
     } else {
-        let dir = tempfile::tempdir()?;
+        let dir = tempfile::Builder::new().prefix("overlord-").tempdir()?;
         let path = dir.path().to_path_buf();
         temp = Some(dir);
         path

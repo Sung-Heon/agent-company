@@ -1,3 +1,8 @@
+#[allow(dead_code)]
+mod provenance {
+    include!("build-provenance.rs");
+}
+
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -35,8 +40,13 @@ fn collect_assets(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo = manifest.join("../..");
+    let source = provenance::verified_source(&repo).unwrap_or_default();
+    println!("cargo:rustc-env=OVERLORD_SOURCE_HASH={source}");
+    provenance::emit_watched(&repo);
+    provenance::emit_dashboard(&repo);
     let root = Path::new("web/dist");
-    println!("cargo:rerun-if-changed=web/dist");
     if !root.join("index.html").exists() {
         return Err("Build the UI first: cargo xtask overlord-web at the repository root".into());
     }

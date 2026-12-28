@@ -8,6 +8,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker screens MERGE
        ac worker land ENDPOINT KEY TASK PR routine|decision [--review REPORT FILE]
        ac worker survey
+       ac worker server-source
        ac worker cron STATE ENDPOINT KEY REPOSITORY [CLI[,CLI...]]
        ac worker pull STORE ENDPOINT --host HOST
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
@@ -18,6 +19,8 @@ shortcut sends only the chosen default shortcut for an already reviewed draft on
 a working agent in AC_OVERLORD. Inspect the live pane and confirm interactively.
 list reports working_shortcuts and delivery. Null means that action is unqualified; delivery false
 means the daemon has no message-delivery path for that CLI on this host, null means unreported.
+server-source prints this machine's installed release vendor source and its running Overlord's
+reported source, with the sample time, or nulls for unknown; it exits zero when Overlord is down.
 
 screens builds a trusted local merge and its base in temporary checkouts and records
 the paired photographs in .git/ac-screens/MERGE for land. See docs/Landing.md.

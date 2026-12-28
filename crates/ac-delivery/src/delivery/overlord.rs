@@ -33,6 +33,8 @@ pub struct Pane {
 #[derive(Deserialize)]
 struct Sessions {
     sessions: Vec<Pane>,
+    #[serde(default)]
+    source: Option<String>,
 }
 
 fn agent(seconds: u64) -> ureq::Agent {
@@ -57,6 +59,10 @@ fn read<T: serde::de::DeserializeOwned>(base: &str, path: &str) -> Result<T> {
 
 pub fn sessions(base: &str) -> Result<Vec<Pane>> {
     Ok(read::<Sessions>(base, "sessions?watcher=1")?.sessions)
+}
+
+pub fn terminal_source(base: &str) -> Option<String> {
+    read::<Sessions>(base, "sessions?watcher=1").ok()?.source
 }
 
 pub fn screen(base: &str, pane: &str) -> Result<String> {

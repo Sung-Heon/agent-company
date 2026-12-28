@@ -586,6 +586,10 @@ Rollback to an older release and backup requires preservation and reconciliation
 
 The local installer owns a persistent **Workspace upgrade** condition while `runtime/upgrade-pending` exists or cannot be read, with no interval, expiry or duty occurrence.
 The [upgrade procedure](../../../../docs/Landing.md#installation-and-recovery) owns recovery.
+The controller also computes one **Terminal server on HOST** condition per machine whose fresh
+`worker-local-overlord.json` or `worker-peers-overlord.json` reading differs from that machine's
+installed vendor source (`attention`) or is old, refresh-failed, unreadable or expired (`unknown`,
+`stale` when expired); matching machines emit no condition. The [Worker Contract](../../../ac-worker/src/worker/Worker Contract.md#terminal-server-source) owns the reading files.
 `observe` replaces the authenticated identity's readings.
 Only a registered identity reports, so the commander credential cannot, and an identity changes only its own.
 A reading is present state replaced by the next report, not [evidence](<../../../../docs/Company Vocabulary.yaml>), which is a retained observation of one revision.
@@ -682,6 +686,7 @@ Any registered identity can comment anywhere under its name.
 ## Upgrade
 
 `ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION` installs the running executable and assets as a release and is the tracked way to change the installed revision.
+It writes the installed executable's vendor source hash to `overlord-source` in that release for the terminal-server standing reading.
 In `./install.sh` the context hook build runs alone, because it selects a local generation and may run Cargo cleanup.
 
 It stops the active `agent-company-*` user units before touching the store.

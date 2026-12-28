@@ -190,6 +190,9 @@ pub fn run(args: &[&str]) -> Result<()> {
     if fs::read_to_string(release.join("revision"))?.trim() != *revision {
         return Err("Staged workspace revision differs from the upgrade target".into());
     }
+    if let Some(source) = super::worker::machines::binary_overlord_source() {
+        fs::write(release.join("overlord-source"), format!("{source}\n"))?;
+    }
     let mut previous = fs::read_link(runtime.join("current")).ok();
     if previous.as_deref() == Some(release.as_path()) {
         previous = replaced(store, revision, &release)?;
