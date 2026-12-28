@@ -321,6 +321,7 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
          LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='handover'
            AND json_extract(c.source,'$.record.main')=1
+           AND json_extract(c.source,'$.record.main_route')=1
          ORDER BY c.sequence",
         false,
     )?;
@@ -331,9 +332,11 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
         "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at)
          FROM workspace_comments c
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
+         LEFT JOIN workspace_threads t ON t.id=c.thread
          LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='message'
            AND json_extract(c.source,'$.record.main')=1
+           AND COALESCE(json_extract(c.source,'$.record.main_route'), COALESCE(t.route_role='main',0))=1
            AND json_extract(w.request,'$.command.operation')='comment'
            AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
            AND json_extract(w.request,'$.command.in_reply_to') IS NULL

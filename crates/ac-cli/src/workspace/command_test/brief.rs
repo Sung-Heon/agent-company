@@ -233,6 +233,30 @@ fn an_unmarked_last_handover_surfaces_once_and_never_leaks_across_tenures() {
         "worker-a",
         json!({"operation":"comment","thread":thread,"body":"An opinion note, not a handover.","opinion_only":true}),
     );
+    let worker_task = w
+        .apply(
+            "worker-task",
+            "commander",
+            json!({"operation":"open","title":"Worker task","body":"Not a main-route handover.","requirements":"None.","session":"worker-b","consumer":"commander"}),
+        )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task_view = w.show();
+    let worker_thread = task_view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["target"]["kind"] == "task" && t["target"]["id"] == worker_task)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "later-worker-comment",
+        "worker-a",
+        json!({"operation":"comment","thread":worker_thread,"body":"Routine note on a worker thread."}),
+    );
     w.apply(
         "bind-b",
         "worker-b",

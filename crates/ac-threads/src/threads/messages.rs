@@ -189,6 +189,14 @@ pub(crate) fn event_with_kind(
     }
     let main = super::lifecycle::main_session(db).ok().flatten();
     record["main"] = json!(main.as_deref() == Some(&request.actor));
+    let route: Option<String> = db
+        .query_row(
+            "SELECT COALESCE(route_role,'') FROM workspace_threads WHERE id=?1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?;
+    record["main_route"] = json!(route.as_deref() == Some("main"));
     event(
         &request.key,
         role(&request.actor),
