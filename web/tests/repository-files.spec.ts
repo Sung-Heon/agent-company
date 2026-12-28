@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { resolve } from 'node:path';
-import { workspaceTest as test, checkoutFile, expectLockedFiles, linuxFiles, serveFiles } from './workspace-fixture.ts';
+import { workspaceTest as test, checkoutFile, expectLockedFiles, linuxFiles, lockedFileError, serveFiles } from './workspace-fixture.ts';
 
 test('commander browses and safely previews repository text on a phone', async ({ page, workspace: f }) => {
   await page.setViewportSize({ width: 390, height: 664 });
@@ -60,6 +60,8 @@ test('repository drawer reads a real file through the workspace server', async (
       checkoutFile(resolve('..'), 'ac', 'README.md'), checkoutFile(resolve('..'), 'ac', 'AGENTS.md'),
       checkoutFile(resolve('..'), 'ac', 'docs/Development.md'), checkoutFile(resolve('..'), 'ac', 'web/Workspace.md'),
     ], [{ repo: 'ac', entries: [{ name: 'README.md', rel: 'README.md', path: 'README.md', is_dir: false, previewable: true }] }]);
+    const unmatched = await page.evaluate(async ({ origin, token }) => { const r = await fetch(origin + '/agent-company/api/repo-file?repo=ac&path=docs%2FMissing.md', { headers: { Authorization: 'Bearer ' + token } }); return { status: r.status, body: await r.json() }; }, { origin: f.origin, token: f.token });
+    expect(unmatched).toEqual({ status: 409, body: { error: lockedFileError } });
   }
   await page.getByRole('button', { name: 'Files', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Project files' });

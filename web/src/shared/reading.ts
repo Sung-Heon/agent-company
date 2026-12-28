@@ -53,7 +53,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
     // the bottom. A notice moves the pane itself and may coincide with reading up.
     if (height !== box.clientHeight && (atBottom || box.getBoundingClientRect().top === readerTop)) {
       const grew = box.clientHeight - height, decrease = lastScroll - box.scrollTop;
-      if (atBottom || (grew > 0 && decrease >= 0 && decrease <= grew + 1)) {
+      if (atBottom || (grew > 0 && decrease >= grew - 1 && decrease <= grew + 1)) {
         height = box.clientHeight;
         lastScroll = box.scrollTop;
         return;

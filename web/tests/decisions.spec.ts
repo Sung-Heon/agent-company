@@ -34,7 +34,7 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     await login(page, f);
     await f.whole(page);
     // Written after the phone loaded, so the page holds the conversation only as a preview.
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: pressing ? 'Keep the installer log?' : 'Keep the installer log? '.repeat(200), session: 'fixture-codex' })).result.thread as string;
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Keep the installer log? '.repeat(200), session: 'fixture-codex' })).result.thread as string;
     await f.enroll();
     const question = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the installer log after a successful run?', options: ['Keep for a week', 'Keep the last three'], respondent: 'commander', affects: [], supersedes: null })).key as string;
     await expect(cards(page)).toHaveCount(1);
@@ -62,8 +62,8 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     await expect.poll(() => choice.boundingBox().then(box => box!.y)).toBe(before!.y);
     const place = () => page.evaluate(id => { const card = document.querySelector(`[data-decision-target="${id}"]`)!, button = [...card.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Keep the last three')!, body = button.closest('.pane-body')! as HTMLElement, articles = [...body.querySelectorAll('article')], above = articles[articles.indexOf(card as HTMLElement) - 1]!, y = button.getBoundingClientRect().top;
       return { y, doc: y + body.scrollTop, scroll: body.scrollTop, shiftBase: above.getBoundingClientRect().height, focus: document.activeElement?.tagName + ':' + (document.activeElement?.getAttribute('aria-label') ?? '') }; }, question);
-    const unchanged = async () => { await afterLayout(page); const beforeNow = await place(), after = await place(), shift = after.shiftBase - beforeNow.shiftBase, delta = after.scroll - beforeNow.scroll;
-      expect(after.doc - beforeNow.doc).toBe(shift); expect(Number.isInteger(delta)).toBe(true); expect(Math.abs(delta - shift)).toBeLessThanOrEqual(0.5 + 1e-9); expect(after.y).toBe(beforeNow.y + shift - delta); expect(after.focus).toBe(beforeNow.focus); };
+    const check = (pre: Awaited<ReturnType<typeof place>>, post: Awaited<ReturnType<typeof place>>) => { const shift = post.shiftBase - pre.shiftBase, delta = post.scroll - pre.scroll;
+      expect(post.doc - pre.doc).toBe(shift); expect(Number.isInteger(delta)).toBe(true); expect(Math.abs(delta - shift)).toBeLessThanOrEqual(0.5 + 1e-9); expect(post.y).toBe(pre.y + shift - delta); expect(post.focus).toBe(pre.focus); };
     const pre = await place();
     if (pressing) {
       // A choice counts only once it has stood still, and the look under the loading line just scrolled it.
@@ -73,14 +73,13 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: before!.x + before!.width / 2, y: before!.y + before!.height / 2 }] });
       release();
       await expect(previews).toHaveCount(0);
-      const post = await place(); expect(post.doc - pre.doc).toBe(post.shiftBase - pre.shiftBase); expect(post.scroll - pre.scroll).toBe(0); expect(post.y).toBe(pre.y); expect(post.focus).toBe(pre.focus);
+      const post = await place(); check(pre, post);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect.poll(() => answers).toBe(1);
       await expect(cards(page)).toHaveCount(0);
       expect(answers).toBe(1);
     } else {
-      release(); await expect(previews).toHaveCount(0);
-      await unchanged();
+      release(); await expect(previews).toHaveCount(0); await afterLayout(page); check(pre, await place());
     }
   } finally { await phone.close(); await f.close(); }
 });

@@ -471,6 +471,7 @@ export async function refusedFile(page: Page) {
   await expect(rejected.getByRole('alert')).toContainText('Unable to read files (409).');
   await expect(rejected.locator('.markdown')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Copy Markdown' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Source' })).toHaveCount(0);
 }
 export async function expectRefusal(f: Fixture, page: Page, repo: string, path: string) {
   await expectLockedFiles(f, repo, path);
