@@ -10,6 +10,11 @@ permissions:
   actions: read
   contents: read
 
+env:
+  CARGO_SOURCE_CACHE_PATHS: |
+    ~/.cargo/registry/cache
+    ~/.cargo/registry/index
+
 jobs:
   lean-seed:
     if: >-
@@ -79,6 +84,10 @@ jobs:
         uses: ./.github/actions/verify-setup
         with:
           rust-deps: lookup
+      - if: steps.lookup.outputs.rust_deps_hit != 'true'
+        uses: ./.github/actions/verify-setup
+        with:
+          tool-cache: 'cargo-sources'
       - if: steps.lookup.outputs.rust_deps_hit != 'true'
         run: cargo xtask ci-deps
       - if: steps.lookup.outputs.rust_deps_hit != 'true'

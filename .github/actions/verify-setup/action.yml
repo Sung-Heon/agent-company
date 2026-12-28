@@ -27,7 +27,13 @@ inputs:
     required: false
     default: |
       target/debug/build/*
+      target/debug/deps/*
+      target/debug/.fingerprint/*
       !target/debug/build/ac-*
+      !target/debug/.fingerprint/ac-*
+      !target/debug/deps/libac_*
+      !target/debug/deps/ac_*
+      !target/debug/deps/ac-*
 
 outputs:
   cargo_sources_hit:
@@ -62,7 +68,7 @@ runs:
       with:
         lookup-only: ${{ inputs.rust-deps != 'none' }}
         path: ${{ inputs.rust-deps-path }}
-        key: rust-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/verify.yml') }}
+        key: rust-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/verify.yml') }}
     - if: inputs.rust-deps == 'save' && steps.rust-deps.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
