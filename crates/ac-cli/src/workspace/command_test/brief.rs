@@ -229,6 +229,11 @@ fn an_unmarked_last_handover_surfaces_once_and_never_leaks_across_tenures() {
         json!({"operation":"comment","thread":thread,"body":"Legacy handover in an ordinary comment."}),
     );
     w.apply(
+        "later-opinion",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"An opinion note, not a handover.","opinion_only":true}),
+    );
+    w.apply(
         "bind-b",
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
@@ -306,6 +311,11 @@ fn relief_with_a_revocation_and_new_commission_still_carries_the_previous_handov
             .as_array()
             .unwrap()
             .is_empty()
+    );
+    let look = w.show_in_view("worker-b", "look");
+    assert!(
+        look["main_brief"].get("handover").is_none(),
+        "the look projection does not carry handover bodies"
     );
 }
 
