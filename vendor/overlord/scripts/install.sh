@@ -111,6 +111,11 @@ fi
 
 [ -n "$TS" ] || { echo "tailscale CLI not found" >&2; exit 1; }
 
+case "$HOME$PATH${OVERLORD_FILE_ROOTS:-}${OVERLORD_ALLOWED_LOGINS:-}${OVERLORD_PROXY_UID:-}" in
+  *'
+'*|*"$(printf '\r')"*) echo "overlord: line break in service path or access setting" >&2; exit 1 ;;
+esac
+
 # Keep CLI and interpreter directories together, without a working-directory lookup.
 SERVICE_PATH=$(printf '%s\n' "$PATH" | awk -F: '
   NR > 1 { exit 1 }
