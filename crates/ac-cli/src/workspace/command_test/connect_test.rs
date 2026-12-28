@@ -1,5 +1,5 @@
 use super::*;
-use crate::{conversation::found, fixture::amend};
+use crate::{conversation::found, fixture::{amend, claude_answered, import_claude_named, claude_queued, claude_typed}};
 
 const HAND: &str = "thread-by-hand";
 
@@ -33,24 +33,9 @@ fn now() -> String {
     at
 }
 
-fn typed(text: &str) -> Value {
-    let at = now();
-    json!({"isSidechain":false,"promptId":"p","type":"user","message":{"role":"user","content":text},"origin":{"kind":"human"},"turnOrigin":"human",
-        "uuid":format!("typed-{at}"),"timestamp":at,"userType":"external","entrypoint":"cli","cwd":"/work","sessionId":HAND,"version":"2.1.337"})
-}
-
-fn answered(text: &str) -> Value {
-    let at = now();
-    json!({"type":"assistant","isSidechain":false,"uuid":format!("said-{at}"),"sessionId":HAND,"timestamp":at,
-        "message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":text}]}})
-}
-
-fn import(w: &Workspace, rows: &[Value]) {
-    let path = w.directory.path().join("hand.jsonl");
-    std::fs::write(&path, rows.iter().map(|row| format!("{row}\n")).collect::<String>()).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    assert!(command.args(["conversations", "import", "claude"]).arg(&w.store).arg(&path).output().unwrap().status.success());
-}
+fn typed(text: &str) -> Value { let at = now(); claude_typed(HAND, &format!("typed-{at}"), &at, text) }
+fn answered(text: &str) -> Value { let at = now(); claude_answered(HAND, &format!("said-{at}"), &at, "end_turn", text) }
+fn import(w: &Workspace, rows: &[Value]) { import_claude_named(w, "hand.jsonl", rows); }
 
 fn bodies(w: &Workspace, thread: &str) -> Vec<String> {
     let view = w.show();
@@ -124,7 +109,7 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert!(text.contains("Answer here") && !text.contains("ac workspace reply"), "{text}");
     assert!(!text.contains("First talk") && !text.contains("Old answer") && stand.posts(200).len() == 1, "main handled these");
     w.stop();
-    let queued = || { let at = now(); json!({"parentUuid":"00000000-0000-4000-8000-0000000000aa","isSidechain":false,"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"Inside too","origin":{"kind":"human"}},"uuid":format!("queued-{at}"),"timestamp":at,"sessionId":HAND}) };
+    let queued = || { let at = now(); claude_queued(HAND, &format!("queued-{at}"), &at, "Inside too") };
     log.extend([typed(&text), answered("Page answer")]);
     let (inside_row, mut q, mut ans) = (typed("Inside"), queued(), answered("Inside answer"));
     std::mem::swap(&mut q["timestamp"], &mut ans["timestamp"]);
