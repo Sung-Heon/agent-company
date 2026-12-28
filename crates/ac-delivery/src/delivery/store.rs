@@ -42,6 +42,18 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .collect::<Result<_>>()
 }
 
+pub(super) fn ended(db: &Connection, session: &str) -> Result<bool> {
+    if connection::live(db)?.values().any(|s| s == session) {
+        return Ok(false);
+    }
+    let ended: bool = db.query_row(
+        "SELECT NOT (EXISTS(SELECT 1 FROM workspace_commissions c WHERE c.revoked_at IS NULL AND c.session=?1) OR EXISTS(SELECT 1 FROM workspace_grants g WHERE g.session=?1 AND g.revoked_at IS NULL AND NOT (json_extract(g.document,'$.scope.kind') IS 'target' AND NOT EXISTS(SELECT 1 FROM json_each(g.document,'$.capabilities') x WHERE x.value IS NOT 'work') AND EXISTS(SELECT 1 FROM tasks t WHERE 'task:'||t.id=json_extract(g.document,'$.scope.key') AND json_extract(t.document,'$.state.phase') IN ('accepted','cancelled')))) OR EXISTS(SELECT 1 FROM workspace_threads th LEFT JOIN tasks t ON th.target_key='task:'||t.id WHERE th.session=?1 AND json_extract(th.target,'$.kind') IS 'task' AND json_extract(t.document,'$.state.phase') IS NOT 'accepted' AND json_extract(t.document,'$.state.phase') IS NOT 'cancelled')) AND (EXISTS(SELECT 1 FROM workspace_comments WHERE actor=?1) OR EXISTS(SELECT 1 FROM workspace_grants WHERE session=?1) OR EXISTS(SELECT 1 FROM workspace_commissions c WHERE EXISTS(SELECT 1 FROM json_each(c.document,'$.sessions') x WHERE x.value=?1)))",
+        [session],
+        |r| r.get(0),
+    )?;
+    Ok(ended)
+}
+
 pub fn project(
     db: &Connection,
     session: Option<&str>,

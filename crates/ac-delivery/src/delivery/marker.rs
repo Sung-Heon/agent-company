@@ -67,9 +67,10 @@ pub fn mark(
         let session = session_list::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
+        let missed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_receivers WHERE session=?1 AND json_array_length(json_extract(document,'$.missed'))>0)", [id], |r| r.get(0))?;
         *needs_hook = generated::hooked(
             *needs_hook,
-            limited && !connected.values().any(|one| one == id),
+            limited && !connected.values().any(|one| one == id) && !missed,
         );
         if *needs_hook {
             let named = validate_key(&session.provider_session).is_ok();

@@ -77,6 +77,7 @@ pub(super) fn note(
     detail: String,
     (refused, refusal): (Vec<Message>, Option<Refusal>),
     target: Option<(&str, &str)>,
+    missed: Vec<Message>,
 ) -> Result<()> {
     let started = started(db)?;
     let previous: Vec<Observation> = journal::store::query(
@@ -90,6 +91,7 @@ pub(super) fn note(
             && p.detail == detail
             && p.refused == refused
             && p.refusal == refusal
+            && p.missed == missed
     }) {
         return Ok(());
     }
@@ -102,6 +104,7 @@ pub(super) fn note(
         blocked: false,
         refused,
         refusal,
+        missed,
         observed_at: journal::store::now(db)?,
     };
     db.execute("INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![session,serde_json::to_string(&observation)?])?;

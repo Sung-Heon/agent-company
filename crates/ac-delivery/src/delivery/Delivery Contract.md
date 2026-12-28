@@ -2,7 +2,7 @@ Delivery sends a conversation's unread input once to the pane that runs the assi
 For an idle OpenCode session whose pane advertises `delivery: "prompt"`, Overlord posts the same text as an idempotent queued prompt to that session's private server without typing.
 A readable non-standalone process is `none`; failed or incomplete discovery is `unknown`.
 All other delivery uses guarded tmux typing.
-A missing pane (`unmatched`) is recorded as a receiver observation, and does not by itself report running work as stopped.
+A missing pane (`unmatched`) is recorded as a receiver observation, and does not by itself report running work as stopped. A session that has authored a comment or held a grant or commission seat, with no live commission holder, active grant (a work grant on an accepted or cancelled task is inactive), live connection or unfinished assigned task, records one unmatched or unanswered observation carrying its selected pending message IDs and digests as `missed`, and keeps it without probing or writing a hook marker again until its missed messages change; pending rows and acknowledgements remain untouched so no reader is written on its behalf, and a matching pane or active authority resumes delivery.
 
 It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation.
 Acknowledgements identify the actual recipient, and reading an answer as a worker leaves the main route independent.
