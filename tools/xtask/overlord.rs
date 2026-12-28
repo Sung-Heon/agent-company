@@ -111,7 +111,7 @@ pub fn prepare(hosted: bool) -> Result {
         temp = None;
         PathBuf::from("/tmp/home")
     } else {
-        let dir = tempfile::tempdir()?;
+        let dir = tempfile::Builder::new().prefix("overlord-").tempdir()?;
         let path = dir.path().to_path_buf();
         temp = Some(dir);
         path

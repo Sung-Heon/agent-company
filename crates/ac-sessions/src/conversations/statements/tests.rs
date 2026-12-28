@@ -323,7 +323,12 @@ fn a_message_names_each_log_that_holds_it_once_however_often_it_was_imported() {
         logs.sort();
         (user.event, logs)
     });
-    let log = |path: &Path| ("claude".to_owned(), path.to_str().unwrap().to_owned());
+    let log = |path: &Path| {
+        (
+            "claude".to_owned(),
+            path.canonicalize().unwrap().to_str().unwrap().to_owned(),
+        )
+    };
     let both = vec![log(&fork), log(&main)];
     let expected = [("both".into(), both), ("one".into(), vec![log(&main)])];
     assert_eq!(held.collect::<Vec<_>>(), expected);

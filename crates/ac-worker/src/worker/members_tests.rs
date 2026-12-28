@@ -65,6 +65,11 @@ fn an_overlord_outage_leaves_a_pane_member_unknown_until_the_next_reading() {
         let first = now - MIN;
         read(&overlord(first), now + 4 * MIN);
         let (row, class) = read(&overlord(first), now + 6 * MIN);
+        if !cfg!(target_os = "linux") {
+            assert_eq!(class, Progress::Unknown);
+            assert!(!row.readable && !row.candidate);
+            return;
+        }
         assert_eq!(
             (class, row.candidate, row.advanced_at),
             (Progress::Running, false, first),

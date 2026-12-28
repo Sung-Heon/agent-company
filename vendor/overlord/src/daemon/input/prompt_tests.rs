@@ -153,7 +153,7 @@ fn serve_exchange_on(
         for (status, body) in replies {
             let mut stream = loop {
                 match listener.accept() {
-                    Ok((stream, _)) => break stream,
+                    Ok((stream, _)) => { stream.set_nonblocking(false).unwrap(); break stream; }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         assert!(Instant::now() < deadline, "server timed out waiting for a request");
                         thread::sleep(Duration::from_millis(5));
@@ -173,6 +173,7 @@ fn serve_exchange_on(
         while Instant::now() < quiet {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
                     requests.push(capture(stream));
                     paths.push("<unexpected>".into());
                 }
@@ -450,6 +451,7 @@ fn a_204_model_switch_with_keepalive_and_no_content_length_finishes_at_the_heade
         while Instant::now() < deadline {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
                     second = Some(stream);
                     break;
                 }
