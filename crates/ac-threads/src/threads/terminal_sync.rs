@@ -231,32 +231,38 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             });
         }
         if let Some(reply) = reply {
-            let base = match tenure.connected.as_deref() {
-                Some(thread) => key("terminal-reply", &[session, &reply.event, thread]),
-                None => key("terminal-reply", &[session, &reply.event]),
+            let base = key("terminal-reply", &[session, &reply.event]);
+            let other = db
+                .query_row(
+                    "SELECT thread FROM workspace_comments WHERE id=?1",
+                    [&base],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            let id = match (tenure.connected.as_deref(), other.as_deref()) {
+                (Some(thread), Some(existing)) if existing != thread => {
+                    key("terminal-reply", &[session, &reply.event, thread])
+                }
+                (None, Some(_)) => key("terminal-reply", &[session, &base, id]),
+                (None, None) if events.iter().any(|e| e.id == base && !e.answers.is_empty()) => {
+                    key("terminal-reply", &[session, &base, id])
+                }
+                _ => base,
             };
             if tenure.connected.is_some()
-                && let Some(event) = events.iter_mut().find(|event| event.id == base)
+                && let Some(event) = events.iter_mut().find(|e| e.id == id)
             {
                 event.answers.extend(one.comments);
                 continue;
             }
-            let taken = known(db, &base)?
-                || events
-                    .iter()
-                    .any(|event| event.id == base && !event.answers.is_empty());
-            let answer = if taken && tenure.connected.is_none() {
-                key("terminal-reply", &[session, &base, id])
+            let time = normalize(if timestamp(&reply.timestamp) < typed {
+                &time
             } else {
-                base
-            };
-            let time = match timestamp(&reply.timestamp) < typed {
-                true => normalize(&time),
-                false => normalize(&reply.timestamp),
-            };
+                &reply.timestamp
+            });
             events.push(Event {
                 time,
-                id: answer,
+                id,
                 body: reply.text,
                 answers: one.comments,
             });
@@ -322,12 +328,14 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
     if tenure.connected.is_some() && answer {
         for (words, version) in &event.answers {
             let link = key("terminal-answer", &[id, words]);
-            let request = json!({"key":link,"actor":actor,"command":{
-                "operation":"message_outcome","thread":thread,"comment":words,
-                "outcome":"answered","reference":id}});
+            let request = json!({"key": link, "actor": actor, "command": {
+                "operation": "message_outcome", "thread": thread, "source": words,
+                "kind": "answered", "reference": id}});
+            let done = json!({"key": link, "actor": actor, "boundary": "terminal", "recorded_at": time,
+                "result": {"thread": thread, "source": words, "kind": "answered", "reference": id}});
             db.execute(
                 "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
-                params![link, request.to_string(), receipt.to_string()],
+                params![link, request.to_string(), done.to_string()],
             )?;
             db.execute(
                 "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?4,NULL)",
@@ -339,25 +347,22 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
                 params![session, words, time, version],
             )?;
         }
-        db.execute(
-            "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
-             SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
-            [id],
-        )?;
     } else if let Some((words, _)) = event.answers.last() {
         db.execute(
             "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
             params![id, thread, words],
         )?;
-        db.execute(
-            "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
-             SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
-            [id],
-        )?;
     } else {
         db.execute(
             "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,0)",
             params![session, id, time],
+        )?;
+    }
+    if answer {
+        db.execute(
+            "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
+             SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
+            [id],
         )?;
     }
     Ok(())

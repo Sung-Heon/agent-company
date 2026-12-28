@@ -151,15 +151,14 @@ pub struct Reply {
 pub fn replies(root: &Path, session: &str, asked: &[&str]) -> Result<HashMap<String, Reply>> {
     let db = open(root)?;
     supported(&db)?;
-    let mut own =
-        db.prepare("SELECT event_json FROM events WHERE session_id = ?1 AND event_id = ?2")?;
+    let mut own = db.prepare("SELECT 1 FROM events WHERE session_id = ?1 AND event_id = ?2")?;
     let mut after = db.prepare(
         "SELECT e.event_json FROM events s CROSS JOIN events e NOT INDEXED ON e.sequence > s.sequence
          WHERE s.session_id = ?1 AND s.event_id = ?2 AND e.session_id = ?1 ORDER BY e.sequence ASC",
     )?;
     let mut replies = HashMap::new();
     for &id in asked {
-        let _: String = own.query_row([session, id], |row| row.get(0))?;
+        let _: i64 = own.query_row([session, id], |row| row.get(0))?;
         if let Some(reply) = closing(after.query([session, id])?)? {
             replies.insert(id.to_owned(), reply);
         }

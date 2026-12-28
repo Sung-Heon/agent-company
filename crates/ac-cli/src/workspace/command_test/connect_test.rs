@@ -160,6 +160,36 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert!(waiting.contains("Unread") && !waiting.contains("Second-talk"), "{waiting}");
     assert_eq!(bodies(&w, &second), ["Changed after main read it", "Changed and not answered", "Second answer", "Third answer"]);
     assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside too", "Inside answer", "Asked at the end"]);
+    let view = w.show_in_view("commander", "first");
+    let answer_of = |text: &str| {
+        view["recent"]["said"].as_array().unwrap().iter()
+            .find(|row| row["thread"] == first && row["text"] == text).unwrap()["answer"].clone()
+    };
+    let (inside, inside_too) = (answer_of("Inside"), answer_of("Inside too"));
+    assert_eq!(inside["text"], json!("Inside answer"));
+    assert_eq!(inside["id"], inside_too["id"]);
+    import(&w, &log);
+    copied(&w, &first, "Asked at the end");
+    assert_eq!(bodies(&w, &first).iter().filter(|b| b.as_str() == "Inside answer").count(), 1);
+    let view = w.show();
+    let said_comment = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
+    let (inside_id, too_id, reply_id) = (said_comment("Inside"), said_comment("Inside too"), inside["id"].as_str().unwrap().to_owned());
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let outcomes: Vec<String> = db.prepare("SELECT reference FROM workspace_message_outcomes WHERE source IN (?1,?2) AND kind='answered'").unwrap()
+        .query_map([&inside_id, &too_id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(outcomes, [reply_id.as_str(), reply_id.as_str()]);
+    // Re-sync backfill: drop Inside too's outcome link while canonical reply comment already exists.
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source=?1", [&too_id]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source')=?1)", [&too_id]).unwrap();
+    drop(db);
+    w.stop();
+    w.start();
+    until("backfill", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let linked: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1 AND reference=?2)", [&too_id, &reply_id], |r| r.get(0)).unwrap();
+        linked.then_some(())
+    });
+    assert_eq!(bodies(&w, &first).iter().filter(|b| b.as_str() == "Inside answer").count(), 1);
 }
 
 #[test]
