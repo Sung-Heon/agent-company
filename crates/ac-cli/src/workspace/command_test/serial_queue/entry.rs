@@ -129,7 +129,14 @@ fn external_verdict(verdict: &str) -> (Queue, Lane) {
     let first = q.integration("first", &commits[0], 7);
     let at = "2026-01-01T00:00:00Z";
     let mut review = first.ready();
-    review["body"] = json!(format!("{}\n{verdict}", review["body"].as_str().unwrap()));
+    review["body"] = if verdict == "Verdict: changes" {
+        json!(format!(
+            "Reviewed head: {}\n{verdict}\nBase: {}\n\nMissing lock.",
+            first.head, first.base
+        ))
+    } else {
+        json!(format!("{}\n{verdict}", review["body"].as_str().unwrap()))
+    };
     review["performed_via_github_app"] = json!({"id":1_144_995});
     review["created_at"] = json!(at);
     review["updated_at"] = json!(at);
@@ -139,6 +146,27 @@ fn external_verdict(verdict: &str) -> (Queue, Lane) {
     q.save("pr", &first.pr);
     q.ci(&first, "in_progress", Value::Null);
     q.expose(&first, &json!([review]));
+    let evidence = crate::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["worker", "review", "7", &first.head])
+            .current_dir(&q.repo)
+            .env_clear()
+            .env("PATH", q.root.join("builtin-bin"))
+            .env("HOME", &q.root)
+            .env("SERIAL_FIXTURE", &q.root)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        evidence["reference"],
+        "https://github.com/spilist/agent-company/pull/7#issuecomment-12"
+    );
+    let observed = evidence["observation"].as_str().unwrap();
+    assert!(observed.starts_with(&format!(
+        "Reviewed head: {}, Base: {},",
+        first.head, first.base
+    )));
+    assert!(observed.ends_with(verdict));
     (q, first)
 }
 

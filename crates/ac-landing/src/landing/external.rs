@@ -54,6 +54,27 @@ fn verdict_line(body: &str) -> Option<&str> {
     (v.next().is_none() && matches!(value, "merge" | "changes")).then_some(value)
 }
 
+fn review_text<'a>(early: Option<&str>, mut lines: impl Iterator<Item = &'a str>) -> bool {
+    let Some(verdict) = early else {
+        return lines.any(|s| !s.trim().is_empty());
+    };
+    if verdict_line(verdict).is_none() {
+        return false;
+    }
+    let mut found = false;
+    for line in lines.map(str::trim) {
+        if let Some((key, _)) = line.split_once(':')
+            && ["Base", "Head", "Reviewed head", "Verdict"]
+                .iter()
+                .any(|name| key.trim_end().eq_ignore_ascii_case(name))
+        {
+            return false;
+        }
+        found |= !line.is_empty();
+    }
+    found
+}
+
 pub(super) fn quiet(gh: &GitHub, number: u64) -> Result<bool> {
     for channel in ["reviews", "comments"] {
         let endpoint = format!(
@@ -100,13 +121,15 @@ pub(super) fn snapshot(
             })
             .is_some_and(|h| revision(h).eq_ignore_ascii_case(head))
         {
+            // A single supported verdict can precede Base. Never search the prose for it.
+            let early = lines.next_if(|line| line.starts_with("Verdict:"));
             selected = (author == "spilist"
                 && lines
                     .next()
                     .and_then(|s| s.strip_prefix("Base:"))
                     .map(revision)
                     == Some(base)
-                && lines.any(|s| !s.trim().is_empty()))
+                && review_text(early, lines))
             .then(|| {
                 let posted = item["performed_via_github_app"]["id"] == 1_144_995
                     && item["created_at"].is_string()
