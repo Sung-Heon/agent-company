@@ -241,9 +241,9 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         Value::Null,
         json!("The third answer."),
         json!("The fourth answer."),
-        Value::Null,
-        Value::Null,
-        Value::Null,
+        json!("About another notification."),
+        json!("About another notification."),
+        json!("The joined answer."),
         json!("The joined answer."),
     ]);
     let shown = w.show()["terminal"]["statements"].to_string();

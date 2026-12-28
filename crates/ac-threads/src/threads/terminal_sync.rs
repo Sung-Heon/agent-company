@@ -231,18 +231,26 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             });
         }
         if let Some(reply) = reply {
-            let answer = key("terminal-reply", &[session, &reply.event]);
-            if !known(db, &answer)? {
-                events.push(Event {
-                    time: match timestamp(&reply.timestamp) < typed {
-                        true => normalize(&time),
-                        false => normalize(&reply.timestamp),
-                    },
-                    id: answer,
-                    body: reply.text,
-                    answers: one.comments,
-                });
-            }
+            let base = key("terminal-reply", &[session, &reply.event]);
+            let taken = known(db, &base)?
+                || events
+                    .iter()
+                    .any(|event| event.id == base && !event.answers.is_empty());
+            let answer = if taken {
+                key("terminal-reply", &[session, &base, id])
+            } else {
+                base
+            };
+            let time = match timestamp(&reply.timestamp) < typed {
+                true => normalize(&time),
+                false => normalize(&reply.timestamp),
+            };
+            events.push(Event {
+                time,
+                id: answer,
+                body: reply.text,
+                answers: one.comments,
+            });
         }
     }
     events.sort_by_key(|event| timestamp(&event.time));
