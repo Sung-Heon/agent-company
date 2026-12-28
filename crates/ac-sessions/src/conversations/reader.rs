@@ -181,36 +181,45 @@ pub fn replies(root: &Path, session: &str, asked: &[&str]) -> Result<HashMap<Str
     if asked.is_empty() {
         return Ok(HashMap::new());
     }
-    let db = open(root)?;
+    let mut connection = open(root)?;
+    let db = connection.transaction()?;
     supported(&db)?;
+    let mut sequences: Vec<i64> = db
+        .prepare("SELECT sequence FROM events WHERE session_id = ?1")?
+        .query_map([session], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    sequences.sort_unstable();
     let mut own = db.prepare(
         "SELECT sequence, event_json FROM events WHERE session_id = ?1 AND event_id = ?2",
     )?;
-    let around = |side: &str, order: &str| {
-        db.prepare(&format!(
-            "SELECT event_json FROM events WHERE session_id = ?1 AND sequence {side} ?2 ORDER BY sequence {order}"
-        ))
-    };
-    let (mut before, mut after) = (around("<", "DESC")?, around(">", "ASC")?);
+    let mut by_seq = db.prepare("SELECT event_json FROM events WHERE sequence = ?1")?;
     let mut replies = HashMap::new();
     for &id in asked {
         let (sequence, event): (i64, String) =
             own.query_row([session, id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let Ok(pos) = sequences.binary_search(&sequence) else {
+            continue;
+        };
         if ac_agents::joins(&serde_json::from_str(&event)?)
-            && closing(before.query(params![session, sequence])?, true)?.is_some()
+            && closing(sequences[..pos].iter().rev().copied(), &mut by_seq, true)?.is_some()
         {
             continue;
         }
-        if let Some(reply) = closing(after.query(params![session, sequence])?, false)? {
+        if let Some(reply) = closing(sequences[pos + 1..].iter().copied(), &mut by_seq, false)? {
             replies.insert(id.to_owned(), reply);
         }
     }
     Ok(replies)
 }
 
-fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<Reply>> {
-    while let Some(row) = rows.next()? {
-        let event: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
+fn closing(
+    sequences: impl IntoIterator<Item = i64>,
+    by_seq: &mut rusqlite::Statement<'_>,
+    past_joined: bool,
+) -> Result<Option<Reply>> {
+    for sequence in sequences {
+        let encoded: String = by_seq.query_row([sequence], |row| row.get(0))?;
+        let event: Event = serde_json::from_str(&encoded)?;
         if event.kind != "message" {
             continue;
         }
