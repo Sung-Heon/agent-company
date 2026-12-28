@@ -59,7 +59,11 @@ fn request_head(stream: &mut impl Read) -> String {
 }
 
 fn close_refusing(listener: TcpListener) {
-    rustix::net::shutdown(&listener, rustix::net::Shutdown::Read).unwrap();
+    match rustix::net::shutdown(&listener, rustix::net::Shutdown::Read) {
+        Ok(()) => {}
+        Err(error) if cfg!(target_os = "macos") && error == rustix::io::Errno::NOTCONN => {}
+        Err(error) => panic!("cannot shut down listener: {error}"),
+    }
     drop(listener);
 }
 
