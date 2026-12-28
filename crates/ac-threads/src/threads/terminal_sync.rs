@@ -1,6 +1,6 @@
 use crate::{
     conversations::{Found, replies},
-    storage,
+    journal, storage,
     threads::{Result, connection, main_history, task_time::timestamp},
 };
 use ac_sessions::{
@@ -34,10 +34,7 @@ static SYNCED: LazyLock<Mutex<HashMap<(PathBuf, String), String>>> =
 
 fn key(prefix: &str, parts: &[&str]) -> String {
     let raw = format!("{prefix}-{}", parts.join("-"));
-    let valid = raw
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
-    if valid && raw.len() <= 120 {
+    if raw.len() <= 120 && journal::store::validate_key(&raw).is_ok() {
         return raw;
     }
     let digest = storage::digest(raw.as_bytes());
@@ -53,6 +50,10 @@ fn words_thread(db: &Connection, id: &str) -> Result<String> {
     let part = id.strip_prefix("terminal-").unwrap_or(id);
     let own = key(WORDS.trim_end_matches('-'), &[part]);
     Ok(comment_thread(db, id)?.unwrap_or(own))
+}
+
+fn latest(a: &str, b: &str) -> String {
+    normalize(std::cmp::max_by_key(a, b, |at| timestamp(at)))
 }
 
 fn normalize(raw: &str) -> String {
@@ -137,11 +138,15 @@ pub fn acknowledge_answered(db: &Connection, at: &str) -> Result<()> {
     )?;
     db.execute(
         "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
-         SELECT t.session,json_extract(m.value,'$[0]'),?1,max(json_extract(m.value,'$[1]'))
-         FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread,
-              json_each(c.source,'$.record.answers') m
-         WHERE c.id GLOB 'terminal-reply-*' AND c.thread NOT GLOB 'terminal-*'
-         AND t.session IS NOT NULL GROUP BY 1,2
+         SELECT t.session,a.comment,?1,max(a.version) FROM workspace_threads t JOIN (
+             SELECT c.thread,json_extract(m.value,'$[0]') AS comment,json_extract(m.value,'$[1]') AS version
+             FROM workspace_comments c, json_each(c.source,'$.record.answers') m WHERE c.id GLOB 'terminal-reply-*'
+             UNION ALL
+             SELECT o.thread,o.source,json_extract(r.receipt,'$.result.amendment')
+             FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+             WHERE o.id GLOB 'terminal-answer-*' AND o.kind='answered' AND o.reference GLOB 'terminal-reply-*'
+             AND json_extract(r.receipt,'$.boundary')='terminal' AND json_type(r.receipt,'$.result.amendment')='integer'
+         ) a ON t.id=a.thread WHERE t.id NOT GLOB 'terminal-*' AND t.session IS NOT NULL GROUP BY 1,2
          ON CONFLICT DO UPDATE SET amendment=max(amendment,excluded.amendment)",
         [at],
     )?;
@@ -200,21 +205,21 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
     let session = tenure.session.as_str();
     let seated = timestamp(&tenure.since);
     let left = tenure.until.as_deref().map(timestamp);
+    let within = |at| at >= seated && left.is_none_or(|end| at < end);
     let mut pending = db.prepare(
         "SELECT NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments reply
              ON reply.id=o.reference
          WHERE o.source=?1 AND o.reference GLOB 'terminal-reply-*' AND reply.recorded_at>=?2)
-         AND (?3 IS NULL OR NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=?1 AND sequence>?3))",
+         AND NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=?1 AND sequence>?3)",
     )?;
     let mut open = Vec::new();
     for mut one in said {
-        let at = timestamp(&one.time);
-        if at < seated || left.is_some_and(|left| at >= left) {
+        if !within(timestamp(&one.time)) {
             continue;
         }
+        let at = normalize(&one.time);
         for (word, version) in std::mem::take(&mut one.comments) {
-            let guard = one.words.is_none().then_some(version);
-            if pending.query_row(params![word, normalize(&one.time), guard], |row| row.get(0))? {
+            if pending.query_row(params![word, at, version], |row| row.get(0))? {
                 one.comments.push((word, version));
             }
         }
@@ -227,9 +232,9 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
     let mut events = Vec::new();
     for one in open {
         let (id, time) = (&one.comments[0].0, one.time);
-        let reply = replies.remove(&one.event).filter(|reply| {
-            tenure.connected.is_none() || left.is_none_or(|left| timestamp(&reply.timestamp) < left)
-        });
+        let reply = replies
+            .remove(&one.event)
+            .filter(|reply| tenure.connected.is_none() || within(timestamp(&reply.timestamp)));
         if let Some(words) = one.words
             && comment_thread(db, id)?.is_none()
         {
@@ -252,16 +257,10 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             {
                 id = key("terminal-reply", &[session, &reply.event, &thread]);
             }
-            let time = normalize(if timestamp(&reply.timestamp) < timestamp(&time) {
-                &time
-            } else {
-                &reply.timestamp
-            });
+            let time = latest(&time, &reply.timestamp);
             if let Some(pos) = events.iter().position(|event| event.id == id) {
                 let mut event = events.remove(pos);
-                if timestamp(&event.time) < timestamp(&time) {
-                    event.time = time;
-                }
+                event.time = latest(&event.time, &time);
                 event.answers.extend(one.comments);
                 events.push(event);
                 continue;
@@ -312,7 +311,7 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
         for (words, version) in &event.answers {
             let link = key("terminal-answer", &[id, words]);
             let request = json!({"key": link, "actor": actor, "command": {"operation": "message_outcome", "thread": thread, "source": words, "kind": "answered", "reference": id}});
-            let done = json!({"key": link, "actor": actor, "boundary": "terminal", "recorded_at": time, "result": {"thread": thread, "source": words, "kind": "answered", "reference": id}});
+            let done = json!({"key": link, "actor": actor, "boundary": "terminal", "recorded_at": time, "result": {"thread": thread, "source": words, "kind": "answered", "reference": id, "amendment": version}});
             let values = params![link, request.to_string(), done.to_string()];
             db.execute(REQUEST, values)?;
             db.execute("INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?4,NULL)", params![link, thread, words, id])?;
