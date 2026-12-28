@@ -35,7 +35,7 @@ pub fn work_row<C>(
                 && crate::board::threads::generated::undecided(&task.id, target, affects, *state)
         })
     };
-    let undecided = asked(false);
+    let undecided = generated::awaited(task.state.phase, asked(false));
     let square = generated::condition_square(task.state.phase, undecided);
     let mut standing = generated::work_label(
         asked(true),

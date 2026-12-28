@@ -173,4 +173,18 @@ fn held_open_question_survives_unrelated_unnamed_ask_and_restart() {
             && bad_after_err.contains("omit supersedes"),
         "{bad_after_err}"
     );
+
+    w.apply("open-b", "worker-b", ask_for(&w, &b, "Keep it?", None));
+    let held = |w: &Workspace| {
+        let work = w.show()["goals"][0]["work"].clone();
+        let row = work.as_array().unwrap().iter().find(|t| t["task"] == b);
+        row.unwrap()["undecided"].clone()
+    };
+    assert_eq!(held(&w), true);
+    w.apply(
+        "drop-b",
+        "commander",
+        json!({"operation":"cancel","task":b,"expected":w.basis_for(&b),"reason":"Not needed."}),
+    );
+    assert_eq!(held(&w), false, "cancelled work awaits no decision");
 }
