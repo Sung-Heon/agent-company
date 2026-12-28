@@ -3,11 +3,14 @@ set -eu
 store=${AC_STORE:-"$HOME/.local/share/agent-company"}
 test -f "$store/journal.sqlite3"
 mkdir -p "$store/runtime"
-# One upgrade at a time, manual or a queue rerun: a second one stops before it rewrites the
-# pending marker. flock holds the lock for the whole run and keeps it from the children.
-if [ -z "${AC_UPGRADE_LOCKED:-}" ] && command -v flock >/dev/null 2>&1; then
+# Hold the same lock file across upgrades, before replacing the pending marker.
+if [ -z "${AC_UPGRADE_LOCKED:-}" ]; then
+  case "$(/usr/bin/uname -s)" in
+    Darwin) set -- /usr/bin/lockf -ks -t 0 ;;
+    *) set -- flock -n -o -E 75 ;;
+  esac
   status=0
-  AC_UPGRADE_LOCKED=1 flock -n -o -E 75 "$store/runtime/upgrade.lock" /bin/sh "$0" || status=$?
+  AC_UPGRADE_LOCKED=1 "$@" "$store/runtime/upgrade.lock" /bin/sh "$0" || status=$?
   if [ "$status" -eq 75 ]; then
     echo "Another upgrade is running; wait for it to finish before retrying" >&2
   fi
