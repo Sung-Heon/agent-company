@@ -54,6 +54,9 @@ OS=$(uname -s)
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT="$UNIT_DIR/$LABEL.service"
 
+xml_text() { printf %s "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+unit_text() { printf %s "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g'; }
+
 remove_service() {
   if [ "$OS" = Linux ]; then
     systemctl --user disable --now "$LABEL.service" 2>/dev/null || true
@@ -75,8 +78,8 @@ install_systemd_unit() {
 Description=Overlord dashboard daemon
 
 [Service]
-ExecStart="$BIN" daemon --name $SELF --listen 127.0.0.1:$LOCAL_PORT$1
-Environment="PATH=$(printf %s "$SERVICE_PATH" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g')"$UNIT_ENV
+ExecStart="$(unit_text "$BIN")" daemon --name $SELF --listen 127.0.0.1:$LOCAL_PORT$1
+Environment="PATH=$(unit_text "$SERVICE_PATH")"$UNIT_ENV
 Restart=always
 RestartSec=1
 KillMode=process
@@ -107,6 +110,11 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 [ -n "$TS" ] || { echo "tailscale CLI not found" >&2; exit 1; }
+
+case "$HOME$PATH${OVERLORD_FILE_ROOTS:-}${OVERLORD_ALLOWED_LOGINS:-}${OVERLORD_PROXY_UID:-}" in
+  *'
+'*|*"$(printf '\r')"*) echo "overlord: line break in service path or access setting" >&2; exit 1 ;;
+esac
 
 # Keep CLI and interpreter directories together, without a working-directory lookup.
 SERVICE_PATH=$(printf '%s\n' "$PATH" | awk -F: '
@@ -152,13 +160,13 @@ HOSTS=${OVERLORD_HOSTS:-$SELF}
 
 # Access limits reach the daemon through its environment.
 UNIT_ENV=""
-PLIST_ENV="<key>PATH</key><string>$(printf %s "$SERVICE_PATH" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')</string>"
+PLIST_ENV="<key>PATH</key><string>$(xml_text "$SERVICE_PATH")</string>"
 for setting in "OVERLORD_ALLOWED_LOGINS=${OVERLORD_ALLOWED_LOGINS:-}" "OVERLORD_PROXY_UID=${OVERLORD_PROXY_UID:-}" \
   "OVERLORD_FILE_ROOTS=${OVERLORD_FILE_ROOTS:-}"; do
   [ -n "${setting#*=}" ] || continue
   UNIT_ENV="$UNIT_ENV
-Environment=\"$setting\""
-  PLIST_ENV="$PLIST_ENV<key>${setting%%=*}</key><string>${setting#*=}</string>"
+Environment=\"$(unit_text "$setting")\""
+  PLIST_ENV="$PLIST_ENV<key>${setting%%=*}</key><string>$(xml_text "${setting#*=}")</string>"
 done
 
 PEER_ARGS=""
@@ -173,7 +181,7 @@ if [ "$OS" = Linux ]; then
   install_systemd_unit "$UNIT_PEER_ARGS"
 else
   mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-  cat > "$PLIST" <<EOF
+  cat > "$PLIST.new" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -181,7 +189,7 @@ else
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$BIN</string><string>daemon</string>
+    <string>$(xml_text "$BIN")</string><string>daemon</string>
     <string>--name</string><string>$SELF</string>
     <string>--listen</string><string>127.0.0.1:$LOCAL_PORT</string>$PEER_ARGS
   </array>
@@ -190,10 +198,12 @@ else
   <key>ProcessType</key><string>Standard</string>
   <key>AbandonProcessGroup</key><true/>
   <key>EnvironmentVariables</key><dict>$PLIST_ENV</dict>
-  <key>StandardErrorPath</key><string>$HOME/Library/Logs/overlord.log</string>
+  <key>StandardErrorPath</key><string>$(xml_text "$HOME")/Library/Logs/overlord.log</string>
 </dict>
 </plist>
 EOF
+  plutil -lint -s "$PLIST.new" >&2
+  mv -f "$PLIST.new" "$PLIST"
   launchctl bootout "$DOMAIN_TARGET/$LABEL" 2>/dev/null || true
   launchctl bootstrap "$DOMAIN_TARGET" "$PLIST"
 fi
