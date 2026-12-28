@@ -66,8 +66,8 @@ pub fn append_anchored(
         ..
     } = &request.command
     {
-        if landing_review == &Some(true)
-            || opinion_only == &Some(true)
+        if landing_review.is_some()
+            || opinion_only.is_some()
             || request_reply.is_some()
             || reply_digest.is_some()
             || in_reply_to.is_some()

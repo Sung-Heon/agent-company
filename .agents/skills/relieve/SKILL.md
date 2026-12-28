@@ -87,12 +87,6 @@ Preserve an existing positive hold and verify the result.
   For a persistent fence follow [landing recovery](../../../docs/Landing.md#hold-or-disable) with the existing holder.
   Never clear a fence by hand.
 
-## Handover to leave
-
-Before the commander hands the post to someone else, post the remaining work as a comment on a main-routed conversation with `"handover": true` in the comment command.
-Keep it a standalone handover note, not a reply, review or report; an amendment replaces its body and digest.
-Do not keep the list only in a file outside the store: the next main reads this note in `main_brief.handover`, including an unmarked last comment of the outgoing tenure when no marked note exists.
-
 ## Verify and take over
 
 - Check `show` for exactly one unrevoked main commission held by `ME` and **every** thread with `route_role` equal to `main` routed to `ME`.
@@ -127,9 +121,8 @@ Do not keep the list only in a file outside the store: the next main reads this 
 Read the human board with `ac workspace look ENDPOINT COMMANDER` before work and before reporting, including gate counts.
 For screen work also view [installed captures](../../../docs/Development.md#looking-at-the-installed-build) at phone and desktop widths.
 Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
-The commander view omits possible answers.
-`main_brief.handover` carries the outgoing main's handover notes from the previous tenure with their latest body and digest; read each before relying on older records.
-Check `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
+The commander view omits possible answers; before leaving the post, a main writes its remaining work as a standalone `comment` with `"handover": true` on a main-routed conversation rather than only in an external file.
+Check `main_brief.handover` for the previous main's remaining work with its latest body and digest (the outgoing tenure's last main-authored main-routed comment when no marked note exists), and `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
 Before repeating an experiment, use the outgoing commission holder’s registered session ID as HOLDER in the [work index](../../../crates/ac-cli/src/workspace/work_index.rs).
 For compaction, use the confirmed provider session and engine from recovery instead.
 From the ac root, pass the same authorized snapshot to one of these filters.

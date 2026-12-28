@@ -328,16 +328,31 @@ fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
         "worker-b",
         json!({"operation":"comment","thread":thread,"handover":true,"body":"Not main"}),
     );
-    w.reject(
-        "conflicting-handover",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"handover":true,"landing_review":true,"body":"Not a handover"}),
-    );
-    w.reject(
-        "reply-handover",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"handover":true,"in_reply_to":"intent","body":"Not standalone"}),
-    );
+    for (key, extra) in [
+        ("conflicting-handover", json!({"landing_review":true})),
+        ("false-review-handover", json!({"landing_review":false})),
+        ("opinion-handover", json!({"opinion_only":true})),
+        ("false-opinion-handover", json!({"opinion_only":false})),
+        ("reply-handover", json!({"in_reply_to":"intent"})),
+        (
+            "answer-handover",
+            json!({"in_reply_to":"intent","outcome":"answered"}),
+        ),
+        ("reason-handover", json!({"reason":"Not standalone"})),
+        ("request-reply-handover", json!({"request_reply":true})),
+        (
+            "digest-handover",
+            json!({"in_reply_to":"intent","reply_digest":"digest"}),
+        ),
+        ("report-handover", json!({"report":"missing-report"})),
+    ] {
+        let mut command =
+            json!({"operation":"comment","thread":thread,"handover":true,"body":"Not standalone"});
+        for (field, value) in extra.as_object().unwrap() {
+            command[field] = value.clone();
+        }
+        w.reject(key, "worker-a", command);
+    }
     w.apply(
         "bad-task",
         "commander",
