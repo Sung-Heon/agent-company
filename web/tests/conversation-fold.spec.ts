@@ -269,6 +269,7 @@ test('Recent gives each terminal utterance its own row and thread beside its own
     const terminal = rows.filter({ hasText: 'Say this in the terminal' });
     expect(await parts(terminal)).toEqual(['In the terminal', 'Say this in the terminal', 'Done. The list now opens on the newest item.']);
     const box = await terminal.locator('.said').boundingBox(); expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    await done.click();
     const web = rows.filter({ hasText: 'Said on the web' });
     expect(await parts(web)).toEqual(['Said on the web', 'No answer yet · Reply due from main']);
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
@@ -281,7 +282,10 @@ test('Recent gives each terminal utterance its own row and thread beside its own
     await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Later on the web', session: 'fixture-codex' });
     await expect(rows.filter({ hasText: 'Later on the web' })).toBeVisible({ timeout: 15000 });
     archive([...more, reply('r2', 70_000)]);
-    await expect(page.locator('details.done summary', { hasText: '1 done' })).toBeVisible({ timeout: 15000 });
+    const allDone = page.locator('details.done summary', { hasText: '50 done' });
+    await expect(allDone).toBeVisible({ timeout: 15000 });
+    await expect(web, 'web post stays in view once terminal replies clear').toBeInViewport({ ratio: 1 });
+    await allDone.click();
     const newest = rows.filter({ hasText: 'Terminal order 59' });
     await expect(newest).toContainText('Done. The list now opens on the newest item.');
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);

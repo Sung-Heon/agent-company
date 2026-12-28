@@ -103,7 +103,12 @@ const UNANSWERED: &str = "SELECT c.id,c.thread FROM workspace_comments c LEFT JO
         AND actor NOT IN ('commander','controller') GROUP BY thread
     ) reply ON reply.thread=c.thread
     WHERE c.id GLOB 'terminal-*' AND c.actor='commander'
-    AND c.recorded_at||printf('%012d',c.sequence)>coalesce(reply.spoken,'')";
+    AND c.recorded_at||printf('%012d',c.sequence)>coalesce(reply.spoken,'')
+    AND NOT (c.thread GLOB 'terminal-word-*' AND EXISTS(
+        SELECT 1 FROM workspace_comments r
+        JOIN workspace_acknowledgements a ON a.comment=c.id AND a.session=r.actor
+        WHERE r.id GLOB 'terminal-reply-*' AND r.thread GLOB 'terminal-*'
+        AND r.recorded_at||printf('%012d',r.sequence)>c.recorded_at||printf('%012d',c.sequence)))";
 
 pub fn acknowledge_answered(db: &Connection, at: &str) -> Result<()> {
     db.execute(

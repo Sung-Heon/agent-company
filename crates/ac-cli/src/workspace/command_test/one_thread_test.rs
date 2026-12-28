@@ -263,25 +263,26 @@ fn last_words_reach_the_next_main(copied_before_the_move: bool) {
         journal.query_row(sql, [key], |row| row.get(0)).unwrap()
     };
     let mut rows = [
+        typed(A, "typed-0", 0, "Interrupted first."),
         typed(A, "typed-1", 0, "Is the queue clear?"),
         reply("reply-1", 0, "It is clear."),
         typed(A, "typed-2", 0, "Then start the next one."),
         typed(A, "typed-3", 0, "And in the second tenure."),
         typed(A, "typed-4", 1, "After it left."),
     ];
-    for row in &mut rows[..3] {
+    for row in &mut rows[..4] {
         row["timestamp"] = json!(seated("bind-a"));
     }
     if copied_before_the_move {
-        import(&w, "main", &rows[..3]);
+        import(&w, "main", &rows[..4]);
         copied(&w, "Then start the next one.");
     }
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.apply("bind-a-again", "worker-a", binding(2, "worker-a"));
-    rows[3]["timestamp"] = json!(seated("bind-a-again"));
-    rows[4]["timestamp"] = json!("2099-01-01T00:00:00.000Z");
+    rows[4]["timestamp"] = json!(seated("bind-a-again"));
+    rows[5]["timestamp"] = json!("2099-01-01T00:00:00.000Z");
     w.apply("bind-b-again", "worker-b", binding(3, "worker-b"));
-    import(&w, "main", &rows[3..]);
+    import(&w, "main", &rows[4..]);
     copied(&w, "And in the second tenure.");
     import(&w, "main", &rows);
     copied(&w, "Then start the next one.");
@@ -297,9 +298,11 @@ fn last_words_reach_the_next_main(copied_before_the_move: bool) {
             .any(|row| row["messages"].to_string().contains(words))
     };
     let thread_of = |text| comment(&view, text)["thread"].as_str().unwrap();
+    assert!(!unread("Interrupted first."), "{}", view["delivery"]);
     assert!(!unread("Is the queue clear?"), "{}", view["delivery"]);
     assert!(unread("Then start the next one."), "{}", view["delivery"]);
     assert!(unread("And in the second tenure."), "{}", view["delivery"]);
+    assert!(folds(&w, thread_of("Interrupted first.")));
     assert!(folds(&w, thread_of("Is the queue clear?")));
     assert!(!folds(&w, thread_of("Then start the next one.")));
     assert!(!folds(&w, thread_of("And in the second tenure.")));
