@@ -214,7 +214,7 @@ fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
 fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("wait");
-    let mut waiting = if cfg!(target_os = "linux") {
+    let waiting = if cfg!(target_os = "linux") {
         let mut command = Command::new("timeout");
         command.args([
             "--foreground",

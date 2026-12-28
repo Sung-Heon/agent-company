@@ -25,7 +25,6 @@ async function hold(page: Page, view?: string) {
   });
   return held.resolve;
 }
-
 for (const pressing of [false, true]) test(`a choice on a phone stays put when the whole conversation replaces its preview${pressing ? ' under a finger' : ''}`, async ({ browser }) => {
   const f = new Fixture();
   const phone = await browser.newContext(handset);
@@ -61,6 +60,11 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     });
     expect(covered).toBeLessThanOrEqual(0);
     await expect.poll(() => choice.boundingBox().then(box => box!.y)).toBe(before!.y);
+    const place = () => page.evaluate(id => { const card = document.querySelector(`[data-decision-target="${id}"]`)!, button = [...card.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Keep the last three')!, body = button.closest('.pane-body')! as HTMLElement, articles = [...body.querySelectorAll('article')], above = articles[articles.indexOf(card as HTMLElement) - 1]!, y = button.getBoundingClientRect().top;
+      return { y, doc: y + body.scrollTop, scroll: body.scrollTop, shiftBase: above.getBoundingClientRect().height, focus: document.activeElement?.tagName + ':' + (document.activeElement?.getAttribute('aria-label') ?? '') }; }, question);
+    const unchanged = async () => { await afterLayout(page); const beforeNow = await place(), after = await place(), shift = after.shiftBase - beforeNow.shiftBase, delta = after.scroll - beforeNow.scroll;
+      expect(after.doc - beforeNow.doc).toBe(shift); expect(Number.isInteger(delta)).toBe(true); expect(Math.abs(delta - shift)).toBeLessThanOrEqual(0.5 + 1e-9); expect(after.y).toBe(beforeNow.y + shift - delta); expect(after.focus).toBe(beforeNow.focus); };
+    const pre = await place();
     if (pressing) {
       // A choice counts only once it has stood still, and the look under the loading line just scrolled it.
       await stood(choice);
@@ -69,17 +73,17 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: before!.x + before!.width / 2, y: before!.y + before!.height / 2 }] });
       release();
       await expect(previews).toHaveCount(0);
+      const post = await place(); expect(post.doc - pre.doc).toBe(post.shiftBase - pre.shiftBase); expect(post.scroll - pre.scroll).toBe(0); expect(post.y).toBe(pre.y); expect(post.focus).toBe(pre.focus);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect.poll(() => answers).toBe(1);
       await expect(cards(page)).toHaveCount(0);
       expect(answers).toBe(1);
     } else {
       release(); await expect(previews).toHaveCount(0);
-      expect(await afterLayout(page).then(async () => (await choice.boundingBox())!.y)).toBe(before!.y);
+      await unchanged();
     }
   } finally { await phone.close(); await f.close(); }
 });
-
 test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }) => {
   test.setTimeout(120000);
   const f = new Fixture();
@@ -278,7 +282,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     }
   } finally { await phone.close(); await f.close(); }
 });
-
 test('a decision, a page name and a source question lead to the exact publication or conversation', async ({ page, browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
@@ -562,7 +565,6 @@ test('a long decision list keeps the goals one open away from the phone first re
       const own = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title: `Choice ${n}`, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
       await f.apply('fixture-codex', { operation: 'question', thread: own, basis: (await f.thread(own)).basis, body: `Decision ${n}: which of the two installation paths should the company keep once the failed caller is retained and the cause is named?`, options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
     }
-
     for (const context of [phone, desk]) {
       const page = await context.newPage();
       const reads = await recordState(page);
@@ -631,7 +633,6 @@ test('a long decision list keeps the goals one open away from the phone first re
     }
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
-
 test('a widened screen reads the full board, a failed read recovers, and a refused key leaves nothing for another identity', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
@@ -792,7 +793,6 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(other.getByRole('button', { name: 'History', exact: true })).toHaveAttribute('aria-expanded', 'false');
   } finally { await phone.close(); await f.close(); }
 });
-
 test.describe('answering where the grounds are open', () => {
   const test = workspaceTest;
   async function asked(f: Fixture, grounds?: string) {
