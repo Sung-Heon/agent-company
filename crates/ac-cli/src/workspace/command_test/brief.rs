@@ -397,6 +397,46 @@ fn a_marked_handover_survives_its_thread_being_rerouted_before_relief() {
 }
 
 #[test]
+fn ordinary_fallback_accepts_explicit_false_flags_and_skips_true_flags() {
+    let w = Workspace::new();
+    let thread = crate::conversation::start(&w);
+    w.apply(
+        "false-flags-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Handover with explicit false flags.","opinion_only":false,"request_reply":false}),
+    );
+    w.apply(
+        "bind-after-false-flags",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "false-flags-handover");
+    assert_eq!(handover[0]["origin"], "last");
+
+    let w2 = Workspace::new();
+    let thread2 = crate::conversation::start(&w2);
+    w2.apply(
+        "true-flag-ordinary",
+        "worker-a",
+        json!({"operation":"comment","thread":thread2,"body":"Opinion only true.","opinion_only":true}),
+    );
+    w2.apply(
+        "bind-after-true-flag",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    assert!(
+        w2.show_as("worker-b")["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
     let w = Workspace::new();
     let thread = crate::conversation::start(&w);

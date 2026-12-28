@@ -342,8 +342,8 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
            AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
            AND json_extract(w.request,'$.command.in_reply_to') IS NULL
            AND json_extract(w.request,'$.command.outcome') IS NULL
-           AND json_extract(w.request,'$.command.request_reply') IS NULL
-           AND json_extract(w.request,'$.command.opinion_only') IS NULL
+           AND coalesce(json_extract(w.request,'$.command.request_reply'),0)=0
+           AND coalesce(json_extract(w.request,'$.command.opinion_only'),0)=0
            AND json_extract(w.request,'$.command.reply_digest') IS NULL
            AND json_extract(w.request,'$.command.reason') IS NULL
            AND length(trim(COALESCE(a.body,c.body)))>0
