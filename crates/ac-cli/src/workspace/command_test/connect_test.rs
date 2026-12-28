@@ -181,7 +181,6 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     let outcomes: Vec<String> = db.prepare("SELECT reference FROM workspace_message_outcomes WHERE source IN (?1,?2) AND kind='answered'").unwrap()
         .query_map([&inside_id, &too_id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
     assert_eq!(outcomes, [reply_id.as_str(), reply_id.as_str()]);
-    // Re-sync backfill: drop Inside too's outcome link while canonical reply comment already exists.
     db.execute("DELETE FROM workspace_message_outcomes WHERE source=?1", [&too_id]).unwrap();
     db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source')=?1)", [&too_id]).unwrap();
     drop(db);
