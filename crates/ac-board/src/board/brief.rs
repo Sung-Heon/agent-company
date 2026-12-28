@@ -282,26 +282,20 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
         return Ok(Vec::new());
     };
     super::main_history::ensure_binds(db)?;
-    let Some((from, until, session)) = db
+    let Some((from, session)) = db
         .query_row(
-            "SELECT sequence,until,session FROM main_binds ORDER BY sequence DESC LIMIT 1 OFFSET 1",
+            "SELECT sequence,session FROM main_binds ORDER BY sequence DESC LIMIT 1 OFFSET 1",
             [],
-            |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            },
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
         )
         .optional()?
     else {
         return Ok(Vec::new());
     };
-    let current: String = db.query_row(
-        "SELECT session FROM main_binds ORDER BY sequence DESC LIMIT 1",
+    let (until, current): (i64, String) = db.query_row(
+        "SELECT sequence,session FROM main_binds ORDER BY sequence DESC LIMIT 1",
         [],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     if current != main {
         return Ok(Vec::new());
@@ -323,10 +317,10 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
     let marked = read(
         "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at)
          FROM workspace_comments c
-         JOIN workspace_threads t ON t.id=c.thread AND t.route_role='main'
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
          LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='handover'
+           AND json_extract(c.source,'$.record.main')=1
          ORDER BY c.sequence",
         false,
     )?;
@@ -336,10 +330,10 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
     read(
         "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at)
          FROM workspace_comments c
-         JOIN workspace_threads t ON t.id=c.thread AND t.route_role='main'
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
          LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='message'
+           AND json_extract(c.source,'$.record.main')=1
            AND json_extract(w.request,'$.command.operation')='comment'
            AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
            AND json_extract(w.request,'$.command.in_reply_to') IS NULL

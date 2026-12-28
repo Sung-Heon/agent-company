@@ -320,6 +320,50 @@ fn relief_with_a_revocation_and_new_commission_still_carries_the_previous_handov
 }
 
 #[test]
+fn a_marked_handover_survives_its_thread_being_rerouted_before_relief() {
+    let w = Workspace::new();
+    let _main_thread = crate::conversation::start(&w);
+    w.apply(
+        "handover-task-open",
+        "commander",
+        json!({"operation":"open","title":"Task left for next main","body":"Left work.","requirements":"Keep it visible.","session":null,"consumer":"commander"}),
+    );
+    let view = w.show();
+    let task = view["journal"]["tasks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["target"]["kind"] == "task" && t["target"]["id"] == task)
+        .unwrap()
+        .clone();
+    let thread_id = thread["id"].as_str().unwrap().to_owned();
+    w.apply(
+        "handover-on-task",
+        "worker-a",
+        json!({"operation":"comment","thread":thread_id,"handover":true,"body":"Continue this task."}),
+    );
+    w.apply(
+        "reroute-handover-thread",
+        "commander",
+        json!({"operation":"assign","thread":thread_id,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker takes the thread"}),
+    );
+    w.apply(
+        "bind-b-after-reroute",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "handover-on-task");
+    assert_eq!(handover[0]["thread"], thread_id);
+}
+
+#[test]
 fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
     let w = Workspace::new();
     let thread = crate::conversation::start(&w);
@@ -340,6 +384,10 @@ fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
         ),
         ("reason-handover", json!({"reason":"Not standalone"})),
         ("request-reply-handover", json!({"request_reply":true})),
+        (
+            "false-request-reply-handover",
+            json!({"request_reply":false}),
+        ),
         (
             "digest-handover",
             json!({"in_reply_to":"intent","reply_digest":"digest"}),
