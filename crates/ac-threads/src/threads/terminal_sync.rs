@@ -249,17 +249,22 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
                 }
                 _ => base,
             };
-            if tenure.connected.is_some()
-                && let Some(event) = events.iter_mut().find(|e| e.id == id)
-            {
-                event.answers.extend(one.comments);
-                continue;
-            }
             let time = normalize(if timestamp(&reply.timestamp) < typed {
                 &time
             } else {
                 &reply.timestamp
             });
+            if tenure.connected.is_some()
+                && let Some(pos) = events.iter().position(|e| e.id == id)
+            {
+                let mut event = events.remove(pos);
+                if timestamp(&event.time) < timestamp(&time) {
+                    event.time = time;
+                }
+                event.answers.extend(one.comments);
+                events.push(event);
+                continue;
+            }
             events.push(Event {
                 time,
                 id,

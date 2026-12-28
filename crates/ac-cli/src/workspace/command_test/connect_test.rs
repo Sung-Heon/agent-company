@@ -125,7 +125,10 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert!(!text.contains("First talk") && !text.contains("Old answer") && stand.posts(200).len() == 1, "main handled these");
     w.stop();
     let queued = || { let at = now(); json!({"parentUuid":"00000000-0000-4000-8000-0000000000aa","isSidechain":false,"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"Inside too","origin":{"kind":"human"}},"uuid":format!("queued-{at}"),"timestamp":at,"sessionId":HAND}) };
-    log.extend([typed(&text), answered("Page answer"), typed("Inside"), queued(), answered("Inside answer"), typed("Asked at the end")]);
+    log.extend([typed(&text), answered("Page answer")]);
+    let (inside_row, mut q, mut ans) = (typed("Inside"), queued(), answered("Inside answer"));
+    std::mem::swap(&mut q["timestamp"], &mut ans["timestamp"]);
+    log.extend([inside_row, q, ans, typed("Asked at the end")]);
     import(&w, &log);
     w.start();
     copied(&w, &first, "Asked at the end");
