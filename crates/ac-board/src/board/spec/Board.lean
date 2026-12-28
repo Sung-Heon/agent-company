@@ -122,12 +122,13 @@ theorem a_conversation_outside_a_goal_has_no_area (claims : List (String × Stri
 theorem no_area_is_found_where_no_goal_names_one (goal : Option String) :
     areaOf goal [] = none := by cases goal <;> simp [areaOf]
 
-/-- Whether a question still holds work open: cancelled work awaits no decision. -/
-def awaited (phase : Phase) (asked : Bool) : Bool := asked && !(phase == .cancelled)
+/-- Whether a question still holds work open. A question whose basis has passed (`live` false)
+no longer holds cancelled work: nobody is shown it, so nobody could settle it. -/
+def awaited (phase : Phase) (asked live : Bool) : Bool := asked && (live || !(phase == .cancelled))
 
-theorem work_awaits_a_decision_exactly_when_asked_and_not_cancelled (phase : Phase) (asked : Bool) :
-    awaited phase asked = true ↔ asked = true ∧ phase ≠ .cancelled := by
-  cases phase <;> cases asked <;> simp [awaited]
+theorem a_passed_question_holds_no_cancelled_work (phase : Phase) (asked live : Bool) :
+    awaited phase asked live = true ↔ asked = true ∧ (live = true ∨ phase ≠ .cancelled) := by
+  cases phase <;> cases asked <;> cases live <;> simp [awaited]
 
 /-- How one completion condition is drawn: from its task's phase and whether a question leaves it
 undecided. Lines inside one task share its mark, as the task is the unit that is judged. -/
