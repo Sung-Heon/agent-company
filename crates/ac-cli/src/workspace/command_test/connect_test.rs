@@ -124,7 +124,8 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert!(text.contains("Answer here") && !text.contains("ac workspace reply"), "{text}");
     assert!(!text.contains("First talk") && !text.contains("Old answer") && stand.posts(200).len() == 1, "main handled these");
     w.stop();
-    log.extend([typed(&text), answered("Page answer"), typed("Inside"), answered("Inside answer"), typed("Asked at the end")]);
+    let queued = || { let at = now(); json!({"parentUuid":"00000000-0000-4000-8000-0000000000aa","isSidechain":false,"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"Inside too","origin":{"kind":"human"}},"uuid":format!("queued-{at}"),"timestamp":at,"sessionId":HAND}) };
+    log.extend([typed(&text), answered("Page answer"), typed("Inside"), queued(), answered("Inside answer"), typed("Asked at the end")]);
     import(&w, &log);
     w.start();
     copied(&w, &first, "Asked at the end");
@@ -158,7 +159,7 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     let waiting = left_for_main(&w, &second);
     assert!(waiting.contains("Unread") && !waiting.contains("Second-talk"), "{waiting}");
     assert_eq!(bodies(&w, &second), ["Changed after main read it", "Changed and not answered", "Second answer", "Third answer"]);
-    assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside answer", "Asked at the end"]);
+    assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside too", "Inside answer", "Asked at the end"]);
 }
 
 #[test]

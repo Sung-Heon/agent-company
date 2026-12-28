@@ -213,7 +213,7 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
     }
     let asked: Vec<&str> = open.iter().map(|one| one.event.as_str()).collect();
     let mut replies = replies(root, &tenure.provider, &asked)?;
-    let mut events = Vec::new();
+    let mut events: Vec<Event> = Vec::new();
     for one in open {
         let (id, time) = (&one.comments[0].0, one.time);
         let typed = timestamp(&time);
@@ -231,12 +231,21 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             });
         }
         if let Some(reply) = reply {
-            let base = key("terminal-reply", &[session, &reply.event]);
+            let base = match tenure.connected.as_deref() {
+                Some(thread) => key("terminal-reply", &[session, &reply.event, thread]),
+                None => key("terminal-reply", &[session, &reply.event]),
+            };
+            if tenure.connected.is_some()
+                && let Some(event) = events.iter_mut().find(|event| event.id == base)
+            {
+                event.answers.extend(one.comments);
+                continue;
+            }
             let taken = known(db, &base)?
                 || events
                     .iter()
                     .any(|event| event.id == base && !event.answers.is_empty());
-            let answer = if taken {
+            let answer = if taken && tenure.connected.is_none() {
                 key("terminal-reply", &[session, &base, id])
             } else {
                 base
@@ -310,7 +319,32 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
         "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
         params![id, request.to_string(), receipt.to_string()],
     )?;
-    if let Some((words, _)) = event.answers.last() {
+    if tenure.connected.is_some() && answer {
+        for (words, version) in &event.answers {
+            let link = key("terminal-answer", &[id, words]);
+            let request = json!({"key":link,"actor":actor,"command":{
+                "operation":"message_outcome","thread":thread,"comment":words,
+                "outcome":"answered","reference":id}});
+            db.execute(
+                "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
+                params![link, request.to_string(), receipt.to_string()],
+            )?;
+            db.execute(
+                "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?4,NULL)",
+                params![link, thread, words, id],
+            )?;
+            db.execute(
+                "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4)
+                 ON CONFLICT DO UPDATE SET amendment=max(amendment,excluded.amendment)",
+                params![session, words, time, version],
+            )?;
+        }
+        db.execute(
+            "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
+             SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
+            [id],
+        )?;
+    } else if let Some((words, _)) = event.answers.last() {
         db.execute(
             "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
             params![id, thread, words],
