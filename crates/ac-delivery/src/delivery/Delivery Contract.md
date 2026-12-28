@@ -228,7 +228,8 @@ It names no delivery, so a message that holds the reminder and nothing else is r
 
 ## Terminal words
 
-What each main heard in its terminal while it held the role is copied, with the closing replies, into one conversation for each main as ordinary commander messages and answers.
+What each main heard in its terminal while it held the role is copied, with the closing replies, into its own conversation (`terminal-word-*`) as an ordinary commander message and answer.
+A reply to an utterance already stored before this change stays in that utterance's existing conversation (`terminal-thread-*`).
 A tenure is read until a day after it ended, because its last words can arrive after the role moved; words said before or after a tenure are not copied.
 Words that no reply follows are delivered to the next main; what follows is decided by when it was said, never by when it was copied.
 The server copies them on its own two-second pass, adding only what the conversation lacks; a screen read neither writes them nor waits for the log.
@@ -239,8 +240,9 @@ Main promises against one by naming its comment from `ac workspace show`.
 An answer copied this way starts read, because the commander saw it in the terminal.
 
 A conversation without a task is finished when it has no owed reply, open question or open promise; terminal words count as owed until someone replies after them.
-Recent folds a finished conversation once its answers are read, and the whiteboard keeps it open.
-The current main's terminal conversation never folds: it stays one row, placed by its newest words, and earlier words open from it.
+Recent folds a finished conversation once its answers are read, and an answered terminal utterance folds the same way; an unanswered one stays open.
+A per-utterance terminal thread (`terminal-word-*`) is omitted from the default `other` board read unless selected, assigned to a goal, or holding an open question, raised frame or publication.
+Older utterances stored together in `terminal-thread-*` remain readable without migration and stay grouped in Recent while that conversation has more than one message.
 Recent reads the newest 50 terminal words apart from the newest 50 written on the page.
 
 ### A connected terminal
