@@ -1,4 +1,5 @@
 use super::*;
+
 fn waiting(w: &Workspace) -> Vec<String> {
     let pending = w.show()["delivery"]["pending"].clone();
     let rows = pending.as_array().unwrap().iter().filter(|row| row["session"] == "worker-c");
@@ -35,12 +36,14 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
         w.read_message("worker-b", id, body);
     }
     file("report-c", &sortie);
+
     let view = w.show();
     w.apply("goal","commander",json!({"operation":"interpret","thread":thread,"basis":view["threads"][0]["basis"],"mission":view["journal"]["tasks"][0]["mission"],"mission_revision":1,"title":"Deliver","intent":"A changed intent.","source":view["comments"][0]["source"],"reason":"The goal changed."}));
     assert_eq!(phase(), "ready");
     assert_eq!(waiting(&w), ["report-c"], "a goal edit judges no report");
     w.apply("revise","commander",json!({"operation":"revise","task":thread,"expected":w.basis_for(&thread),"title":"Deliver","requirements":"Repair it.","consumer":"commander","reason":"Repair"}));
     assert_eq!(waiting(&w), [""; 0]);
+
     let again = w.apply("again","worker-b",json!({"operation":"take","task":thread,"expected":w.basis_for(&thread)}));
     file("report-d", &again["result"]["key"]);
     stand.rounds();
@@ -48,12 +51,22 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
     assert_eq!(waiting(&w), [""; 0]);
     say(&w, "worker-c", &thread, "kept-for-the-absent-worker");
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    stand.rounds();
+    let observed = until("ended session records its missed message", || {
+        let receivers = w.show()["delivery"]["receivers"].clone();
+        receivers.as_array()?.iter().find(|r| {
+            r["session"] == "worker-b"
+                && r["receiver"] == "unmatched"
+                && r["missed"].as_array().is_some_and(|m| m.iter().any(|x| x["id"] == "kept-for-the-absent-worker"))
+        }).map(|r| r["observed_at"].clone())
+    });
     assert_eq!(stand.posts(200).len(), 1, "only the worker's opening was typed");
-    let view = w.show();
-    let observed = view["delivery"]["receivers"].as_array().unwrap().iter().find(|r| r["session"] == "worker-b").unwrap()["observed_at"].clone();
-    w.stop(); w.start(); stand.rounds();
+    w.stop();
+    w.start();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let seen = stand.0.lock().unwrap().observations;
+    std::thread::sleep(std::time::Duration::from_secs(3));
     let after = w.show();
+    assert_eq!(stand.0.lock().unwrap().observations, seen, "ended session is not probed again after restart");
     assert!(after["delivery"]["receivers"].as_array().unwrap().iter().any(|r| r["session"] == "worker-b" && r["receiver"] == "unmatched" && r["observed_at"] == observed && r["missed"].as_array().unwrap().iter().any(|m| m["id"] == "kept-for-the-absent-worker")), "ended session records its missed messages once across restart");
     assert_eq!(after["comments"].as_array().unwrap().iter().filter(|c| c["id"] == "report-d" || c["id"] == "kept-for-the-absent-worker").map(|c| c["acknowledged_by"].clone()).collect::<Vec<_>>(), vec![json!([]), json!([])], "no reader is written for the ended receiver");
     w.apply("amend-d","worker-b",json!({"operation":"amend","thread":thread,"comment":"report-d","body":"Corrected."}));

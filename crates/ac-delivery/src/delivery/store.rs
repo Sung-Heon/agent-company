@@ -29,7 +29,7 @@ use selection::{ENGINE, UNREAD};
 pub mod hosts;
 mod observation;
 mod only;
-use observation::receivers_of;
+pub(in crate::delivery) use observation::receivers_of;
 pub use observation::{given, held, recorded, started};
 pub use only::Only;
 pub mod tick;
@@ -42,7 +42,20 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .collect::<Result<_>>()
 }
 
-pub(super) fn ended(db: &Connection, session: &str) -> Result<bool> {
+pub(super) fn missed_of(db: &Connection, session: &str, notices: &Notices) -> Result<Vec<Message>> {
+    let mut missed = vec![];
+    for row in pending(db, Some(session), View::Board { detail: true }, notices)? {
+        missed.extend(row.messages.into_iter().map(|m| Message {
+            id: m.id,
+            digest: m.digest,
+            corrects: None,
+        }));
+    }
+    missed.sort_by(|a, b| a.id.cmp(&b.id).then(a.digest.cmp(&b.digest)));
+    Ok(missed)
+}
+
+pub(in crate::delivery) fn ended(db: &Connection, session: &str) -> Result<bool> {
     if connection::live(db)?.values().any(|s| s == session) {
         return Ok(false);
     }

@@ -63,14 +63,25 @@ pub fn mark(
     }
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
     let connected = connection::live(db)?;
+    let mut settled = Vec::new();
     for (id, needs_hook) in &mut waiting {
+        if attempts::ended(db, id)? {
+            *needs_hook = false;
+            if let Some(p) = attempts::receivers_of(db, Some(id))?.into_iter().next()
+                && p.receiver == generated::Receiver::Unmatched
+                && !p.missed.is_empty()
+                && p.missed == attempts::missed_of(db, id, notices)?
+            {
+                settled.push(id.clone());
+            }
+            continue;
+        }
         let session = session_list::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
-        let missed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_receivers WHERE session=?1 AND json_array_length(json_extract(document,'$.missed'))>0)", [id], |r| r.get(0))?;
         *needs_hook = generated::hooked(
             *needs_hook,
-            limited && !connected.values().any(|one| one == id) && !missed,
+            limited && !connected.values().any(|one| one == id),
         );
         if *needs_hook {
             let named = validate_key(&session.provider_session).is_ok();
@@ -79,6 +90,9 @@ pub fn mark(
                 wanted.insert(session.provider_session, marker);
             }
         }
+    }
+    for id in settled {
+        waiting.remove(&id);
     }
     let main = crate::threads::lifecycle::main_session(db)?;
     if let Some(main) = &main {

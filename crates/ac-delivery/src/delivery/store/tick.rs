@@ -7,13 +7,13 @@ use crate::{
     delivery::{
         generated::{self, Receiver},
         nudge, overlord,
-        types::{Channel, Checks, Message},
+        types::{Channel, Checks},
     },
     storage,
     threads::session_list,
 };
 use ac_agents::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use std::{path::Path, time::Duration};
 
 pub fn tick(
@@ -72,37 +72,13 @@ pub(super) fn serve(
     let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let (known, found) = verdict(hosts, &session.provider_session, flying);
-    let ended_gone = found.is_none()
-        && matches!(known, Receiver::Unmatched | Receiver::Unanswered)
-        && super::ended(db, &session.id)?;
-    let mut missed = vec![];
-    if ended_gone {
-        for pending in super::pending(
-            db,
-            Some(&session.id),
-            super::View::Board { detail: true },
-            &checks.notices,
-        )? {
-            for m in pending.messages {
-                missed.push(Message {
-                    id: m.id,
-                    digest: m.digest,
-                    corrects: None,
-                });
-            }
-        }
-        let wanted = match known {
-            Receiver::Unmatched => "unmatched",
-            _ => "unanswered",
-        };
-        let prior: Option<(String, String)> = db.query_row("SELECT COALESCE(json_extract(document,'$.receiver'),''), COALESCE(json_extract(document,'$.missed'),'[]') FROM workspace_receivers WHERE session=?1", [&session.id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-        if let Some((receiver, list)) = prior
-            && list == serde_json::to_string(&missed)?
-            && (receiver == wanted || (known == Receiver::Unanswered && receiver == "unmatched"))
-        {
-            return Ok(());
-        }
-    }
+    let ended_gone =
+        found.is_none() && known == Receiver::Unmatched && super::ended(db, &session.id)?;
+    let missed = if ended_gone {
+        super::missed_of(db, &session.id, &checks.notices)?
+    } else {
+        vec![]
+    };
     let mut detail = match known {
         Receiver::Unanswered => hosts
             .iter()
@@ -121,7 +97,7 @@ pub(super) fn serve(
             .unwrap_or_default(),
         _ => String::new(),
     };
-    if ended_gone {
+    if ended_gone && !missed.is_empty() {
         detail = "The session ended; its selected messages were not delivered".into();
     }
     let target = found.filter(|_| generated::sendable(known, true));
