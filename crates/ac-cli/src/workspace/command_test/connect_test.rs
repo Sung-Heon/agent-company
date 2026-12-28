@@ -137,6 +137,51 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     log.extend([typed(&both), answered("Second answer")]);
     import(&w, &log);
     copied(&w, &second, "Second answer");
+    let view = w.show();
+    let said_comment = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
+    let (a_id, b_id, r_id) = (said_comment("Changed after main read it"), said_comment("Unread"), said_comment("Second answer"));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let answers: i64 = db.query_row("SELECT json_array_length(json_extract(source,'$.record.answers')) FROM workspace_comments WHERE id=?1", [&r_id], |r| r.get(0)).unwrap();
+    assert_eq!(answers, 2);
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source IN (?1,?2) AND kind='answered'", [&a_id, &b_id]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source') IN (?1,?2))", [&a_id, &b_id]).unwrap();
+    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)", rusqlite::params![&r_id, &second, &b_id]).unwrap();
+    drop(db);
+    for _ in 0..2 {
+        w.stop();
+        w.start();
+        until("legacy backfill", || {
+            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+            let linked: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1 AND reference=?2)", [&a_id, &r_id], |r| r.get(0)).unwrap();
+            linked.then_some(())
+        });
+        let view = w.show_in_view("commander", "first");
+        let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+            .find(|row| row["thread"] == second && row["text"] == text).unwrap()["answer"]["id"].clone();
+        assert_eq!((answer("Changed after main read it"), answer("Unread")), (json!(r_id), json!(r_id)));
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let rows: Vec<String> = db.prepare("SELECT source||'/'||id||'/'||reference FROM workspace_message_outcomes WHERE kind='answered' AND source IN (?1,?2) ORDER BY source").unwrap()
+            .query_map([&a_id, &b_id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(rows, [format!("{a_id}/terminal-answer-{r_id}-{a_id}/{r_id}"), format!("{b_id}/{r_id}/{r_id}")]);
+        assert_eq!(bodies(&w, &second).iter().filter(|b| b.as_str() == "Second answer").count(), 1);
+    }
+    w.apply("amended-a", "commander", amend(&second, "Second-talk", "Amended after delivery"));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source=?1 AND kind='answered'", [&a_id]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source')=?1)", [&a_id]).unwrap();
+    drop(db);
+    w.stop();
+    w.start();
+    log.extend([typed("Probe"), answered("Probe answer")]);
+    import(&w, &log);
+    copied(&w, &second, "Probe answer");
+    let view = w.show_in_view("commander", "first");
+    let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == second && row["text"] == text).unwrap()["answer"]["id"].as_str().map(str::to_owned);
+    assert_eq!((answer("Amended after delivery"), answer("Unread")), (None, Some(r_id.clone())));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let a_links: i64 = db.query_row("SELECT COUNT(*) FROM workspace_message_outcomes WHERE source=?1 AND reference=?2", [&a_id, &r_id], |r| r.get(0)).unwrap();
+    assert_eq!(a_links, 0);
     w.apply("inside", "commander", amend(&second, "Unread", "Changed after its answer"));
     log.extend([typed(&sent(&stand, "Changed after its answer")), answered("Third answer")]);
     import(&w, &log);
@@ -145,8 +190,8 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     sent(&stand, "Changed and not answered");
     leave(&w, "leave-two", &second);
     let waiting = left_for_main(&w, &second);
-    assert!(waiting.contains("Unread") && !waiting.contains("Second-talk"), "{waiting}");
-    assert_eq!(bodies(&w, &second), ["Changed after main read it", "Changed and not answered", "Second answer", "Third answer"]);
+    assert!(waiting.contains("Amended after delivery") && waiting.contains("Changed and not answered") && !waiting.contains("Second answer"), "{waiting}");
+    assert_eq!(bodies(&w, &second), ["Amended after delivery", "Changed and not answered", "Second answer", "Probe", "Probe answer", "Third answer"]);
     assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside too", "Inside answer", "Asked at the end"]);
     let view = w.show_in_view("commander", "first");
     let answer_of = |text: &str| {

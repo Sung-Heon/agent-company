@@ -20,7 +20,6 @@ pub const WORDS: &str = "terminal-word-";
 
 const REQUEST: &str =
     "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)";
-const OUTCOME: &str = "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?4,NULL)";
 const ACK: &str = "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=max(amendment,excluded.amendment)";
 
 struct Event {
@@ -168,18 +167,18 @@ struct Asked {
 
 pub type Given = fn(&Connection, &str, (&str, &str)) -> Result<Vec<(String, i64)>>;
 
-fn asked(db: &Connection, tenure: &Tenure, found: Found, given: Given) -> Result<Vec<Asked>> {
+fn asked(db: &Connection, tenure: &Tenure, found: &Found, given: Given) -> Result<Vec<Asked>> {
     let mut asked: Vec<Asked> = found
         .statements
-        .into_iter()
+        .iter()
         .map(|one| Asked {
             comments: vec![(key("terminal", &[&tenure.session, &one.event]), 0)],
-            time: one.time,
-            event: one.event,
-            words: Some(one.text),
+            time: one.time.clone(),
+            event: one.event.clone(),
+            words: Some(one.text.clone()),
         })
         .collect();
-    let by_ac = found.archived_users.into_iter();
+    let by_ac = found.archived_users.iter();
     if let Some(thread) = tenure.connected.as_deref() {
         for one in by_ac.filter(|one| one.sender == Sender::SentByAc) {
             let mut comments = Vec::new();
@@ -187,8 +186,8 @@ fn asked(db: &Connection, tenure: &Tenure, found: Found, given: Given) -> Result
                 comments.extend(given(db, &delivery, (&tenure.session, thread))?);
             }
             asked.push(Asked {
-                time: one.time,
-                event: one.event,
+                time: one.time.clone(),
+                event: one.event.clone(),
                 words: None,
                 comments,
             });
@@ -201,21 +200,25 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
     let session = tenure.session.as_str();
     let seated = timestamp(&tenure.since);
     let left = tenure.until.as_deref().map(timestamp);
-    let mut answered = db.prepare(
-        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments reply
+    let mut pending = db.prepare(
+        "SELECT NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments reply
              ON reply.id=o.reference
-         WHERE o.source=?1 AND o.reference GLOB 'terminal-reply-*' AND reply.recorded_at>=?2)",
+         WHERE o.source=?1 AND o.reference GLOB 'terminal-reply-*' AND reply.recorded_at>=?2)
+         AND (?3 IS NULL OR NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=?1 AND sequence>?3))",
     )?;
     let mut open = Vec::new();
-    for one in said {
+    for mut one in said {
         let at = timestamp(&one.time);
-        let Some((last, _)) = one.comments.last() else {
-            continue;
-        };
         if at < seated || left.is_some_and(|left| at >= left) {
             continue;
         }
-        if !answered.query_row([last, &normalize(&one.time)], |row| row.get(0))? {
+        for (word, version) in std::mem::take(&mut one.comments) {
+            let guard = one.words.is_none().then_some(version);
+            if pending.query_row(params![word, normalize(&one.time), guard], |row| row.get(0))? {
+                one.comments.push((word, version));
+            }
+        }
+        if !one.comments.is_empty() {
             open.push(one);
         }
     }
@@ -224,7 +227,6 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
     let mut events = Vec::new();
     for one in open {
         let (id, time) = (&one.comments[0].0, one.time);
-        let typed = timestamp(&time);
         let reply = replies.remove(&one.event).filter(|reply| {
             tenure.connected.is_none() || left.is_none_or(|left| timestamp(&reply.timestamp) < left)
         });
@@ -239,9 +241,8 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             });
         }
         if let Some(reply) = reply {
-            let base = key("terminal-reply", &[session, &reply.event]);
             let thread = tenure.connected.clone().unwrap_or(words_thread(db, id)?);
-            let mut id = base;
+            let mut id = key("terminal-reply", &[session, &reply.event]);
             if comment_thread(db, &id)?.is_some_and(|existing| existing != thread) {
                 id = key("terminal-reply", &[session, &reply.event, &thread]);
             } else if tenure.connected.is_none()
@@ -251,7 +252,7 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             {
                 id = key("terminal-reply", &[session, &reply.event, &thread]);
             }
-            let time = normalize(if timestamp(&reply.timestamp) < typed {
+            let time = normalize(if timestamp(&reply.timestamp) < timestamp(&time) {
                 &time
             } else {
                 &reply.timestamp
@@ -279,21 +280,19 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
 
 fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
     let session = tenure.session.as_str();
-    let seat = tenure.connected.is_none();
     let anchor = event.answers.first().map_or(&event.id, |(id, _)| id);
     let connected = tenure.connected.clone();
     let thread = connected.unwrap_or(words_thread(db, anchor)?);
-    let answer = !event.answers.is_empty();
-    let (actor, role) = match answer {
-        true => (session, "assistant"),
-        false => ("commander", "user"),
+    let (actor, role) = match event.answers.is_empty() {
+        true => ("commander", "user"),
+        false => (session, "assistant"),
     };
     let (id, time, body) = (&event.id, &event.time, &event.body);
     let source = serde_json::to_string(&json!({
         "id": id, "timestamp": time, "kind": "message", "role": role, "origin": "ac.workspace",
         "content": [{"type": "text", "text": body}],
         "record": {"provider": "ac.workspace", "actor": actor, "parent": thread, "body": body,
-            "main": answer && seat, "answers": event.answers}
+            "main": !event.answers.is_empty() && tenure.connected.is_none(), "answers": event.answers}
     }))?;
     let request = json!({"key": id, "actor": actor,
         "command": {"operation": "comment", "thread": thread, "body": body}});
@@ -309,14 +308,14 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
     )?;
     let values = params![id, request.to_string(), receipt.to_string()];
     db.execute(REQUEST, values)?;
-    if answer {
+    if !event.answers.is_empty() {
         for (words, version) in &event.answers {
             let link = key("terminal-answer", &[id, words]);
             let request = json!({"key": link, "actor": actor, "command": {"operation": "message_outcome", "thread": thread, "source": words, "kind": "answered", "reference": id}});
             let done = json!({"key": link, "actor": actor, "boundary": "terminal", "recorded_at": time, "result": {"thread": thread, "source": words, "kind": "answered", "reference": id}});
             let values = params![link, request.to_string(), done.to_string()];
             db.execute(REQUEST, values)?;
-            db.execute(OUTCOME, params![link, thread, words, id])?;
+            db.execute("INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?4,NULL)", params![link, thread, words, id])?;
             db.execute(ACK, params![session, words, time, version])?;
         }
         db.execute(
@@ -384,7 +383,7 @@ fn copy(
     let Some((Some(found), _)) = super::reach::load((root, recorded), &[provider]).pop() else {
         return Ok(());
     };
-    let events = unheld(root, read, tenure, asked(read, tenure, found, given)?)?;
+    let events = unheld(root, read, tenure, asked(read, tenure, &found, given)?)?;
     if !events.is_empty() {
         let mut db = Connection::open(root.join("journal.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(1))?;
@@ -393,6 +392,7 @@ fn copy(
         if tenures(&tx)? != held {
             return Ok(());
         }
+        let events = unheld(root, &tx, tenure, asked(&tx, tenure, &found, given)?)?;
         for event in &events {
             write(&tx, tenure, event)?;
         }
