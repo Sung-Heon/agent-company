@@ -233,6 +233,15 @@ fn an_unmarked_last_handover_surfaces_once_and_never_leaks_across_tenures() {
         "worker-a",
         json!({"operation":"comment","thread":thread,"body":"An opinion note, not a handover.","opinion_only":true}),
     );
+    let image = crate::conversation::upload_image(&w)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "later-image-only",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"","images":[image]}),
+    );
     let worker_task = w
         .apply(
             "worker-task",
@@ -395,6 +404,15 @@ fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
         "not-main-handover",
         "worker-b",
         json!({"operation":"comment","thread":thread,"handover":true,"body":"Not main"}),
+    );
+    let image = crate::conversation::upload_image(&w)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.reject(
+        "image-only-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"handover":true,"body":"","images":[image]}),
     );
     for (key, extra) in [
         ("conflicting-handover", json!({"landing_review":true})),

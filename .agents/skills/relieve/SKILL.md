@@ -121,7 +121,7 @@ Preserve an existing positive hold and verify the result.
 Read the human board with `ac workspace look ENDPOINT COMMANDER` before work and before reporting, including gate counts.
 For screen work also view [installed captures](../../../docs/Development.md#looking-at-the-installed-build) at phone and desktop widths.
 Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
-The commander view omits possible answers; before leaving the post, a main writes its remaining work as a standalone `comment` with `"handover": true` on a main-routed conversation rather than only in an external file.
+The commander view omits possible answers; before leaving the post, a main writes its remaining work as a standalone `comment` with a nonblank body and `"handover": true` on a main-routed conversation rather than only in an external file.
 Check `main_brief.handover` for the previous main's remaining work with its latest body and digest (the outgoing tenure's last main-authored main-routed comment when no marked note exists), and `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
 Before repeating an experiment, use the outgoing commission holder’s registered session ID as HOLDER in the [work index](../../../crates/ac-cli/src/workspace/work_index.rs).
 For compaction, use the confirmed provider session and engine from recovery instead.

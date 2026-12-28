@@ -177,12 +177,12 @@ pub fn project(
     db: &Connection,
     journal: &journal::Journal,
     possible_answers: Vec<PossibleAnswer>,
-    viewer: Option<&str>,
-    session: Option<&str>,
+    reader: (Option<&str>, Option<&str>),
     delivery: &delivery::Projection,
     every: &[Thread],
     detailed: bool,
 ) -> Result<Brief> {
+    let (viewer, session) = reader;
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
     let mut superseded_texts = Vec::new();
@@ -260,7 +260,7 @@ pub fn project(
         })
     })?
     .collect::<rusqlite::Result<_>>()?;
-    let handover = handover(db, viewer, main.as_deref())?;
+    let handover = handover(db, viewer, main)?;
     let (main_receiver, waiting_delivery) = main_reach(main, session, delivery, detailed)?;
     Ok(Brief {
         officer: Some(super::officer::project(db, journal, main)?),
@@ -322,6 +322,7 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='handover'
            AND json_extract(c.source,'$.record.main')=1
            AND json_extract(c.source,'$.record.main_route')=1
+           AND length(trim(COALESCE(a.body,c.body)))>0
          ORDER BY c.sequence",
         false,
     )?;
@@ -345,6 +346,7 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
            AND json_extract(w.request,'$.command.opinion_only') IS NULL
            AND json_extract(w.request,'$.command.reply_digest') IS NULL
            AND json_extract(w.request,'$.command.reason') IS NULL
+           AND length(trim(COALESCE(a.body,c.body)))>0
          ORDER BY c.sequence DESC LIMIT 1",
         true,
     )

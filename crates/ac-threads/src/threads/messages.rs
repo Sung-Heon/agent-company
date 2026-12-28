@@ -66,6 +66,7 @@ pub fn append_anchored(
         ..
     } = &request.command
     {
+        nonblank(body, "Handover note")?;
         if landing_review.is_some()
             || opinion_only.is_some()
             || request_reply.is_some()
