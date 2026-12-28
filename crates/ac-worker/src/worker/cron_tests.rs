@@ -227,8 +227,8 @@ fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
         ]);
         command
     } else {
-        let mut command = Command::new("sh");
-        command.args(["-c", "sleep 30 & wait"]);
+        let mut command = Command::new("sleep");
+        command.arg("30");
         command
     };
     let ended = run_bounded(
