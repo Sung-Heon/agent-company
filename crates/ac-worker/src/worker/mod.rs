@@ -33,6 +33,7 @@ mod prompt;
 pub mod reclaim;
 pub mod resume;
 mod rotation;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod rotation_generated;
 mod seat;
 pub mod seat_settings;

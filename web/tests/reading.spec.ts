@@ -402,11 +402,11 @@ test.describe('touch composer during delivery', () => {
       await expect(field).toBeFocused();
       expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([1, 1]);
       await expect(field).toHaveValue('hi');
-      expect(await position()).toBeCloseTo(before, 0);
+      expect(await position()).toBe(before);
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
       await expect(keys).toBeHidden();
       await expect(earlier).toBeInViewport();
-      expect(await position()).toBeCloseTo(before, 0);
+      expect(await position()).toBe(before);
     } finally { delivery.release(); await f.close(); }
   });
 });

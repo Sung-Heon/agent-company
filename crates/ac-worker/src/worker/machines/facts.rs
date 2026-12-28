@@ -133,6 +133,7 @@ impl Hardware {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn chassis(code: &str) -> Mobility {
     code.trim()
         .parse::<u8>()
@@ -141,6 +142,7 @@ fn chassis(code: &str) -> Mobility {
 
 /// Reads Linux sysfs under ROOT: a battery whose scope is `Device` powers a peripheral and is not
 /// the machine's own.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn linux(root: &Path) -> Hardware {
     let read = |path: &Path| fs::read_to_string(path).map(|s| s.trim().to_owned()).ok();
     let mut hardware = Hardware {
