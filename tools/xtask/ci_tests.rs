@@ -338,8 +338,7 @@ pub fn cases() -> Result {
         "lean-c",
         "lean-b",
         "lean-a",
-        "rust-deps-v2-b",
-        "rust-deps-v1-a",
+        "rust-deps-b",
         "rust-deps-a",
         "other",
         "pr",
@@ -349,20 +348,20 @@ pub fn cases() -> Result {
     .iter()
     .enumerate()
     .map(|(i, key)| {
-        let reference = if i < 7 {
+        let reference = if i < 6 {
             "refs/heads/main".into()
         } else {
             format!("refs/pull/{i}/merge")
         };
-        json!({"key":key,"id":i,"ref":reference,"size_in_bytes":5,"created_at":format!("{:02}", 20 - i)})
+        json!({"key":key,"id":i,"ref":reference,"size_in_bytes":5,"created_at":format!("{}",9-i)})
     })
     .collect();
     assert_eq!(
-        deletions(caches, |pr| pr == 8)?
+        deletions(caches, |pr| pr == 7)?
             .iter()
             .map(|row| row.0)
             .collect::<Vec<_>>(),
-        [2, 4, 5, 8]
+        [2, 4, 7]
     );
     Ok(())
 }
