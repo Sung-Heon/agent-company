@@ -257,6 +257,59 @@ fn an_unmarked_last_handover_surfaces_once_and_never_leaks_across_tenures() {
 }
 
 #[test]
+fn relief_with_a_revocation_and_new_commission_still_carries_the_previous_handover() {
+    let w = Workspace::new();
+    let thread = crate::conversation::start(&w);
+    w.apply(
+        "handover-before-relief",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"handover":true,"body":"Remaining: review the waits."}),
+    );
+    w.apply(
+        "relief-revoke",
+        "commander",
+        json!({"operation":"revoke_commission","commission":"commission","reason":"Relieve worker-a"}),
+    );
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "relief-commission",
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Relief commission"}),
+    );
+    w.apply(
+        "relief-bind",
+        "worker-b",
+        json!({"operation":"bind","commission":"relief-commission","generation":0,"session":"worker-b","reason":"Relieve worker-a","evidence":[{"reference":"fixture","observation":"worker-b is enrolled"}]}),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "handover-before-relief");
+    w.apply(
+        "relief-task",
+        "commander",
+        json!({"operation":"open","title":"Read the handover","body":"Use the board.","requirements":"Keep the handover visible.","session":null,"consumer":"commander"}),
+    );
+    let task = w.show()["journal"]["tasks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let route = format!("state?task={task}");
+    let main_task = w.read("worker-b", &route, &[]);
+    assert_eq!(
+        main_task["main_brief"]["handover"][0]["id"],
+        "handover-before-relief"
+    );
+    let other_task = w.read("worker-a", &route, &[]);
+    assert!(
+        other_task["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
     let w = Workspace::new();
     let thread = crate::conversation::start(&w);

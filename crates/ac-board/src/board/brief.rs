@@ -284,7 +284,7 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
     super::main_history::ensure_binds(db)?;
     let Some((from, until, session)) = db
         .query_row(
-            "SELECT sequence,until,session FROM main_binds WHERE moves=1",
+            "SELECT sequence,until,session FROM main_binds ORDER BY sequence DESC LIMIT 1 OFFSET 1",
             [],
             |r| {
                 Ok((
@@ -298,10 +298,11 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
     else {
         return Ok(Vec::new());
     };
-    let current: String =
-        db.query_row("SELECT session FROM main_binds WHERE moves=0", [], |r| {
-            r.get(0)
-        })?;
+    let current: String = db.query_row(
+        "SELECT session FROM main_binds ORDER BY sequence DESC LIMIT 1",
+        [],
+        |r| r.get(0),
+    )?;
     if current != main {
         return Ok(Vec::new());
     }
@@ -343,6 +344,10 @@ fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result
            AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
            AND json_extract(w.request,'$.command.in_reply_to') IS NULL
            AND json_extract(w.request,'$.command.outcome') IS NULL
+           AND json_extract(w.request,'$.command.request_reply') IS NULL
+           AND json_extract(w.request,'$.command.opinion_only') IS NULL
+           AND json_extract(w.request,'$.command.reply_digest') IS NULL
+           AND json_extract(w.request,'$.command.reason') IS NULL
          ORDER BY c.sequence DESC LIMIT 1",
         true,
     )
