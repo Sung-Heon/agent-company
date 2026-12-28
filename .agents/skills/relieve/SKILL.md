@@ -87,6 +87,12 @@ Preserve an existing positive hold and verify the result.
   For a persistent fence follow [landing recovery](../../../docs/Landing.md#hold-or-disable) with the existing holder.
   Never clear a fence by hand.
 
+## Handover to leave
+
+Before the commander hands the post to someone else, post the remaining work as a comment on a main-routed conversation with `"handover": true` in the comment command.
+Keep it a standalone handover note, not a reply, review or report; an amendment replaces its body and digest.
+Do not keep the list only in a file outside the store: the next main reads this note in `main_brief.handover`, including an unmarked last comment of the outgoing tenure when no marked note exists.
+
 ## Verify and take over
 
 - Check `show` for exactly one unrevoked main commission held by `ME` and **every** thread with `route_role` equal to `main` routed to `ME`.
@@ -109,9 +115,8 @@ Preserve an existing positive hold and verify the result.
   Do not guess SSH or call Overlord's `keys` or `terminal-create` by hand.
   To turn a CLI off on one machine, ask the commander for a `CLI@HOST` skip entry in Settings instead of editing that machine's files.
   A machine's `settings.peer_request` there is its worker loop's last request to this controller, and `settings.peer_refusal` the last read refused one of its workers; a problem or a request older than two minutes means that loop is refused or stopped, and a refusal older than two minutes is past.
-- List the operator files this installation keeps outside the repository for its peers: whatever runs `ac worker pull --host` or `ac worker peer` (user units and timers, cron entries, a loop in a pane; a process listing for `ac worker` finds a running one), the scripts they call, the SSH configuration those name and any pinned peer executable.
-  Read each and check that none names the outgoing main's credential file; record their paths in the handover, since no document in the repository can name them.
-  Nothing reports which build a peer runs: a `peer_refusal` or `peer_request` problem that names an update is the signal that its pinned executable is too old.
+- Nothing reports which build a peer runs: a `peer_refusal` or `peer_request` problem that names an update is the signal that its pinned executable is too old.
+  Peer starts read the current main credential from the store, so no peer file or service setting needs the outgoing main's key path.
 - Before restarting Codex, inspect unacknowledged history, outstanding corrections and uncertain attempts with the bound main credential.
   Becoming ready can release pending input immediately.
   If the history is unresolved or a turn is active, keep reading manually and leave the pane running.
@@ -123,6 +128,7 @@ Read the human board with `ac workspace look ENDPOINT COMMANDER` before work and
 For screen work also view [installed captures](../../../docs/Development.md#looking-at-the-installed-build) at phone and desktop widths.
 Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
 The commander view omits possible answers.
+`main_brief.handover` carries the outgoing main's handover notes from the previous tenure with their latest body and digest; read each before relying on older records.
 Check `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
 Before repeating an experiment, use the outgoing commission holder’s registered session ID as HOLDER in the [work index](../../../crates/ac-cli/src/workspace/work_index.rs).
 For compaction, use the confirmed provider session and engine from recovery instead.
@@ -148,7 +154,7 @@ ac workspace task ENDPOINT KEY TASK | jq -e --arg id ID --arg kind KIND '
 
 Check the evidence, revision, latest corrections and remaining owner before relying on a claim.
 Machine-only results, reruns and baseline changes may be missing.
-Check what the outgoing main asked the commander to decide in active conversations, including waits and handoff notes.
+Check what the outgoing main asked the commander to decide in active conversations, including waits and `main_brief.handover`.
 Read the exchange and compare it with the current questions, recorded answers and standing decisions.
 If a choice is still needed and appears only in prose, [ask on the original thread](../../../web/Workspace.md#reply-from-a-delegated-cli) with `ac workspace ask THREAD TEXT`.
 Confirm the question is waiting for the commander in `show`. Reuse an existing question or receipt.
@@ -172,7 +178,7 @@ Read the first screen's `waiting` list for the same viewer in `look` or `show`.
 Check reports still naming a previous judge and the evidence for each requirement before accepting.
 A change of main does not transfer a judgement or establish acceptance.
 The [judging seat](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) of a former main is yours: `assess` such a report on its current basis from your own observation, without `revise`.
-Review `open_work`, `open_promises`, `waiting_delivery`, `officer.left` (what no main has held while the seat was vacant), `waiting_tasks`, current unanswered questions and non-OK conditions.
+Review `open_work`, `open_promises`, `main_brief.handover`, `waiting_delivery`, `officer.left` (what no main has held while the seat was vacant), `waiting_tasks`, current unanswered questions and non-OK conditions.
 You can `resolve_promise` what a former main [promised as main](../../../web/Workspace.md#promises-and-outcomes): close each kept or dropped one.
 Run `ac workspace waits ENDPOINT KEY` to read each waiting task's latest report even when the outgoing main received its only notice.
 Check `summary`, `outcome` and `resume_when` against the current conversation before acting. A failed read leaves the waits unknown.

@@ -123,6 +123,181 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     );
 }
 
+#[test]
+fn a_successor_reads_the_outgoing_mains_handover_only_as_the_bound_main() {
+    let w = Workspace::new();
+    let thread = crate::conversation::start(&w);
+    w.apply(
+        "handover-a",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"handover":true,"body":"Remaining work: start the MacBook timer."}),
+    );
+    assert!(
+        w.show()["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "the commander does not receive main's handover"
+    );
+    assert!(
+        w.show_as("worker-b")["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "another session does not receive the current main's handover"
+    );
+    w.apply(
+        "amend-handover-a",
+        "worker-a",
+        json!({"operation":"amend","thread":thread,"comment":"handover-a","body":"Remaining work: start the MacBook timer, then read the board."}),
+    );
+    w.apply(
+        "bind-b",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "handover-a");
+    assert_eq!(handover[0]["thread"], thread);
+    assert_eq!(handover[0]["origin"], "marked");
+    assert_eq!(
+        handover[0]["body"],
+        "Remaining work: start the MacBook timer, then read the board."
+    );
+    let amended = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|comment| comment["id"] == "handover-a")
+        .unwrap();
+    assert_eq!(handover[0]["digest"], amended["amended"]["digest"]);
+    assert!(
+        w.show()["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        w.show_as("worker-a")["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    w.apply(
+        "handover-b",
+        "worker-b",
+        json!({"operation":"comment","thread":thread,"handover":true,"body":"B's own handover."}),
+    );
+    let own = w.show_as("worker-b");
+    assert_eq!(
+        own["main_brief"]["handover"][0]["id"], "handover-a",
+        "the live main does not receive its own handover"
+    );
+    w.apply(
+        "bind-a-again",
+        "worker-a",
+        crate::conversation::binding(2, "worker-a"),
+    );
+    let next = w.show_as("worker-a");
+    let handover = next["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1);
+    assert_eq!(handover[0]["id"], "handover-b");
+    assert_eq!(handover[0]["body"], "B's own handover.");
+    w.apply(
+        "revoke-for-vacancy",
+        "commander",
+        json!({"operation":"revoke_commission","commission":"commission","reason":"Fixture vacancy"}),
+    );
+    assert!(
+        w.show_as("worker-a")["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "a vacant seat exposes no handover"
+    );
+}
+
+#[test]
+fn an_unmarked_last_handover_surfaces_once_and_never_leaks_across_tenures() {
+    let w = Workspace::new();
+    let thread = crate::conversation::start(&w);
+    w.apply(
+        "legacy-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Legacy handover in an ordinary comment."}),
+    );
+    w.apply(
+        "bind-b",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-handover");
+    assert_eq!(handover[0]["origin"], "last");
+    assert_eq!(
+        handover[0]["body"],
+        "Legacy handover in an ordinary comment."
+    );
+    w.apply(
+        "bind-a-after-silent-b",
+        "worker-a",
+        crate::conversation::binding(2, "worker-a"),
+    );
+    assert!(
+        w.show_as("worker-a")["main_brief"]["handover"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "an earlier tenure's note does not return when the next tenure left none"
+    );
+}
+
+#[test]
+fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
+    let w = Workspace::new();
+    let thread = crate::conversation::start(&w);
+    w.reject(
+        "not-main-handover",
+        "worker-b",
+        json!({"operation":"comment","thread":thread,"handover":true,"body":"Not main"}),
+    );
+    w.reject(
+        "conflicting-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"handover":true,"landing_review":true,"body":"Not a handover"}),
+    );
+    w.reject(
+        "reply-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"handover":true,"in_reply_to":"intent","body":"Not standalone"}),
+    );
+    w.apply(
+        "bad-task",
+        "commander",
+        json!({"operation":"open","title":"Not a main route","body":"Body","requirements":"Requirements","session":"worker-b","consumer":"commander"}),
+    );
+    let view = w.show();
+    let task = view["journal"]["tasks"][0]["id"].as_str().unwrap();
+    let task_thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["target"]["kind"] == "task" && t["target"]["id"] == task)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.reject(
+        "off-route-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":task_thread,"handover":true,"body":"Not a main route"}),
+    );
+}
+
 fn officer(w: &Workspace) -> serde_json::Value {
     w.show()["main_brief"]["officer"].clone()
 }
