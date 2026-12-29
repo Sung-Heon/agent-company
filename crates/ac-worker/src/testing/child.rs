@@ -11,8 +11,10 @@ pub fn in_a_child(run: impl FnOnce(&Path)) {
         .env("AC_LOOP_FIXTURE", "1")
         .env("AC_REPOSITORIES", dir.path().join("repositories.json"))
         .env("AC_SLOTS", dir.path().join("slots"))
-        .env("AC_CRON_TASKS", dir.path().join("cron-wake.tasks"))
-        .env("AC_CRON_MEMBER", dir.path().join("cron-member.json"))
+        .env(
+            "AC_CRON_OWNER",
+            format!("cron2-test:1:{}", ac_agents::worker::TURNS[0].name),
+        )
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&child.stdout);

@@ -349,15 +349,17 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
             .unwrap();
         let beside = tree.parent().unwrap();
         std::fs::write(beside.join("cron-wake.group"), turn.id().to_string()).unwrap();
-        std::fs::write(beside.join("cron-wake.tasks"), format!("-{free}\n")).unwrap();
         let marker = json!({"token":claimed["token"],"owner":owner,"boot":boot.trim(),"start":1,"phase":"starting","handed":in_slot,"before":[]});
         std::fs::write(beside.join("cron-wake.json"), marker.to_string()).unwrap();
         std::fs::write(tree.join("unsaved"), "keep").unwrap();
         let live = settled();
-        let during = candidates(&w.show());
+        let mut during = candidates(&w.show());
         turn.kill().unwrap();
         turn.wait().unwrap();
-        assert_eq!(during, [json!(on_peer)], "a live turn keeps its tasks");
+        during.sort_by_key(|v| v.as_str().unwrap().to_owned());
+        let mut expected = vec![json!(free), json!(on_peer)];
+        expected.sort_by_key(|v| v.as_str().unwrap().to_owned());
+        assert_eq!(during, expected, "a live turn keeps only its own task");
         assert_eq!(
             read(&live).0,
             200,

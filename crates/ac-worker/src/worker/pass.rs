@@ -293,6 +293,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         _ => {}
     }
     Ok(
-        json!({"task":record["task"],"pane":record["pane"],"entered":entered,"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
+        json!({"task":record["task"],"pane":record["pane"],"entered":entered,"gone":facts.gone,"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
     )
 }

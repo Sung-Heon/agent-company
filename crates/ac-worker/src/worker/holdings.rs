@@ -20,37 +20,74 @@ enum Place {
 pub(super) struct Hold {
     pub owner: String,
     pub task: Option<String>,
+    pub turn: Option<cron_recovery::Cover>,
     since: Option<i64>,
     place: Place,
+    pub live: bool,
 }
 
-pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
+fn pane_live(files: &Path, record: &Value, panes: &[super::overlord::Pane]) -> bool {
+    let recorded = record["pid"]
+        .as_i64()
+        .and_then(|pid| i32::try_from(pid).ok());
+    let child = fs::read_to_string(files.join("agent")).ok();
+    if panes
+        .iter()
+        .any(|p| super::pane::recorded(record, child.as_deref(), p))
+    {
+        return true;
+    }
+    let agent = child.and_then(|text| text.trim().parse().ok());
+    let mut pids = recorded
+        .into_iter()
+        .chain(agent)
+        .filter(|p| *p > 0)
+        .filter_map(rustix::process::Pid::from_raw)
+        .peekable();
+    pids.peek().is_none()
+        || pids.any(|pid| rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH))
+}
+
+fn in_slots(list: &Value, panes: &[super::overlord::Pane]) -> Result<Vec<Hold>> {
     let mut found = Vec::new();
     for slot in list["slots"].as_array().into_iter().flatten() {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
             continue;
         };
-        let record = fs::read(slot_files::control(Path::new(tree))?.join("worker.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        let window = record.as_ref().and_then(|r| r["task"].as_str());
-        let mut tasks: Vec<_> = cron_recovery::holding(slot).into_iter().map(Some).collect();
-        if tasks.is_empty() {
-            tasks.push(window.map(str::to_owned));
-        }
-        found.extend(tasks.into_iter().map(|task| Hold {
+        let mut live = true;
+        let (task, turn, since) = if cron_recovery::cron_owner(owner) {
+            match cron_recovery::holding(slot) {
+                Some((task, cover)) => (Some(task), cover.sortie.is_some().then_some(cover), None),
+                None => (None, None, None),
+            }
+        } else {
+            let files = slot_files::control(Path::new(tree))?;
+            let record: Value = fs::read(files.join("worker.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            live = pane_live(&files, &record, panes);
+            (
+                record["task"].as_str().map(str::to_owned),
+                None,
+                record["started"].as_i64(),
+            )
+        };
+        found.push(Hold {
             owner: owner.to_owned(),
             task,
-            since: record.as_ref().and_then(|r| r["started"].as_i64()),
+            turn,
+            since,
+            live,
             place: Place::Slot(slot["slot"].as_u64().unwrap_or_default()),
-        }));
+        });
     }
     Ok(found)
 }
 
 fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
     let peers = ledger::open(store)?;
-    let mut held = in_slots(list)?;
+    let mut held = in_slots(list, &[])?;
     held.retain(|slot| {
         let same = |peer: &ledger::Reservation| {
             peer.name == slot.owner && slot.task.as_ref().is_none_or(|task| *task == peer.task)
@@ -60,14 +97,16 @@ fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
     held.extend(peers.into_iter().map(|peer| Hold {
         owner: peer.name,
         task: Some(peer.task),
+        turn: None,
         since: Some(peer.reserved_at),
+        live: true,
         place: Place::Peer(peer.host),
     }));
     Ok(held)
 }
 
-pub(super) fn held() -> Result<Vec<Hold>> {
-    in_slots(&slots::list()?)
+pub(super) fn held(panes: &[super::overlord::Pane]) -> Result<Vec<Hold>> {
+    in_slots(&slots::list()?, panes)
 }
 
 /// Local slots and open peer reservations: every starter on the controller must see both.
@@ -79,22 +118,26 @@ pub fn held_saved(store: &Path) -> Result<Vec<HeldSince>> {
     let held = with_peers(store, &slots::peek()?)?;
     Ok(held
         .into_iter()
-        .map(|hold| (hold.owner, hold.task, hold.since))
+        .filter(|h| h.live)
+        .map(|h| (h.owner, h.task, h.since))
         .collect())
 }
 
 /// Include a partially recorded automatic start when looking for a collision.
-pub(super) fn already_held(held: &[Hold], task: &str, automatic: bool) -> bool {
-    holder(held, task, automatic).is_some()
+pub(super) fn already_held(held: &[Hold], task: &str, current: Option<&str>) -> bool {
+    holder(held, task, current).is_some()
 }
 
 /// The first holder `already_held` finds: a session named for the task, or one whose record
 /// names it.
-fn holder<'a>(held: &'a [Hold], task: &str, automatic: bool) -> Option<&'a Hold> {
+fn holder<'a>(held: &'a [Hold], task: &str, current: Option<&str>) -> Option<&'a Hold> {
     let prefix = prefix(task);
-    held.iter().find(|hold| {
-        hold.owner.starts_with(&prefix) || (automatic && hold.task.as_deref() == Some(task))
-    })
+    held.iter()
+        .filter(|h| h.live)
+        .find(|hold| match &hold.turn {
+            Some(turn) => current.is_some_and(|id| turn.names(id)),
+            None => hold.owner.starts_with(&prefix) || hold.task.as_deref() == Some(task),
+        })
 }
 
 pub fn serialize_launches(store: &Path) -> Result<FileLock> {
@@ -104,7 +147,9 @@ pub fn serialize_launches(store: &Path) -> Result<FileLock> {
 
 pub(super) fn launch_lock(store: &Path, task: &str) -> Result<FileLock> {
     let lock = serialize_launches(store)?;
-    if already_held(&held_all(store)?, task, false) {
+    let name = prefix(task);
+    let held = held_all(store)?;
+    if held.iter().any(|h| h.live && h.owner.starts_with(&name)) {
         return Err(format!("A worker already holds a slot for task {task}").into());
     }
     Ok(lock)
@@ -113,7 +158,9 @@ pub(super) fn launch_lock(store: &Path, task: &str) -> Result<FileLock> {
 /// What a board's validator reads of the slots: the record, whose generations only grow, and each
 /// held slot's worker record, which names its task and start time.
 pub(super) fn tag(root: &Path) -> impl Serialize + use<> {
-    let held = slots::peek().ok().and_then(|list| in_slots(&list).ok());
+    let held = slots::peek()
+        .ok()
+        .and_then(|list| in_slots(&list, &[]).ok());
     (slots::stamp(), held, ledger::tag(root))
 }
 
@@ -134,7 +181,10 @@ pub fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
     let read = slots::peek().and_then(|list| with_peers(store, &list));
     match read {
         Ok(held) => ready
-            .filter_map(|task| Some((task.id.clone(), hold(&held, &task.id)?)))
+            .filter_map(|task| {
+                let start = hold(&held, &task.id, task.current_sortie.as_deref())?;
+                Some((task.id.clone(), start))
+            })
             .collect(),
         Err(error) => ready
             .map(|task| (task.id.clone(), StartHold::unread(&error.to_string())))
@@ -142,13 +192,13 @@ pub fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
     }
 }
 
-fn hold(held: &[Hold], task: &str) -> Option<StartHold> {
+pub(super) fn hold(held: &[Hold], task: &str, current: Option<&str>) -> Option<StartHold> {
     let Hold {
         owner,
         since,
         place,
         ..
-    } = holder(held, task, true)?;
+    } = holder(held, task, current)?;
     let from = since.map_or(String::new(), |at| format!(" since {} UTC", until_text(at)));
     let (kind, who, next) = match place {
         Place::Peer(host) => (
