@@ -120,7 +120,6 @@
   ul:not(.whole) > li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   p.alarm, .alarm summary { color: var(--fg); }
   .since { text-align: right; font-variant-numeric: tabular-nums; }
-  .task-open { white-space: nowrap; }
   @container stage (min-width: 1000px) {
     .line { grid-template-columns: minmax(0, 1fr) 76px 204px max-content; }
     .counts { column-gap: var(--g4); }
