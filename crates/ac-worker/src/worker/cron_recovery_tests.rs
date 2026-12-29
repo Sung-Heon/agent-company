@@ -10,10 +10,38 @@ fn begin(root: &Path, marked: bool) -> (std::path::PathBuf, String) {
     let tree = std::path::PathBuf::from(claim["tree"].as_str().unwrap());
     let token = claim["token"].as_str().unwrap().to_owned();
     if marked {
-        starting(&tree, &token, &owner, None, &[], Path::new("/dev/null")).unwrap();
+        starting_with(
+            &tree,
+            &token,
+            &owner,
+            (None, &[]),
+            Path::new("/dev/null"),
+            &Host,
+        )
+        .unwrap();
     }
     (tree, token)
 }
+
+fn sleeper(seconds: &str) -> std::process::Child {
+    Command::new("sleep")
+        .arg(seconds)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap()
+}
+
+const UNKNOWN: [&str; 5] = [
+    "unobservable",
+    "unobservable-tree",
+    "corrupt",
+    "inconsistent",
+    "impossible-group",
+];
 
 #[test]
 fn subprocess_helper() {
@@ -21,40 +49,23 @@ fn subprocess_helper() {
         return;
     };
     let root = std::path::PathBuf::from(std::env::var_os("AC_CRON_TEST_ROOT").unwrap());
+    let _guard = lock().unwrap();
+    println!("entered {mode}");
     if mode == "start" {
-        let _guard = lock().unwrap();
         let (tree, _) = begin(&root, true);
-        let child = Command::new("sleep")
-            .arg("3")
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .unwrap();
+        let child = sleeper("3");
         spawned(&tree, child.id()).unwrap();
         std::process::exit(0);
     }
-    if [
-        "unobservable",
-        "unobservable-tree",
-        "corrupt",
-        "inconsistent",
-        "impossible-group",
-    ]
-    .contains(&mode.as_str())
-    {
+    if UNKNOWN.contains(&mode.as_str()) {
         let unobservable = Unobservable {
             tree_only: mode == "unobservable-tree",
         };
-        let observer: &dyn Observe =
-            if mode == "corrupt" || mode == "inconsistent" || mode == "impossible-group" {
-                &Fixed
-            } else {
-                &unobservable
-            };
-        let _guard = lock().unwrap();
+        let observer: &dyn Observe = if mode.starts_with("unobservable") {
+            &unobservable
+        } else {
+            &Fixed
+        };
         let owner = owner_with(ac_agents::worker::TURNS[0].name, &Fixed).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
@@ -68,28 +79,22 @@ fn subprocess_helper() {
             &Fixed,
         )
         .unwrap();
-        let mut child = Command::new("sleep")
-            .arg("60")
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .unwrap();
+        let mut child = sleeper("60");
         spawned(tree, child.id()).unwrap();
-        let written = fs::read(wake_files::marker(tree).unwrap()).unwrap();
-        let recorded = fs::read(wake_files::group_file(tree).unwrap()).unwrap();
+        let marker = wake_files::marker(tree).unwrap();
+        let group = wake_files::group_file(tree).unwrap();
+        let written = fs::read(&marker).unwrap();
+        let recorded = fs::read(&group).unwrap();
         if mode == "corrupt" {
-            fs::write(wake_files::marker(tree).unwrap(), "{").unwrap();
+            fs::write(&marker, "{").unwrap();
         }
         if mode == "impossible-group" {
-            fs::write(wake_files::group_file(tree).unwrap(), "-1").unwrap();
+            fs::write(&group, "-1").unwrap();
         }
         if mode == "inconsistent" {
             let mut record: Value = serde_json::from_slice(&written).unwrap();
             record["boot"] = json!("other-boot");
-            fs::write(wake_files::marker(tree).unwrap(), record.to_string()).unwrap();
+            fs::write(&marker, record.to_string()).unwrap();
         }
         let recovery = recover_with(observer);
         let settled = settle_with(token, observer);
@@ -100,10 +105,7 @@ fn subprocess_helper() {
             .unwrap();
         let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
         let listed = slots::list().unwrap();
-        let kept = (
-            wake_files::marker(tree).unwrap().exists(),
-            wake_files::group_file(tree).unwrap().exists(),
-        );
+        let kept = (marker.exists(), group.exists());
         child.kill().unwrap();
         child.wait().unwrap();
         let recovery = recovery.unwrap();
@@ -120,7 +122,7 @@ fn subprocess_helper() {
             (0, 1, 0)
         );
         assert!(
-            !recovery.quiet(&stopped("any", "sortie")),
+            !recovery.quiet(&stopped("any", "sortie"), &json!("cron")),
             "an unknown slot let the wake continue stopped sorties"
         );
         assert_eq!(recovery.held.len(), 1, "{:?}", recovery.held);
@@ -137,29 +139,24 @@ fn subprocess_helper() {
             "{reason}"
         );
         assert!(matches!(settled.unwrap(), Disposition::Unknown(_)));
-        fs::write(wake_files::marker(tree).unwrap(), written).unwrap();
-        fs::write(wake_files::group_file(tree).unwrap(), recorded).unwrap();
+        fs::write(&marker, written).unwrap();
+        fs::write(&group, recorded).unwrap();
         let observed = recover_with(&Fixed).unwrap();
         assert_eq!(observed.released, [token], "{:?}", observed.held);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         return;
     }
     if mode == "live-group" {
-        let _guard = lock().unwrap();
         let held = recover().unwrap().held;
         assert_eq!(held.len(), 1, "{held:?}");
-        assert!(
-            slots::list().unwrap()["slots"][0]["owner"]
-                .as_str()
-                .unwrap()
-                .starts_with("cron2-")
-        );
+        assert_held();
         return;
     }
     if mode == "dirty" {
-        let _guard = lock().unwrap();
         let (tree, token) = begin(&root, true);
         spawned(&tree, i32::MAX as u32).unwrap();
+        fs::write(tree.join("uncommitted"), "staged").unwrap();
+        slots::line(&tree, &["add", "uncommitted"]).unwrap();
         fs::write(tree.join("uncommitted"), "keep me").unwrap();
         fs::write(tree.join("untracked"), "new file").unwrap();
         fs::create_dir_all(tree.join(".worker")).unwrap();
@@ -173,6 +170,10 @@ fn subprocess_helper() {
         assert!(branch.starts_with("saved/"), "{branch}");
         let kept = slots::line(&tree, &["show", &format!("{branch}:uncommitted")]).unwrap();
         assert_eq!(kept, "keep me");
+        assert_eq!(
+            slots::line(&tree, &["show", &format!("{branch}^:uncommitted")]).unwrap(),
+            "staged"
+        );
         let added = slots::line(&tree, &["show", &format!("{branch}:untracked")]).unwrap();
         assert_eq!(added, "new file");
         assert!(
@@ -196,12 +197,7 @@ fn subprocess_helper() {
         let lock = Path::new(&git_dir).join("index.lock");
         fs::write(&lock, "").unwrap();
         assert!(matches!(settle(&token).unwrap(), Disposition::Kept(_)));
-        assert!(
-            slots::list().unwrap()["slots"][0]["owner"]
-                .as_str()
-                .unwrap()
-                .starts_with("cron2-")
-        );
+        assert_held();
         assert!(tree.join("uncommitted").exists());
         fs::remove_file(lock).unwrap();
         assert!(matches!(
@@ -211,18 +207,18 @@ fn subprocess_helper() {
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         return;
     }
-    if mode == "starting" || mode == "unmarked" {
-        let _guard = lock().unwrap();
+    if mode != "recover" {
+        assert!(matches!(mode.as_str(), "starting" | "unmarked"));
         begin(&root, mode == "starting");
-        assert_eq!(recover().unwrap().released.len(), 1);
-        assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
-        return;
     }
-    if mode == "recover" {
-        let _guard = lock().unwrap();
-        assert_eq!(recover().unwrap().released.len(), 1);
-        assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
-    }
+    assert_eq!(recover().unwrap().released.len(), 1);
+    assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
+}
+
+fn assert_held() {
+    let list = slots::list().unwrap();
+    let owner = list["slots"][0]["owner"].as_str().unwrap();
+    assert!(owner.starts_with("cron2-"), "{list}");
 }
 
 struct Fixed;
@@ -269,21 +265,8 @@ impl Observe for Unobservable {
 
 #[test]
 fn a_slot_not_proven_idle_stays_held_as_unknown_and_its_group_keeps_running() {
-    for mode in [
-        "unobservable",
-        "unobservable-tree",
-        "corrupt",
-        "inconsistent",
-        "impossible-group",
-    ] {
-        let dir = fixture();
-        let result = helper(dir.path(), mode);
-        assert!(
-            result.status.success(),
-            "{mode}: {}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        );
+    for mode in UNKNOWN {
+        helper(fixture().path(), mode);
     }
 }
 
@@ -302,23 +285,32 @@ fn this_host_answers_every_process_observation_as_unknown() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_surviving_child_keeps_the_slot_until_it_exits_and_a_turns_own_edit_keeps_it_held() {
-    exercise("start", "live-group");
+fn a_surviving_child_holds_the_slot_until_exit_and_dirty_work_is_saved_before_release() {
+    let dir = fixture();
+    let run = |mode| helper(dir.path(), mode);
+    run("start");
+    run("live-group");
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    for mode in ["recover", "dirty", "starting", "unmarked"] {
+        run(mode);
+    }
 }
 
-fn helper(root: &Path, mode: &str) -> std::process::Output {
-    Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "workspace::worker::cron_recovery::tests::subprocess_helper",
-            "--nocapture",
-        ])
+fn helper(root: &Path, mode: &str) {
+    let name = concat!(module_path!(), "::subprocess_helper");
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
         .env("AC_CRON_RECOVERY_TEST", mode)
         .env("AC_CRON_TEST_ROOT", root)
         .env("AC_SLOTS", root.join("slots"))
         .env("AC_SLOT_COUNT", "1")
         .output()
-        .unwrap()
+        .unwrap();
+    let said = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && said.contains(&format!("entered {mode}")),
+        "{mode}: {result:?}"
+    );
 }
 
 fn fixture() -> tempfile::TempDir {
@@ -327,97 +319,52 @@ fn fixture() -> tempfile::TempDir {
     dir
 }
 
-#[cfg(target_os = "linux")]
-fn exercise(start_mode: &str, active_mode: &str) {
-    let dir = fixture();
-    let root = dir.path();
-    let helper = |mode: &str| helper(root, mode);
-    let start = helper(start_mode);
-    assert!(
-        start.status.success(),
-        "{}",
-        String::from_utf8_lossy(&start.stderr)
-    );
-    let busy = helper(active_mode);
-    assert!(
-        busy.status.success(),
-        "{}",
-        String::from_utf8_lossy(&busy.stderr)
-    );
-    std::thread::sleep(std::time::Duration::from_secs(4));
-    let recovered = helper("recover");
-    assert!(
-        recovered.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&recovered.stdout),
-        String::from_utf8_lossy(&recovered.stderr)
-    );
-    let dirty = helper("dirty");
-    assert!(
-        dirty.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&dirty.stdout),
-        String::from_utf8_lossy(&dirty.stderr)
-    );
-    for mode in ["starting", "unmarked"] {
-        let result = helper(mode);
-        assert!(
-            result.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        );
-    }
-}
-
 #[test]
-fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
-    let dir = fixture();
-    let tree = dir.path().join("repo");
+fn only_current_sorties_and_uncertain_new_arrivals_are_covered() {
+    let actor = json!("cron");
     let owner = "cron2-fixture:1:claude";
-    let slot = json!({"tree": tree, "owner": owner, "token": "1.1"});
-    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
-    let marker = |value: Value| {
-        let mut value = value;
-        value["owner"] = json!(owner);
-        value["token"] = json!("1.1");
-        write("cron-wake.json", &value.to_string());
-    };
-    let cover = || Cover::read(&slot);
-    marker(json!({"handed":"handed","sortie":"s-handed","actor":"cron"}));
-    let covered = cover();
-    assert!(covered.covers(&stopped("handed", "s-handed")));
-    assert!(!covered.covers(&stopped("other", "s-other")));
     let prefix = wake_files::prefix(owner);
-    let mut observed = cover();
-    observed.observe(&json!({"journal":{"tasks":[
-        {"id":"taken","current_sortie":format!("ws-{prefix}take"),
-         "sorties":[{"id":format!("ws-{prefix}take")}]},
-        {"id":"older","current_sortie":"s-other",
-         "sorties":[{"id":format!("ws-{prefix}old")}]}
-    ]}}));
-    assert!(observed.named.contains("taken"));
-    assert!(!observed.named.contains("older"));
-    let mut lost = observed;
-    lost.observe(&json!({"journal":{"tasks":[
-        {"id":"lost","current_sortie":"ws-unprefixed",
-         "sorties":[{"id":"ws-unprefixed","owner":"cron"}]}
-    ]}}));
+    let taken = format!("ws-{prefix}take");
+    let older = format!("ws-{prefix}old");
+    let cover = Cover::read(&json!({"owner":owner, "handed":"handed",
+        "sortie":"s-handed","actor":actor,"before":["s-handed",older]}));
+    assert!(cover.covers(&stopped("handed", "s-handed"), &actor));
+    assert!(cover.covers(&stopped("taken", &taken), &actor));
+    assert!(!cover.covers(&stopped("handed", "replaced"), &actor));
+    assert!(!cover.covers(&stopped("other", "s-other"), &actor));
     let mut recent = stopped("lost", "ws-unprefixed");
     recent.fresh = true;
-    assert!(lost.covers(&recent), "a fresh unprefixed take is covered");
+    assert!(cover.covers(&recent, &actor));
+    assert!(!cover.covers(&recent, &json!("another")));
     recent.fresh = false;
-    assert!(!lost.covers(&recent), "the fresh bound ends");
-    marker(json!({"phase":"starting"}));
-    let old = cover();
-    assert!(
-        old.covers(&stopped("new", "s-new")),
-        "a marker with no journal pointer covers every task until its process ends"
-    );
-    fs::remove_file(wake_files::marker(&tree).unwrap()).unwrap();
-    let unknown = cover();
-    assert!(!unknown.tracked);
-    assert!(unknown.covers(&stopped("handed", "s-handed")));
+    assert!(!cover.covers(&recent, &actor));
+    recent.fresh = true;
+    recent.sortie = format!("ws-{}take", wake_files::prefix("different"));
+    assert!(!cover.covers(&recent, &actor), "another identified turn");
+    recent.sortie = older;
+    assert!(!cover.covers(&recent, &actor), "present at launch");
+
+    let board = |current: &str| {
+        json!({
+            "journal":{"tasks":[{"id":"handed","current_sortie":current}]},
+            "selection":[{"task":"handed","candidate":true}]
+        })
+    };
+    let mut recovery = Recovery {
+        covers: vec![cover],
+        ..Recovery::default()
+    };
+    let candidate =
+        |r: &Recovery, current| r.free(&board(current))["selection"][0]["candidate"] == true;
+    assert!(!candidate(&recovery, "s-handed"));
+    assert!(!candidate(&recovery, &taken));
+    assert!(candidate(&recovery, "replaced"));
+    for record in [json!({"owner":owner,"phase":"starting"}), Value::Null] {
+        let old = Cover::read(&record);
+        assert!(old.covers(&stopped("other", "s-other"), &actor));
+        recovery.covers = vec![old];
+        assert!(!candidate(&recovery, "replaced"));
+    }
 }
 
 fn stopped(task: &str, sortie: &str) -> Stopped {
@@ -427,7 +374,6 @@ fn stopped(task: &str, sortie: &str) -> Stopped {
         sortie: sortie.to_owned(),
         handoff: format!("h-{task}"),
         fresh: false,
-        unread: vec![],
     }
 }
 struct Stray {

@@ -56,7 +56,9 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
 #[test]
 fn the_cursor_rotates_stopped_work_even_with_one_cli() {
     let stopped = ["a", "b", "c"];
-    let seen: Vec<_> = (0..6).map(|cursor| at_cursor(&stopped, cursor)).collect();
+    let seen: Vec<_> = (0..6)
+        .map(|cursor| at_cursor(&stopped, cursor, false))
+        .collect();
     assert_eq!(
         seen,
         [
@@ -68,7 +70,9 @@ fn the_cursor_rotates_stopped_work_even_with_one_cli() {
             Some(&"c")
         ]
     );
-    assert_eq!(at_cursor::<&str>(&[], 3), None);
+    assert_eq!(at_cursor::<&str>(&[], 3, false), None);
+    assert_eq!(at_cursor(&stopped, 3, true), None);
+    assert_eq!(at_cursor(&stopped, 4, true), Some(&"a"));
 }
 
 #[test]
@@ -79,11 +83,11 @@ fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
     );
     let all = [first, "unsupported", second];
     let here = |cli: &str| cli != first;
-    assert_eq!(choose(&all, 0, &here), Some((2, second)));
-    assert_eq!(choose(&all, 1, &here), Some((2, second)));
-    assert_eq!(choose(&all, 0, &|_| true), Some((0, first)));
-    assert_eq!(choose(&all, 1, &|_| true), Some((2, second)));
-    assert_eq!(choose(&all, 0, &|_| false), None);
+    assert_eq!(choose(&all, 0, here), Some((2, second)));
+    assert_eq!(choose(&all, 1, here), Some((2, second)));
+    assert_eq!(choose(&all, 0, |_| true), Some((0, first)));
+    assert_eq!(choose(&all, 1, |_| true), Some((2, second)));
+    assert_eq!(choose(&all, 0, |_| false), None);
 }
 
 #[test]
@@ -255,30 +259,16 @@ fn a_typed_limit_pauses_only_its_own_allowance_group() {
     let log = dir.path().join("turn.log");
     let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
     fs::write(&log, format!("{refused}\n")).unwrap();
-    let until =
-        super::super::cron_limit::record(dir.path(), "agy", Some("claude-x"), &log).unwrap();
-    assert!(super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("claude-x"),
-        until - 1
-    ));
-    assert!(!super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("gemini-x"),
-        until - 1
-    ));
-    assert!(!super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("claude-x"),
-        until
-    ));
+    use super::super::cron_limit::{limited, record};
+    let until = record(dir.path(), "agy", Some("claude-x"), &log).unwrap();
+    let paused = |model, at| limited(dir.path(), "agy", Some(model), at);
+    assert!(paused("claude-x", until - 1));
+    assert!(!paused("gemini-x", until - 1));
+    assert!(!paused("claude-x", until));
     let candidates = ["agy", "claude"];
     let usable = |cli: &str| {
         !super::super::cron_limit::limited(dir.path(), cli, Some("claude-x"), until - 1)
     };
-    assert_eq!(choose(&candidates, 0, &usable), Some((1, "claude")));
-    assert_eq!(choose(&candidates[..1], 0, &usable), None);
+    assert_eq!(choose(&candidates, 0, usable), Some((1, "claude")));
+    assert_eq!(choose(&candidates[..1], 0, usable), None);
 }

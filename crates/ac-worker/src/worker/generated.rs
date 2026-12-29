@@ -7,12 +7,9 @@ pub fn cron_quiet(live: bool, unknown: bool) -> bool {
     !live && !unknown
 }
 
-/// Whether one cron slot may still be working on one task. `gone`: its turn's process group is
-/// proven empty. `tracked`: the slot recorded which sorties preceded its turn. `named`: the task was
-/// handed to the turn or named by a write of it that the server did not refuse, or its handoff branch
-/// is checked out in the slot. `recording`:
-/// the turn has been seen recording its writes. `later`: the task's sortie did not exist at launch.
-/// `fresh`: its take is recent enough that a member may not have reached the handoff branch.
+/// A gone group cannot cover work. Without a tracked sortie we remain conservative.
+/// A named sortie matches the launch receipt or a later take bearing this turn's prefix.
+/// A recording identifies its turn by prefix. Otherwise a fresh, later take may belong here.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn cron_covers(gone: bool, tracked: bool, named: bool, recording: bool, later: bool, fresh: bool) -> bool {

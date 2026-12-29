@@ -132,7 +132,7 @@ pub(super) fn members(base: &str, now: u64) -> Option<Vec<Member>> {
         };
         let wake = owner
             .starts_with("cron2-")
-            .then(|| owner.rsplit(':').next().unwrap_or_default());
+            .then(|| owner.split(':').nth(2).unwrap_or_default());
         let mut row = Member {
             slot: crate::slots::parse_token(token).map_or(0, |(slot, _)| slot as u64),
             name: wake.is_none().then(|| owner.to_owned()),

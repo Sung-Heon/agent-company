@@ -245,11 +245,14 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
         if index == winner {
             assert_eq!(result["act"], "ran", "{result}");
         } else {
-            assert_eq!(result["act"], "take_failed", "{result}");
+            assert!(matches!(result["act"].as_str(), Some("take_failed" | "idle")), "{result}");
+            assert!(!tree.join("seen").exists());
         }
     }
     let view = w.show();
-    assert_eq!(view["journal"]["tasks"][0]["sorties"][1]["owner"], machines[winner].name);
+    let sorties = view["journal"]["tasks"][0]["sorties"].as_array().unwrap();
+    assert_eq!(sorties.len(), 2);
+    assert_eq!(sorties[1]["owner"], machines[winner].name);
     assert!(stand.posts(201).is_empty(), "no window opens");
 }
 

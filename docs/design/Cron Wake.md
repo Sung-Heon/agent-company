@@ -2,8 +2,8 @@
 profile: design
 ---
 
-The commander's picture, 2026-12-20: "각 머신에서 크론으로 cli를 켜고 'members 스킬 이용해 목표에 따라 팀을 전진시켜라' 같은 것만 띄우면 됨" (task `ws-main-1219-wake`, comment `main-0b96-wake-cron-design`).
-A machine's timer wakes one CLI with one line; the controller assigns nothing, opens no window, reads no screen and types nothing.
+A machine timer runs one CLI on one journal sortie without opening a window, reading a screen or typing a command.
+The commander can check the current owner on the board and see when the machine releases the slot.
 
 ## Existing practice
 
@@ -19,11 +19,43 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
 | B. A shell wrapper around the same steps | Shortest to write | The repository counts scripts and allows only `install.sh` ([Development](<../Development.md>)); `ac docs sources` rejects it |
 | C. Only the timer line, with the existing `ac worker peer` tick unchanged | Smallest change; reuses the peer tick | It still starts a window and reads it, which is the cost the commander named | `peer.rs` |
 
-The 4-hour wall bound is separate and stops a turn whatever its evidence; the stall bound never stops a turn on silence alone (see Rule placement).
-Each wake obtains the slot-root wake lock and reconciles recorded abandoned cron slots right after reading the board. The board read is the narrow wake read (`GET /api/state?wake=true`) described in the [Worker Contract](<../../crates/ac-worker/src/worker/Worker Contract.md>): the shared selection rows, the goal condition this session may open and the standing session's own task routes and sorties, never the full snapshot. A read that fails or carries no selection rows ends the wake as `unreadable` and starts and continues nothing; the ready phase alone never wakes a member. When returning at least one finished conversation succeeded, the wake reads again before choosing ready work, while the stopped work still comes from the first read. A running task owned by the standing session takes priority; a waiting task is eligible when its routed conversation has an unread message from anyone but the session itself that was posted or amended after the take, unless a wait of that sortie names prerequisite tasks in `after` that are not all accepted with the requirements, consumer and mission revision they had when named. Once the session acknowledges the message, the task is no longer eligible. A message the turn never read before its wait still reaches the next wake, and it stays eligible until the session acknowledges it. The server decides this and sends each waiting task’s `unread` messages. A wait whose latest report names prerequisites is never continued on its old sortie. Once they are accepted, the shared selection offers it like ready work and any member, its old owner included, takes it under the journal's generation fence. A wait or a repair that another session left behind and that main or the commander answered comes back as ready work through the controller's [resume tick](<../../crates/ac-worker/src/worker/Worker Contract.md#whose-authority>), unless that session has its own wakes. The server marks work that its session has no current grant to do, and the wake never continues it. Its take receipt [names the saved commit](<../../crates/ac-worker/src/worker/Worker Contract.md#whose-authority>) to fetch and continue from. The wake hands one stopped or answered task to each turn, rotating the starting point by the local cursor so one task does not starve the rest, and the turn is told to leave every other running or waiting task alone. The next CLI reads and acknowledges the task conversation and uses the existing sortie. This starts a fresh CLI context, not an exact provider-session resume. With no stopped or takeable work, and no uncovered goal condition it may open (below), the wake ends. The turn's prompt names takeable work best first with its ground and repository, the ready work not takeable now with its blocked codes, and tells the member to read `ac workspace select` again after a refused take. Otherwise it rotates the CLI, claims a slot, and starts a bounded non-interactive turn. Output remains in STATE after release. The slot is released only after its process group is absent, no child still holds the inherited wake lock, and the ordinary slot checks preserve dirty or unreachable work. A per-slot owner records the boot and start time; before invoking the CLI, a small waiting bootstrap records its process group while holding the wake lock. A later wake can reconcile a claim interrupted before registration as well as a finished group. A slot that cannot be released safely stays held and is reported in `held` with its reason and a `state`: `live` for a live process, `kept` for a dirty or unreachable tree whose processes are proven absent, and `unknown` when absence could not be established (a corrupt or inconsistent marker or unreadable process state). It is never discarded or signalled and never stops the wake, which continues with the other slots and says `no_slot` when none is free. An `unknown` slot may be working on any owned sortie, so while one exists the wake continues none. A `live` slot [covers only what its turn may be on](#what-a-live-slot-covers). A marker whose boot or start differs from its owner is inconsistent, not a reboot. Process observation requires Linux `/proc`; on any other host every observation fails, so recorded cron slots stay `unknown` and a wake that needs a new owner reports `unobservable` with its `held` slots instead of claiming one. A native observer for other hosts belongs to the macOS cron rollout. A detached descendant that closes the inherited lock and escapes the recorded group after its direct parent exits is not proven absent by this mechanism; the real run must not be represented as establishing that case.
-When the turn ends, and again at the start of the next wake, the wake returns to the main role each task conversation still routed to the standing session unless its task is running or waiting, because such a sortie keeps its route so the next wake can continue it or answer the wait; the standing session may return only a route it holds itself, which its company `work` grant allows without `manage`. At most five are returned before a slot is claimed; the [Worker Contract](<../../crates/ac-worker/src/worker/Worker Contract.md#coordinating-active-work>) says when the rest follow.
-The member takes one task with `take`, which already checks the task's generation and revision, so two machines cannot hold one task.
-When every ready and stopped task is already covered by a live member, and no ready task is withheld from this session, the wake opens the board's `uncovered` goal condition (a condition of a goal whose work is exhausted that no task covers) as work with its own credential, through the ordinary `work` request with the projected goal thread, basis and fixed key, then makes the selection read again and hands the new ready task to the member it starts. The key and the basis make a second machine's request replay or be refused, and the `work` operation rechecks coverage at commit for a `next-` key, so a condition becomes one task even when main opens it meanwhile under another key. `work` needs `create` on the goal and on its interpretation thread's target, and the board shows a condition only to a reader holding both, so a wake without `create` sees none and opens nothing while main's board still shows it; `opened` records an opened task, or the error of a race or lost reply, which the next wake's identical request replays.
+## From selection to release
+
+1. Under the slot root's wake lock, read [the narrow wake view](<../../crates/ac-worker/src/worker/Worker Contract.md#coordinating-active-work>) and recover finished slots even if the read failed.
+   An invalid read ends the wake as `unreadable`.
+   Return up to five finished conversation routes to main, ready tasks first, then read again after a successful return.
+2. Find stopped running sorties and eligible waits of this session that [no other turn covers](#what-a-live-slot-covers).
+   The server supplies unread messages, including corrections, and checks [prerequisites and grants](<../../crates/ac-worker/src/worker/Worker Contract.md#whose-authority>).
+   An eligible unread message may return until acknowledged.
+   The local cursor rotates among eligible sorties and reserves one place in each rotation for ready work when available.
+   A released prerequisite wait goes through selection for a new take.
+3. With no work to continue or take and no withheld work, an admitted wake can open one `uncovered` goal condition.
+   This requires `create` on the goal and its interpretation thread's target.
+   The ordinary `work` request uses the projected goal thread, basis and a fixed `next-` key.
+   The controller rechecks coverage at commit even if main used another key.
+   The wake records success or uncertainty in `opened` and refreshes selection after success.
+4. Choose an available CLI, claim a slot and read again before launch.
+   Recheck admission and require a continuation to remain eligible on the same sortie.
+   Otherwise, when ready work was available, use the first free candidate's `expected` basis for [take](../../crates/ac-worker/src/worker/cron_work.rs#take).
+   A failed or uncertain take starts no CLI and returns `take_failed`.
+   The next wake reads the journal to discover whether the take committed.
+5. Record the handed task, sortie, session and launch snapshot in the [slot marker](<Worker Records.md#inventory>).
+   The bootstrap registers its process group before starting the CLI.
+   The wake waits for registration or a ten-second deadline before releasing its lock.
+   The CLI uses a fresh context, reads and acknowledges this task's conversation, and reports or waits on that sortie without taking again.
+6. Bound the turn by four hours and apply the stall rule below.
+   Output stays in STATE outside the slot root.
+   At exit, check the slot again and return finished routes to main.
+   Running and waiting tasks retain their routes.
+
+Recovery checks boot identity, process group and worktree use before attempting release.
+Under the slot lock it verifies the current token, [preserves dirty or unreachable work](../../crates/ac-sessions/src/slots/preserve.rs#preserve) on a local `saved/*` branch and rechecks release conditions.
+If the index differs from HEAD, the first commit preserves the staged version before any separate worktree version.
+Recovery never pushes that branch.
+A slot stays held as `live` while in use, `kept` when preservation or release fails, or `unknown` when the evidence is unreadable or inconsistent.
+An unknown slot prevents the wake from assuming a sortie is unattended.
+The process observer requires Linux `/proc`.
+On other systems recorded cron slots remain unknown and a wake needing a new owner reports `unobservable`.
 
 ## Whether a wake may start a turn
 
@@ -47,16 +79,14 @@ Two cases stay weak: a non-dumpable process that an already running daemon (syst
 A turn that an earlier build launched by hand has no bit, so its detached non-dumpable child is not seen either.
 An untracked `.worker` folder does not keep a release from succeeding, as the [slot contract](<../../crates/ac-sessions/src/slots/Slot Contract.md>) already drops it.
 Once the turn's process group is proven empty, a process it left behind still holds the slot but covers no sortie.
-While the group may be alive, the slot covers the task the wake took before launch and every task whose journal sortie carries this turn's request-key prefix (`AC_CRON_OWNER`).
-The wake takes first, so a refusal or a lost reply is resolved by reading the journal again: a committed take is a running sortie, and a refused one is not. No local task list is replayed.
-A current journal sortie of the same standing session with no turn prefix is covered while it is fresh, for twenty minutes after its take, when it did not exist at launch: a turn that lost the variable or runs an older `ac` has that long to reach its handoff branch. A marker that names no journal sortie at all is unknown for coverage and covers every task until its process ends. Once the process is gone, the marker covers nothing.
-On one machine the first checkout after a first take came after about 16 seconds in the median and 898 seconds at most (2026-12-22).
-A take time that cannot be read counts as recent, and a tree whose branch cannot be read covers everything.
-A marker written by an earlier controller covers everything.
-The wake reads the board before the slot records, because a turn records a task before its take can appear on the board.
-
-Remaining limits: one wake hands over one stopped task, so several orphans take several wakes, and a turn that writes to the workspace without `ac workspace apply` after its first recorded write is not seen.
-A slot with a process that cannot be read and may be a turn's stays `unknown` and covers everything, even when its turn's group is already gone.
+While the group may be alive the marker covers its exact journal sortie and later takes carrying this turn's request-key prefix.
+A task name alone cannot extend that coverage to a new generation.
+For an unprefixed take by the same session absent from the launch snapshot, defer continuation for twenty minutes after the take.
+An unreadable take time counts as recent.
+This fallback covers a client that lost the marker environment or uses an older build.
+On one machine the first checkout after a first take came after about 16 seconds in the median and 898 seconds at most.
+A live marker without a sortie and an unknown observation conservatively cover every sortie.
+A wake hands over at most one sortie, so several abandoned turns need several wakes.
 
 ## Smaller alternative
 
@@ -89,14 +119,13 @@ Registering and granting need `manage`, so main or the commander does it once pe
 
 ## Recommendation
 
-Adopt A, first on one machine with Claude, then the same command on the other machines.
-What could change it: a CLI whose exit status cannot tell a limit from a failure (not yet provoked). The full board read grew to 25 MB gzip and 12 s on the production store by 2026-12-21, so the wake now uses the narrow selection read instead.
-Once real wakes have run, delete for the served CLIs: the input-field judgement and typed exit in `pass.rs`, the receiver busy inference and the name reservation. Nothing is deleted in the first piece.
+Use the timer and keep the window launcher until real wakes have been observed on both Linux and macOS.
+The narrow read avoids a full board transfer measured at 25 MB compressed and 12 seconds.
+Keep [CLI rotation and local limit deadlines](<Worker Records.md#inventory>) so a typed refusal leaves another CLI eligible.
 
 ## Acceptance
 
-A result that meets the written task and still violates the commander's words: wakes that run but leave a window, a process or a slot, or an agent that still needs main to assign it work.
-Observable: a ready task is taken, worked and reported with no human input, and afterwards `ac slot list` shows the slot free, no process of the turn remains and no window was opened.
-A mid-turn correction waits for the next wake, which is a loss against starting the next turn when a message arrives and is accepted by the commander's picture.
-Only Claude and Codex are served; Pi, OpenCode and agy follow once the first piece holds.
-agy needs `-p='PROMPT'`; `codex exec resume` does not carry the sandbox mode and has no `-s`, so pass it every turn with `-c sandbox_mode=MODE`.
+A ready task is taken, worked and reported without a human or a window.
+After the turn, check that no turn process remains, `ac slot list` shows a free slot and any saved work is recoverable locally.
+A correction can wait for the next wake.
+Exercise each [supported CLI](../../crates/ac-agents/src/agents/worker.rs#turn) before claiming coverage for it.

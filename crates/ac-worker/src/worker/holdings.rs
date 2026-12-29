@@ -20,6 +20,7 @@ enum Place {
 pub(super) struct Hold {
     pub owner: String,
     pub task: Option<String>,
+    turn: Option<(String, String)>,
     since: Option<i64>,
     place: Place,
 }
@@ -35,9 +36,9 @@ fn pid_live(pid: i32) -> bool {
     }
 }
 
-fn pane_live(files: &Path, record: Option<&Value>) -> bool {
-    let recorded = record
-        .and_then(|r| r["pid"].as_i64())
+fn pane_live(files: &Path, record: &Value) -> bool {
+    let recorded = record["pid"]
+        .as_i64()
         .and_then(|pid| i32::try_from(pid).ok());
     let agent = fs::read_to_string(files.join("agent"))
         .ok()
@@ -52,33 +53,30 @@ pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
             continue;
         };
-        let record = fs::read(slot_files::control(Path::new(tree))?.join("worker.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        let cron = owner.starts_with("cron2-");
-        let files = slot_files::control(Path::new(tree))?;
-        let live = cron || pane_live(&files, record.as_ref());
-        let mut tasks: Vec<Option<String>> = if cron {
-            cron_recovery::holding(slot).into_iter().map(Some).collect()
+        let (task, turn, since) = if owner.starts_with("cron2-") {
+            match cron_recovery::holding(slot) {
+                Some((task, Some(id))) => (None, Some((task, id)), None),
+                Some((task, None)) => (Some(task), None, None),
+                None => (None, None, None),
+            }
         } else {
-            Vec::new()
+            let files = slot_files::control(Path::new(tree))?;
+            let record: Value = fs::read(files.join("worker.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            let task = record["task"]
+                .as_str()
+                .filter(|_| pane_live(&files, &record));
+            (task.map(str::to_owned), None, record["started"].as_i64())
         };
-        if tasks.is_empty() {
-            let task = if live {
-                record
-                    .as_ref()
-                    .and_then(|r| r["task"].as_str().map(str::to_owned))
-            } else {
-                None
-            };
-            tasks.push(task);
-        }
-        found.extend(tasks.into_iter().map(|task| Hold {
+        found.push(Hold {
             owner: owner.to_owned(),
             task,
-            since: record.as_ref().and_then(|r| r["started"].as_i64()),
+            turn,
+            since,
             place: Place::Slot(slot["slot"].as_u64().unwrap_or_default()),
-        }));
+        });
     }
     Ok(found)
 }
@@ -95,6 +93,7 @@ fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
     held.extend(peers.into_iter().map(|peer| Hold {
         owner: peer.name,
         task: Some(peer.task),
+        turn: None,
         since: Some(peer.reserved_at),
         place: Place::Peer(peer.host),
     }));
@@ -114,7 +113,7 @@ pub fn held_saved(store: &Path) -> Result<Vec<HeldSince>> {
     let held = with_peers(store, &slots::peek()?)?;
     Ok(held
         .into_iter()
-        .map(|hold| (hold.owner, hold.task, hold.since))
+        .map(|h| (h.owner, h.task.or(h.turn.map(|(task, _)| task)), h.since))
         .collect())
 }
 
@@ -169,7 +168,10 @@ pub fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
     let read = slots::peek().and_then(|list| with_peers(store, &list));
     match read {
         Ok(held) => ready
-            .filter_map(|task| Some((task.id.clone(), hold(&held, &task.id)?)))
+            .filter_map(|task| {
+                let start = hold(&held, &task.id, task.current_sortie.as_deref())?;
+                Some((task.id.clone(), start))
+            })
             .collect(),
         Err(error) => ready
             .map(|task| (task.id.clone(), StartHold::unread(&error.to_string())))
@@ -177,13 +179,17 @@ pub fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
     }
 }
 
-fn hold(held: &[Hold], task: &str) -> Option<StartHold> {
+pub(super) fn hold(held: &[Hold], task: &str, current: Option<&str>) -> Option<StartHold> {
     let Hold {
         owner,
         since,
         place,
         ..
-    } = holder(held, task, true)?;
+    } = holder(held, task, true).or_else(|| {
+        let current = current?;
+        held.iter()
+            .find(|h| matches!(&h.turn, Some((id, s)) if id == task && s == current))
+    })?;
     let from = since.map_or(String::new(), |at| format!(" since {} UTC", until_text(at)));
     let (kind, who, next) = match place {
         Place::Peer(host) => (

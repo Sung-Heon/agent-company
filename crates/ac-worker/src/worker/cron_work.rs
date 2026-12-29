@@ -5,79 +5,46 @@ use std::path::Path;
 
 pub(super) const BEFORE_CLAIM: usize = 5;
 
-const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so take one ready task listed below (or continue one that stopped), reading it with `ac workspace task` and never the whole workspace with `show`, carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
-
 pub(super) struct Turn<'a> {
     pub ac: &'a Path,
     pub endpoint: &'a str,
     pub key: &'a Path,
     pub scratch: &'a str,
-    pub stopped: Option<&'a Stopped>,
-    pub tasks: &'a [String],
+    pub stopped: &'a Stopped,
     pub not_now: &'a [String],
 }
 
 pub(super) fn prompt(turn: &Turn) -> String {
-    let Turn {
-        ac,
-        endpoint,
-        key,
-        scratch,
-        stopped,
-        tasks,
-        not_now,
-    } = turn;
-    let (opening, resume) = match stopped {
-        Some(Stopped {
-            task,
-            sortie,
-            handoff: branch,
-            continues,
-            ..
-        }) => (
-            LINE.replace(
-                "no task is assigned, so take one ready task listed below (or continue one that stopped)",
-                "the wake already took this turn's task",
-            ),
-            format!(
-                "First work on task {task} with its existing sortie {sortie} {}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again or any other task.",
-                continues.as_ref().map_or_else(
-                    || format!("from the saved commits of its handoff branch {branch}"),
-                    |saved| format!(
-                        "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}; if origin lacks it, wait and say so"
-                    )
-                )
-            ),
+    let Stopped {
+        task,
+        sortie,
+        handoff: branch,
+        continues,
+        ..
+    } = turn.stopped;
+    let start = match continues {
+        Some(saved) => format!(
+            "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}; if origin lacks it, wait and say so"
         ),
-        None => (
-            LINE.replace(" (or continue one that stopped)", ""),
-            "Take only a ready task. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting.".to_owned(),
+        None => format!(
+            "on its handoff branch {branch}. Continue from its tip if it exists, otherwise create it"
         ),
-    };
-    let (takeable, instructions) = if stopped.is_some() {
-        (
-            "none: the wake already took this turn's task".to_owned(),
-            "Do not take another task.".to_owned(),
-        )
-    } else {
-        (
-            format!(
-                "best first by the shared selection (first {} of {}): {}",
-                tasks.len().min(8),
-                tasks.len(),
-                listed(tasks)
-            ),
-            "A listed released wait is ready too. Take a task with `ac workspace apply` from this checkout. When its receipt has `continues`, do what that says first.".to_owned(),
-        )
     };
     format!(
-        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Takeable now, {takeable}. {instructions} Not takeable now, so do not take: {}. If a take is refused, read `{} workspace select {endpoint} {}` again and take its first candidate.",
-        ac.display(),
-        key.display(),
-        listed(not_now),
-        ac.display(),
-        key.display(),
+        "Use the member skill (.agents/skills/member/SKILL.md in this checkout). Takeable now, none: the wake already took this turn's task. Do not take it again or any other task.\n\
+         AC is `{}`, ENDPOINT is `{}` and KEY is {}. Keep all workspace request files and other temporary files in `{}`.\n\
+         First work on task {task} with its existing sortie {sortie} {start}. If another checkout holds the branch, use a detached HEAD at the chosen commit and push HEAD:refs/heads/{branch}. Other members share your session name. Keep commits and pushes confined to this handoff.\n\
+         Read its full conversation with `ac workspace task`, never the whole workspace with `show`. Acknowledge each incoming current digest, report or wait with that sortie, then end your turn. Leave every other running or waiting task alone. Not takeable now, so do not take: {}.",
+        turn.ac.display(),
+        turn.endpoint,
+        turn.key.display(),
+        turn.scratch,
+        listed(turn.not_now),
     )
+}
+
+fn rows(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
 }
 
 pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
@@ -85,10 +52,7 @@ pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
         return Vec::new();
     };
     let tasks = board["journal"]["tasks"].as_array();
-    let mut held: Vec<(bool, String, u64)> = board["threads"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let mut held: Vec<(bool, String, u64)> = rows(&board["threads"])
         .filter(|thread| thread["session"] == actor && thread["target"]["kind"] == "task")
         .filter_map(|thread| {
             let task = tasks?
@@ -130,7 +94,7 @@ pub(super) fn give_back(
     Ok((threads.len() - refused.len(), refused))
 }
 
-pub(super) fn listed(rows: &[String]) -> String {
+fn listed(rows: &[String]) -> String {
     match rows {
         [] => "none".to_owned(),
         _ => rows[..rows.len().min(8)].join(", "),
@@ -179,10 +143,7 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
 }
 
 pub(super) fn sorties(board: &Value) -> Vec<String> {
-    board["journal"]["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    rows(&board["journal"]["tasks"])
         .filter(|task| task["state"]["phase"] == "running" || task["state"]["phase"] == "waiting")
         .filter_map(|task| task["current_sortie"].as_str().map(str::to_owned))
         .collect()
@@ -194,7 +155,6 @@ pub(super) struct Stopped {
     pub(super) sortie: String,
     pub(super) handoff: String,
     pub(super) fresh: bool,
-    pub(super) unread: Vec<String>,
     pub(super) continues: Option<String>,
 }
 
@@ -211,10 +171,7 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();
     };
-    board["journal"]["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    rows(&board["journal"]["tasks"])
         .filter_map(|task| {
             let phase = task["state"]["phase"].as_str()?;
             let id = task["id"].as_str()?;
@@ -222,64 +179,35 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
             let routed = board["threads"].as_array()?.iter().any(|t| {
                 t["target"]["kind"] == "task" && t["target"]["id"] == id && t["session"] == actor
             });
-            let unread: Vec<String> = task["unread"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|id| id.as_str().map(str::to_owned))
-                .collect();
+            let unread = rows(&task["unread"]).any(Value::is_string);
             let taken = task["sorties"]
                 .as_array()?
                 .iter()
                 .find(|s| s["id"] == sortie && s["owner"] == actor)?;
             let (running, waiting) = (phase == "running", phase == "waiting");
-            let resumes = generated::cron_resume(running, waiting, !unread.is_empty());
+            let resumes = generated::cron_resume(running, waiting, unread);
             (routed && resumes && task["works"] != false).then(|| Stopped {
                 task: id.to_owned(),
                 sortie: sortie.to_owned(),
                 handoff: super::handoff_branch(actor, id),
                 fresh: fresh(&taken["recorded_at"], time::OffsetDateTime::now_utc()),
-                unread,
                 continues: task["continues"].as_str().map(str::to_owned),
             })
         })
         .collect()
 }
 
+fn blocked(board: &Value) -> impl Iterator<Item = &Value> {
+    rows(&board["selection"])
+        .filter(|row| row["candidate"] != true && crate::next_work::unstarted(row))
+}
+
 pub(super) fn withheld(board: &Value) -> bool {
-    board["selection"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|row| row["candidate"] != true && crate::next_work::unstarted(row))
+    blocked(board).next().is_some()
 }
 
-fn text(row: &Value, key: &str) -> String {
-    row[key].as_str().unwrap_or("").to_owned()
-}
-
-fn shown(row: &Value) -> String {
-    format!(
-        "{} ({}, {}{})",
-        text(row, "task"),
-        text(row, "ground"),
-        text(row, "repository"),
-        if row["phase"] == "waiting" {
-            ", released wait"
-        } else {
-            ""
-        }
-    )
-}
-
-pub(super) fn candidates(board: &Value) -> Vec<Value> {
-    board["selection"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| row["candidate"] == true)
-        .cloned()
-        .collect()
+pub(super) fn candidates(board: &Value) -> impl Iterator<Item = &Value> {
+    rows(&board["selection"]).filter(|row| row["candidate"] == true)
 }
 
 pub(super) fn take(
@@ -287,13 +215,13 @@ pub(super) fn take(
     actor: &str,
     endpoint: &str,
     key: &Path,
-    row: Option<Value>,
+    row: Option<&Value>,
 ) -> Result<Option<Stopped>> {
     let Some(row) = row else {
         return Ok(None);
     };
     let task = row["task"].as_str().ok_or("Selection row has no task")?;
-    let expected = row["expected"].clone();
+    let expected = &row["expected"];
     if !expected.is_object() {
         return Err("Selection row carries no take basis; update the server".into());
     }
@@ -303,38 +231,34 @@ pub(super) fn take(
         "command":{"operation":"take","task":task,"expected":expected}});
     let credential = key.to_str().ok_or("Invalid credential path")?;
     let receipt = super::wake_files::apply_as(Some(owner), endpoint, credential, None, &request)?;
-    let sortie = receipt["result"]["key"]
+    let result = &receipt["result"];
+    let sortie = result["key"].as_str().ok_or("Take receipt has no sortie")?;
+    let continues = result["continues_commit"]
         .as_str()
-        .ok_or("Take receipt has no sortie")?
-        .to_owned();
+        .filter(|id| !id.trim().is_empty());
+    if !result["continues"].is_null() && continues.is_none() {
+        return Err("Take receipt lacks the saved commit. Update the server.".into());
+    }
     Ok(Some(Stopped {
         task: task.to_owned(),
-        sortie,
+        sortie: sortie.to_owned(),
         handoff: super::handoff_branch(actor, task),
         fresh: true,
-        unread: Vec::new(),
-        continues: row["continues"].as_str().map(str::to_owned),
+        continues: continues.map(str::to_owned),
     }))
 }
 
-pub(super) fn ready(board: &Value) -> (Vec<String>, Vec<String>) {
-    let takeable = candidates(board).iter().map(shown).collect();
-    let not_now = board["selection"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| row["candidate"] != true && crate::next_work::unstarted(row))
+pub(super) fn ready(board: &Value) -> (usize, Vec<String>) {
+    let not_now = blocked(board)
         .map(|row| {
-            let codes: Vec<String> = row["blocked"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|b| text(b, "code"))
+            let task = row["task"].as_str().unwrap_or_default();
+            let codes: Vec<_> = rows(&row["blocked"])
+                .filter_map(|b| b["code"].as_str())
                 .collect();
-            format!("{} ({})", text(row, "task"), codes.join(", "))
+            format!("{task} ({})", codes.join(", "))
         })
         .collect();
-    (takeable, not_now)
+    (candidates(board).count(), not_now)
 }
 
 #[cfg(test)]
@@ -383,33 +307,37 @@ mod tests {
         crate::test_child::in_a_child(|root| {
             let key = root.join("w.key");
             std::fs::write(&key, "w:secret").unwrap();
-            let body = json!({"result":{"key":"ws-sortie"}}).to_string();
-            let (base, requests) = crate::test_http::serve(vec![(500, "no".into()), (200, body)]);
+            let mut receipt = json!({"result":{"key":"ws-sortie","continues":"fetch saved"}});
+            let incomplete = receipt.to_string();
+            receipt["result"]["continues_commit"] = json!("saved");
+            let (base, requests) = crate::test_http::serve(vec![
+                (500, "no".into()),
+                (200, receipt.to_string()),
+                (200, incomplete),
+            ]);
             let endpoint = format!("{base}/agent-company");
-            let row = json!({"task":"ws-t","expected":{"mission_revision":1,"revision":1,"generation":1}});
+            let row = json!({"task":"ws-t","expected":{"mission_revision":1,"revision":1,"generation":1},"continues":"stale"});
             let owner = "cron2-b:1:test";
-            assert!(
-                take(owner, "cron", &endpoint, &key, None)
-                    .unwrap()
-                    .is_none()
-            );
-            assert!(take(owner, "cron", &endpoint, &key, Some(row.clone())).is_err());
-            let taken = take(owner, "cron", &endpoint, &key, Some(row))
-                .unwrap()
-                .unwrap();
+            let attempt = |candidate| take(owner, "cron", &endpoint, &key, candidate);
+            assert!(attempt(None).unwrap().is_none());
+            assert!(attempt(Some(&row)).is_err());
+            let taken = attempt(Some(&row)).unwrap().unwrap();
             assert_eq!(taken.sortie, "ws-sortie");
+            assert_eq!(taken.continues.as_deref(), Some("saved"));
+            let error = take("other", "cron", &endpoint, &key, Some(&row)).unwrap_err();
+            assert!(error.to_string().contains("lacks the saved commit"));
             let requests = requests.lock().unwrap();
-            let keys: Vec<String> = requests
-                .iter()
-                .map(|request| {
-                    let body = request.split("\r\n\r\n").nth(1).unwrap();
-                    let request: Value = serde_json::from_str(body).unwrap();
-                    assert_eq!(request["command"]["task"], "ws-t");
-                    request["key"].as_str().unwrap().to_owned()
-                })
-                .collect();
-            assert_eq!(keys[0], keys[1]);
-            assert!(keys[0].starts_with(&super::super::wake_files::prefix(owner)));
+            let parse = |http: &str| {
+                let (_, body) = http.split_once("\r\n\r\n").unwrap();
+                serde_json::from_str::<Value>(body).unwrap()
+            };
+            assert_eq!(requests.len(), 3);
+            let first = parse(&requests[0]);
+            assert_eq!(first, parse(&requests[1]));
+            assert_eq!(first["command"]["task"], "ws-t");
+            assert_eq!(first["command"]["expected"], row["expected"]);
+            let prefix = super::super::wake_files::prefix(owner);
+            assert!(first["key"].as_str().unwrap().starts_with(&prefix));
         });
     }
 
@@ -433,17 +361,12 @@ mod tests {
                 "blocked": [{"code": "thread_held"}]},
             {"task": "c", "candidate": false, "phase": "running", "blocked": [{"code": "phase"}]},
         ]});
-        let (takeable, not_now) = ready(&board);
-        assert_eq!(
-            takeable,
-            [
-                "b (recovery, ac)",
-                "d (goal, ac)",
-                "w (recovery, ac, released wait)"
-            ]
-        );
+        let (count, not_now) = ready(&board);
+        assert_eq!(count, 3);
+        let expected = &board["selection"].as_array().unwrap()[..3];
+        assert!(candidates(&board).eq(expected));
         assert_eq!(not_now, ["h (thread_held)"]);
         let phase_only = json!({"journal": {"tasks": [{"id": "x", "state": {"phase": "ready"}}]}});
-        assert!(ready(&phase_only).0.is_empty());
+        assert_eq!(ready(&phase_only).0, 0);
     }
 }

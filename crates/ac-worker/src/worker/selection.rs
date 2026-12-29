@@ -293,8 +293,6 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
         .into_iter()
         .flatten()
         .max_by_key(|at| millis(at));
-        let mission_revision = task.revisions.last().map_or(1, |r| r.mission_revision);
-        let expected = task.basis(mission_revision);
         let remaining = work.map(|w| {
             w.conditions
                 .iter()
@@ -306,8 +304,7 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
             "title": revision.map_or("", |r| r.title.as_str()),
             "repository": repository,
             "phase": task.state.phase,
-            "expected": expected,
-            "continues": task.saved_commit(),
+            "expected": revision.map(|r| task.basis(r.mission_revision)),
             "candidate": candidate,
             "rank": rank,
             "ground": GROUNDS[rank.min(3) as usize],

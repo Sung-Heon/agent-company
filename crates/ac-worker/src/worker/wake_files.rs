@@ -59,8 +59,12 @@ pub(super) fn prefix(owner: &str) -> String {
 
 fn prefixed(owner: Option<&str>, request: &Value) -> Value {
     let mut request = request.clone();
-    if let Some(owner) = owner {
-        let key = request["key"].as_str().unwrap_or_default();
+    if let Some(owner) = owner
+        && request["command"]["operation"] == "take"
+        && let Some(key) = request["key"].as_str()
+        && key.len() <= 96
+        && crate::journal::store::validate_key(key).is_ok()
+    {
         let prefix = prefix(owner);
         let joined = format!("{prefix}{key}");
         request["key"] = if joined.len() <= 96 {
@@ -105,7 +109,14 @@ fn a_turn_prefix_is_stable_and_keeps_keys_within_the_workspace_limit() {
     assert_eq!(first, prefixed(Some(&owner), &request));
     assert!(first["key"].as_str().unwrap().starts_with(&prefix(&owner)));
     assert_ne!(first["key"], prefixed(Some(&other), &request)["key"]);
-    let long = json!({"key":"k".repeat(96)});
+    let comment = json!({"key":"retry", "command":{"operation":"comment"}});
+    assert_eq!(prefixed(Some(&owner), &comment), comment);
+    let mut long = request.clone();
+    for key in [String::new(), "k".repeat(97), "bad key".to_string()] {
+        long["key"] = key.into();
+        assert_eq!(prefixed(Some(&owner), &long), long);
+    }
+    long["key"] = "k".repeat(96).into();
     assert!(prefixed(Some(&owner), &long)["key"].as_str().unwrap().len() <= 96);
     assert_eq!(prefixed(None, &request), request);
 }

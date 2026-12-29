@@ -2,28 +2,36 @@ use super::git::git;
 use crate::slots::Result;
 use std::path::Path;
 
-pub fn preserve(tree: &Path, name: &str) -> Result<Option<String>> {
+pub(super) fn preserve(tree: &Path, name: &str) -> Result<String> {
+    if super::tree_has_tracked_worker(tree)? {
+        return Err("Cannot preserve a tree with tracked .worker files".into());
+    }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
     let branch = format!("saved/{name}-{stamp}");
-    git(tree, &["checkout", "--quiet", "-B", &branch])?;
-    git(tree, &["add", "-A", "--", ".", ":(exclude).worker"])?;
-    let message = format!("Preserve unsaved work of {name}");
-    git(
-        tree,
-        &[
+    let index = git(tree, &["write-tree"])?;
+    let head = git(tree, &["rev-parse", "HEAD^{tree}"])?;
+    let local = |args: &[&str]| {
+        let config = [
+            "-c",
+            "core.hooksPath=/dev/null",
             "-c",
             "user.name=ac",
             "-c",
             "user.email=ac@localhost",
-            "commit",
-            "--quiet",
-            "--no-verify",
-            "--allow-empty",
-            "-m",
-            &message,
-        ],
-    )?;
-    Ok(Some(branch))
+        ];
+        git(tree, &[config.as_slice(), args].concat())
+    };
+    local(&["checkout", "--quiet", "-b", &branch])?;
+    let message = format!("Preserve unsaved work of {name}");
+    let commit = || local(&["commit", "--quiet", "--allow-empty", "-m", &message]);
+    if index != head {
+        commit()?;
+    }
+    git(tree, &["add", "-A", "--", ".", ":(exclude).worker"])?;
+    if index == head || git(tree, &["write-tree"])? != index {
+        commit()?;
+    }
+    Ok(branch)
 }

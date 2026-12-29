@@ -12,17 +12,16 @@ fn a_reused_slot_shows_only_its_present_claim() {
     in_a_child(|root| {
         repository(root);
         let _guard = lock().unwrap();
-        let cron = owner(ac_agents::worker::TURNS[0].name).unwrap();
+        let cli = ac_agents::worker::TURNS[0].name;
+        let cron = owner(cli).unwrap();
         let claim = |owner: &str| {
             let claim = slots::claim(&root.join("repo"), owner, "HEAD").unwrap();
             let field = |name: &str| claim[name].as_str().unwrap().to_owned();
             (std::path::PathBuf::from(field("tree")), field("token"))
         };
-        let tasks = || {
-            let list = slots::list().unwrap();
-            let held = holdings::in_slots(&list).unwrap();
-            held.into_iter().map(|slot| slot.task).collect::<Vec<_>>()
-        };
+        let held = || holdings::in_slots(&slots::list().unwrap()).unwrap();
+        let tasks = || held().into_iter().map(|slot| slot.task).collect::<Vec<_>>();
+        let covers = |task, sortie| holdings::hold(&held(), task, Some(sortie)).is_some();
         let mut turn = std::process::Command::new("sleep")
             .arg("60")
             .current_dir("/")
@@ -37,7 +36,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
                 tree,
                 token,
                 &cron,
-                Some((task, sortie, "cron")),
+                (task, sortie, "cron"),
                 &[],
                 Path::new("/dev/null"),
             )
@@ -49,16 +48,28 @@ fn a_reused_slot_shows_only_its_present_claim() {
 
         let (tree, token) = claim(&cron);
         begin(&tree, &token, "old", "s1");
-        assert_eq!(tasks(), [some("old")]);
+        assert!(covers("old", "s1"));
+        assert!(!covers("old", "s2"));
+        assert!(holdings::hold(&held(), "old", None).is_none());
+        assert!(!holdings::already_held(&held(), "old", true));
         let row = member();
-        assert!(row.agent.is_some());
+        assert_eq!(row.agent.as_deref(), Some(cli));
         assert_eq!(
             (row.name, row.task, row.sortie),
             (None, some("old"), some("s1")),
             "a wake is known by its turn, not by its slot owner"
         );
         slots::release(&token, true).unwrap();
+        let stale = token;
         let (_, token) = claim("window");
+        std::fs::write(tree.join("new-work"), "keep this").unwrap();
+        assert!(slots::release_preserving(&stale, "old").is_err());
+        assert_eq!(slots::uncommitted(&tree).unwrap(), "?? new-work");
+        assert!(
+            slots::line(&tree, &["branch", "--list", "saved/*"])
+                .unwrap()
+                .is_empty()
+        );
         std::fs::create_dir_all(tree.join(".worker")).unwrap();
         std::fs::write(
             tree.join(".worker/worker.json"),
@@ -90,22 +101,22 @@ fn a_reused_slot_shows_only_its_present_claim() {
         slots::release(&token, true).unwrap();
         let (tree, token) = claim(&cron);
         begin(&tree, &token, "next", "s2");
-        assert_eq!(tasks(), [some("next")]);
+        assert!(covers("next", "s2"));
         let current = std::fs::read(marker(&tree).unwrap()).unwrap();
         std::fs::write(
             marker(&tree).unwrap(),
             json!({"token":"0.0","owner":cron,"handed":"old","sortie":"s1"}).to_string(),
         )
         .unwrap();
-        assert_eq!(tasks(), [None], "an earlier claim's marker names nothing");
+        assert!(!covers("old", "s1"), "the old claim is gone");
         assert_eq!((member().task, member().sortie), (None, None));
         std::fs::write(marker(&tree).unwrap(), current).unwrap();
         turn.kill().unwrap();
         turn.wait().unwrap();
-        assert_eq!(tasks(), [None], "an ended turn holds no task");
+        assert!(!covers("next", "s2"), "an ended turn holds no task");
         let recorded = group_file(&tree).unwrap();
         std::fs::write(&recorded, "unreadable").unwrap();
-        assert_eq!(tasks(), [some("next")], "unknown process state stays held");
+        assert!(covers("next", "s2"), "unknown process state stays held");
         std::fs::write(&recorded, group.to_string()).unwrap();
         assert_eq!(recover().unwrap().released, [token]);
         for file in [progress_file, marker, group_file] {

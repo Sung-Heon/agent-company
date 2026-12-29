@@ -8,116 +8,72 @@ use std::{collections::BTreeSet, fs, path::Path};
 pub(super) fn lock() -> Result<FileLock> {
     let root = slots::root()?;
     fs::create_dir_all(&root)?;
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(root.join("cron.lock"))?;
-    Ok(FileLock::wait(file)?)
+    Ok(FileLock::wait(fs::File::create(root.join("cron.lock"))?)?)
 }
 
-pub(super) fn holding(slot: &Value) -> BTreeSet<String> {
-    let tasks: BTreeSet<String> = wake_files::record(slot)
-        .and_then(|record| record["handed"].as_str().map(str::to_owned))
-        .into_iter()
-        .collect();
-    let live = turn(slot)
-        .and_then(|(boot, _, group)| ended(&Host, &boot, group))
-        .map(|(_, _, gone)| !gone)
-        .unwrap_or(true);
-    if tasks.is_empty() || live {
-        tasks
-    } else {
-        BTreeSet::new()
-    }
+pub(super) fn holding(slot: &Value) -> Option<(String, Option<String>)> {
+    let record = wake_files::record(slot)?;
+    let task = record["handed"].as_str()?;
+    let gone = turn(slot)
+        .and_then(|turn| ended(&Host, turn.boot, turn.group))
+        .is_ok_and(|(_, _, gone)| gone);
+    (!gone).then(|| {
+        (
+            task.to_owned(),
+            record["sortie"].as_str().map(str::to_owned),
+        )
+    })
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Cover {
     pub unknown: bool,
-    pub(super) tracked: bool,
-    pub(super) named: BTreeSet<String>,
+    pub(super) sortie: Option<String>,
     pub(super) before: BTreeSet<String>,
-    pub(super) owner: String,
-    pub(super) handed: Option<String>,
+    pub(super) prefix: String,
     pub(super) actor: Option<String>,
 }
 
 impl Cover {
-    pub(super) fn covers(&self, stopped: &Stopped) -> bool {
-        super::generated::cron_covers(
-            false,
-            self.tracked,
-            self.named.contains(&stopped.task),
-            false,
-            !self.before.contains(&stopped.sortie),
-            stopped.fresh,
-        )
-    }
-
-    fn read(slot: &Value) -> Self {
-        let mut cover = Cover {
-            owner: slot["owner"].as_str().unwrap_or_default().to_owned(),
-            ..Cover::default()
-        };
-        let Some(record) = wake_files::record(slot) else {
-            return cover;
-        };
-        cover.tracked = record["sortie"].is_string();
-        cover.before = record["before"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|sortie| sortie.as_str().map(str::to_owned))
-            .collect();
-        cover.handed = record["handed"].as_str().map(str::to_owned);
-        cover.actor = record["actor"].as_str().map(str::to_owned);
-        cover.named = cover.handed.clone().into_iter().collect();
-        cover
-    }
-
-    fn observe(&mut self, board: &Value) {
-        let prefix = format!("ws-{}", wake_files::prefix(&self.owner));
-        for task in board["journal"]["tasks"].as_array().into_iter().flatten() {
-            let current = task["current_sortie"].as_str();
-            for sortie in task["sorties"].as_array().into_iter().flatten() {
-                if !sortie["id"]
-                    .as_str()
-                    .is_some_and(|id| id.starts_with(&prefix))
-                {
-                    continue;
-                }
-                self.tracked = true;
-                if current == sortie["id"].as_str()
-                    && let Some(id) = task["id"].as_str()
-                {
-                    self.named.insert(id.to_owned());
-                }
-            }
-        }
-        if let Some(handed) = &self.handed {
-            let current = board["journal"]["tasks"]
+    fn read(record: &Value) -> Self {
+        let owner = record["owner"].as_str().unwrap_or_default();
+        Self {
+            sortie: record["sortie"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            actor: record["actor"].as_str().map(str::to_owned),
+            prefix: format!("ws-{}", wake_files::prefix(owner)),
+            before: record["before"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|task| task["id"] == handed.as_str());
-            let Some(task) = current else {
-                return;
-            };
-            let sortie = task["current_sortie"].as_str();
-            let owned = sortie.is_some()
-                && task["sorties"].as_array().into_iter().flatten().any(|s| {
-                    Some(s["id"].as_str()) == Some(sortie)
-                        && self
-                            .actor
-                            .as_deref()
-                            .is_none_or(|actor| s["owner"] == actor)
-                });
-            if !owned {
-                self.named.remove(handed);
-            }
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect(),
+            unknown: false,
         }
+    }
+
+    fn names(&self, sortie: &str) -> bool {
+        self.sortie.as_deref() == Some(sortie)
+            || (!self.before.contains(sortie) && sortie.starts_with(&self.prefix))
+    }
+
+    fn covers(&self, stopped: &Stopped, actor: &Value) -> bool {
+        super::generated::cron_covers(
+            false,
+            self.sortie.is_some(),
+            self.names(&stopped.sortie),
+            stopped
+                .sortie
+                .strip_prefix("ws-c")
+                .and_then(|s| s.split_once('.'))
+                .is_some_and(|(turn, _)| {
+                    turn.len() == 16 && turn.bytes().all(|b| b.is_ascii_hexdigit())
+                }),
+            !self.before.contains(&stopped.sortie),
+            stopped.fresh && self.actor.as_deref().is_none_or(|owner| actor == owner),
+        )
     }
 }
 
@@ -160,11 +116,11 @@ pub(super) fn starting(
     tree: &Path,
     token: &str,
     owner: &str,
-    handed: Option<(&str, &str, &str)>,
+    handed: (&str, &str, &str),
     before: &[String],
     log: &Path,
 ) -> Result<()> {
-    starting_with(tree, token, owner, (handed, before), log, &Host)
+    starting_with(tree, token, owner, (Some(handed), before), log, &Host)
 }
 
 fn starting_with(
@@ -188,16 +144,10 @@ fn starting_with(
     let staged = path.with_extension("new");
     let mut file = fs::File::create(&staged)?;
     use std::io::Write;
-    let (task, sortie, actor) = match handed {
-        Some((task, sortie, actor)) => (Some(task), Some(sortie), Some(actor)),
-        None => (None, None, None),
-    };
-    write!(
-        file,
-        "{}",
-        json!({"token":token,"owner":owner,"boot":boot,"start":start,"phase":"starting",
-            "handed":task,"sortie":sortie,"actor":actor,"before":before,"log":log})
-    )?;
+    let record = json!({"token":token,"owner":owner,"boot":boot,"start":start,"phase":"starting",
+        "handed":handed.map(|h|h.0),"sortie":handed.map(|h|h.1),"actor":handed.map(|h|h.2),
+        "before":before,"log":log});
+    write!(file, "{record}")?;
     file.sync_all()?;
     fs::rename(staged, path)?;
     Ok(())
@@ -209,6 +159,7 @@ pub(super) fn spawned(tree: &Path, pid: u32) -> Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
 pub(super) struct Recovery {
     pub released: Vec<String>,
     pub saved: Vec<Value>,
@@ -220,30 +171,33 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    pub(super) fn observe(&mut self, board: &Value) {
-        for cover in &mut self.covers {
-            cover.observe(board);
-        }
-    }
-
-    pub(super) fn quiet(&self, stopped: &Stopped) -> bool {
+    pub(super) fn quiet(&self, stopped: &Stopped, actor: &Value) -> bool {
         let covered = |unknown| {
             self.covers
                 .iter()
-                .any(|c| c.unknown == unknown && c.covers(stopped))
+                .any(|c| c.unknown == unknown && c.covers(stopped, actor))
         };
         super::generated::cron_quiet(covered(false), covered(true))
     }
 
     pub(super) fn free(&self, board: &Value) -> Value {
+        let unknown = self.covers.iter().any(|c| c.sortie.is_none());
+        let held: BTreeSet<_> = board["journal"]["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|task| {
+                let current = task["current_sortie"].as_str()?;
+                self.covers
+                    .iter()
+                    .any(|c| c.names(current))
+                    .then_some(task["id"].as_str()?)
+            })
+            .collect();
         let mut free = board.clone();
         for row in free["selection"].as_array_mut().into_iter().flatten() {
             let task = row["task"].as_str().unwrap_or_default();
-            let held = self
-                .covers
-                .iter()
-                .any(|c| !c.tracked || c.named.contains(task));
-            if held && row["candidate"] == true {
+            if row["candidate"] == true && (unknown || held.contains(task)) {
                 row["candidate"] = false.into();
                 row["blocked"] = json!([{"code": "start_held"}]);
             }
@@ -257,7 +211,7 @@ const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
 #[derive(Debug, PartialEq)]
 pub(super) enum Disposition {
     Released { saved: Option<String> },
-    Live { pending: bool, gone: bool },
+    Live { pending: bool, cover: Option<Cover> },
     Kept(String),
     Unknown(String),
 }
@@ -275,17 +229,18 @@ pub(super) fn settle(token: &str) -> Result<Disposition> {
 
 fn settle_with(token: &str, observe: &dyn Observe) -> Result<Disposition> {
     let inventory = slots::list()?;
-    let slot = inventory["slots"]
+    let found = cron_slots(&inventory)?.find(|slot| slot["token"] == token);
+    Ok(found.map_or(Disposition::Released { saved: None }, |slot| {
+        dispose(slot, observe)
+    }))
+}
+
+fn cron_slots(inventory: &Value) -> Result<impl Iterator<Item = &Value>> {
+    Ok(inventory["slots"]
         .as_array()
         .ok_or("Slot list is unreadable")?
         .iter()
-        .find(|slot| slot["token"] == token);
-    Ok(
-        match slot.and_then(|slot| Some((slot, slot["owner"].as_str()?))) {
-            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, observe),
-            _ => Disposition::Released { saved: None },
-        },
-    )
+        .filter(|s| s["owner"].as_str().is_some_and(|o| o.starts_with("cron2-"))))
 }
 
 pub(super) fn recover() -> Result<Recovery> {
@@ -294,22 +249,8 @@ pub(super) fn recover() -> Result<Recovery> {
 
 fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
     let inventory = slots::list()?;
-    let mut recovery = Recovery {
-        released: Vec::new(),
-        saved: Vec::new(),
-        held: Vec::new(),
-        live: 0,
-        unknown: 0,
-        pending: 0,
-        covers: Vec::new(),
-    };
-    for slot in inventory["slots"]
-        .as_array()
-        .ok_or("Slot list is unreadable")?
-    {
-        if !(slot["owner"].as_str()).is_some_and(|owner| owner.starts_with("cron2-")) {
-            continue;
-        }
+    let mut recovery = Recovery::default();
+    for slot in cron_slots(&inventory)? {
         let token = slot["token"].as_str().unwrap_or("unknown");
         match dispose(slot, observe) {
             Disposition::Released { saved } => {
@@ -320,11 +261,11 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
                         .push(json!({"token": token, "branch": branch}));
                 }
             }
-            Disposition::Live { pending, gone } => {
+            Disposition::Live { pending, cover } => {
                 recovery.live += 1;
-                recovery.pending += usize::from(pending && !gone);
-                if !gone {
-                    recovery.covers.push(Cover::read(slot));
+                if let Some(cover) = cover {
+                    recovery.pending += usize::from(pending);
+                    recovery.covers.push(cover);
                 }
                 recovery.held.push(
                     json!({"token": token, "state": "live", "reason": "still has a live process"}),
@@ -370,7 +311,16 @@ fn busy(
     Ok((!super::generated::cron_release(group_busy, tree_busy), gone))
 }
 
-fn turn(slot: &Value) -> Result<(String, u64, Option<i32>)> {
+struct Turn<'a> {
+    token: &'a str,
+    tree: &'a Path,
+    boot: &'a str,
+    start: u64,
+    group: Option<i32>,
+    record: Value,
+}
+
+fn turn(slot: &Value) -> Result<Turn<'_>> {
     let owner = slot["owner"].as_str().ok_or("Cron slot has no owner")?;
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
@@ -416,50 +366,46 @@ fn turn(slot: &Value) -> Result<(String, u64, Option<i32>)> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
-    Ok((boot.to_owned(), start, process_group))
+    Ok(Turn {
+        token,
+        tree,
+        boot,
+        start,
+        group: process_group,
+        record,
+    })
 }
 
 fn recover_slot(slot: &Value, observe: &dyn Observe) -> Result<Disposition> {
-    let (boot, start, process_group) = turn(slot)?;
-    let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
-    let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
-    let path = wake_files::marker(tree)?;
-    let (held, gone) = busy(observe, tree, &boot, start, process_group)?;
+    let Turn {
+        token,
+        tree,
+        boot,
+        start,
+        group,
+        record,
+    } = turn(slot)?;
+    let (held, gone) = busy(observe, tree, boot, start, group)?;
     if held {
-        let taken = wake_files::record(slot)
-            .and_then(|record| record["sortie"].as_str().map(str::to_owned))
-            .is_some();
-        let pending = !taken
-            && fs::metadata(&path)
+        let cover = (!gone).then(|| Cover::read(&record));
+        let pending = !record["sortie"].is_string()
+            && fs::metadata(wake_files::marker(tree)?)
                 .and_then(|meta| meta.modified())
                 .ok()
                 .and_then(|written| written.elapsed().ok())
                 .is_some_and(|age| age < PENDING);
-        return Ok(Disposition::Live { pending, gone });
+        return Ok(Disposition::Live { pending, cover });
     }
-    let name = wake_files::record(slot)
-        .and_then(|record| record["handed"].as_str().map(str::to_owned))
-        .unwrap_or_else(|| token.to_owned());
-    Ok(match release(token, tree, &format!("{name}-{token}")) {
-        Ok(saved) => Disposition::Released { saved },
-        Err(reason) => Disposition::Kept(reason.to_string()),
-    })
-}
-
-fn release(token: &str, tree: &Path, name: &str) -> Result<Option<String>> {
-    match slots::release(token, false) {
-        Ok(_) => {
-            wake_files::remove_all(tree)?;
-            Ok(None)
-        }
-        Err(first) => {
-            let saved = slots::preserve(tree, name)?;
-            slots::release(token, false)
-                .map_err(|second| format!("{first}; after preserving locally: {second}"))?;
-            wake_files::remove_all(tree)?;
-            Ok(saved)
-        }
-    }
+    let name = record["handed"].as_str().unwrap_or(token);
+    Ok(
+        match slots::release_preserving(token, &format!("{name}-{token}")) {
+            Ok(saved) => {
+                wake_files::remove_all(tree)?;
+                Disposition::Released { saved }
+            }
+            Err(reason) => Disposition::Kept(reason.to_string()),
+        },
+    )
 }
 
 #[cfg(test)]

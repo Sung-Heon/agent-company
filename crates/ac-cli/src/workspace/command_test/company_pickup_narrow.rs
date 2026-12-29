@@ -108,26 +108,26 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     assert!(!reads.lock().unwrap().is_empty());
 
     let (endpoint, reads) = recorded(&w.endpoint, false);
-    let output = wake(&endpoint)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
     let tree = root.join("slots/1/tree");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !tree.join("seen").exists() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    let run = |tag: &str| {
+        let child = wake(&endpoint)
+            .env(tag, "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !fs::read_to_string(tree.join("seen.env"))
+            .is_ok_and(|env| env.lines().any(|line| line == tag))
+        {
+            assert!(std::time::Instant::now() < deadline, "the turn never began");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        fs::write(tree.join("go"), "").unwrap();
+        crate::success(child.wait_with_output().unwrap())
+    };
+    let result = run("TEST_FIRST_WAKE");
     let prompt = fs::read_to_string(tree.join("seen")).unwrap();
-    fs::write(tree.join("go"), "").unwrap();
-    let output = output.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["act"], "ran", "{result}");
     assert_eq!(result["ready"], 0, "{result}");
     assert_eq!(result["ended"]["exit"], 7, "{result}");
@@ -137,8 +137,7 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     assert!(prompt.contains("Takeable now, none: the wake already took this turn's task."));
     assert_ne!(thread(&w, &finished)["session"], "worker-a");
     assert!(!reads.lock().unwrap().is_empty());
-    fs::write(&cli, "#!/bin/sh\necho again > seen\nexit 0\n").unwrap();
-    let full: Value = serde_json::from_slice(&wake(&endpoint).output().unwrap().stdout).unwrap();
+    let full = run("TEST_SECOND_WAKE");
     assert_eq!(full["act"], "ran", "{full}");
     assert_eq!(full["released"], true, "{full}");
     assert!(

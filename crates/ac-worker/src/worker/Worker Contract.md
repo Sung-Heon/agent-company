@@ -44,11 +44,18 @@ Counter writes and warning updates remain best effort across failures.
 Use the receiver's [workspace delivery](<../../../ac-delivery/src/delivery/Delivery Contract.md>) first.
 OpenCode cannot report a clear composer, so guarded tmux typing is refused for it: exit text, nudges and shortcuts (`queue`/`steer`) remain unavailable. A `pass` that finds its report or wait recorded types no exit for such a pane; it closes the pane through Overlord's close keys and writes the exit mark, so the window and slot are released on the next pass. Text left unsent in that composer is lost, and an exact restart still waits for a person. An idle registered OpenCode session on Linux started in standalone mode receives ac message deliveries through Overlord's pane `delivery: "prompt"` channel: Overlord checks the exact session, idle state and reported questions, then posts an idempotent queued prompt to the private `serve --stdio` server without touching the composer. A pane without that runtime channel keeps the guarded-input refusal. `ac worker list` shows `delivery` before start; false means no path on this host, null means the daemon did not report it.
 During active work the worker follows its prompt (in ac, the member skill) and reads corrections at explicit checkpoints using `ac workspace task`, then acknowledges each text with its session credential.
-A cron wake reads `GET /api/state?wake=true`, before it picks work, after it opens a task and after the turn: task phases and sorties, task conversation routes, the uncovered goal condition this session may open, and which of its waiting conversations hold a message it has not acknowledged in its latest text. Such a message starts a turn until the session acknowledges it. A candidate that [a live or unknown slot](<../../../../docs/design/Cron Wake.md#what-a-live-slot-covers>) may still be on is `start_held` in `not_now`.
+A cron wake reads `GET /api/state?wake=true` before selection, after returning routes or opening a task, after claiming a slot and after the turn.
+The server supplies task phases, sorties, conversation routes, the uncovered condition this session may open and unread messages for eligible waits.
+The wake can offer the same eligible unread message until the session acknowledges its current text.
+A candidate that [a live or unknown slot](<../../../../docs/design/Cron Wake.md#what-a-live-slot-covers>) may still cover is `start_held` in `not_now`.
+
 Each wake hands finished work back to main, one command for each conversation. It sends [at most five](cron_work.rs) before it claims a slot, ready work first because nobody else is started for it while it names this session, and the rest after the turn, or at once when no work waits for it, so a session that holds hundreds still starts. A wake that found work but no slot, no usable CLI or no way to observe its worker (`no_slot`, `no_cli`, `unobservable`) sends only those five. The controller refuses a session's own return of work it is running: the wake may have read the board before the session took that work again.
-The answer also carries the [selection rows](selection.rs#rows) `ac workspace select` computes for this session and, under `own`, its task routes, sorties and unread messages in the same shape, so both reads rank work alike. Members reading at once share the journal, conversations, grants and landing state; the rows are computed per session.
-An older cron ignores the added fields. A server without them leaves the wake `unreadable`: it starts and continues nothing and says to update the server.
-The answer carries no message text; an older controller ignores the query and answers with the whole snapshot, which holds the same facts.
+The server returns the same [selection rows](selection.rs#rows) as `ac workspace select`, including the current `expected` basis for a take.
+The session's routes, sorties and unread message IDs appear under `own` without message text.
+An invalid selection or ownership view leaves the wake `unreadable`.
+A missing claim basis or a take receipt without the required continuation data leaves it `take_failed`.
+Both outcomes prevent launch.
+
 This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
 
 For an authorized live handoff, inspect the target terminal and its bindings.
@@ -301,10 +308,28 @@ The same starter must repeat that `pass`, because the stored register and grant 
 The pass reserves the exit request in the slot before sending. Only an explicit refusal clears the reservation. A lost reply or interrupted send requires a pane check.
 Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
 A waiting task returns to ready only on a message in its own conversation from the commander or the current main whose [stored request comes after the wait](resume/asked.rs) in the shared request sequence. Times are never compared, the worker's own messages do not count, and a wait or message without a stored request returns nothing.
-The [resume tick](resume.rs) opens no window. It sends one `assign` without a session that names the exact wait and message. The task becomes ready, its conversation goes to main, and its earlier reports with their commits stay. A cron wake then takes it under the ordinary generation check, so one message never gives two workers the task, and it continues from the saved commit: the latest commit a wait or report of the task names, unless that report was accepted.
-Every way to take a task again reads one fact, [the saved commit](../../../ac-journal/src/journal/types.rs): the commit of the latest wait or report that names one, back to the last accepted report. A released wait, an answer, a repair, a rejection, a new assignment and a revision therefore all name it, and only acceptance or a newer commit ends it. It is read from those records each time and never stored. The task view shows it as `continues`. A launch prompt directs the worker to the successful [take receipt](../../../ac-cli/src/workspace/operations/take.rs) for the commit. Replayed reservations carry no checkout instruction for a particular commit. The receipt and a repeated take give the same instruction to fetch and check it out and to wait and say so when origin lacks it. The worker moves the checkout. A wake that continues its own sortie uses the tip of the handoff branch only when that tip contains the saved commit.
-A report or wait of a later sortie whose commit does not contain it is accepted, because a worker may discard a draft, and its text [ends with one line](../../../ac-cli/src/workspace/report_commit.rs) that says so.
-Nothing is returned while a slot is held in the name of the sortie's owner or for the task, or while a start for it is reserved. A cron slot counts for the task it was handed and for each task its turn's prefixed journal sorties name, until no process of that turn's group runs; one that ended and waits to be reaped does not count. While the group may be alive, or its record or this boot cannot be read, it still counts; after that, a slot kept for unsaved files or a process left in its tree holds no task. Releasing the slot still needs proof that no such process works there. The records of an earlier claim of the slot count for nothing. The tick checks this and the owner's grant under the launch lock, and the server refuses the `assign` when a newer wait or report replaced the answered one. This holds too when that worker cannot receive messages: a person ends its window first. A live session outside this controller's slots is not seen.
+The [resume tick](resume.rs) opens no window.
+It sends one `assign` without a session naming the exact wait and message.
+The task becomes ready, its conversation goes to main, and its earlier reports with their commits stay.
+A cron wake [takes it before launch](cron_work.rs#take) under the ordinary generation check.
+The CLI works on the returned sortie without another take.
+
+Every take reads [the saved commit](../../../ac-journal/src/journal/types.rs) from the latest wait or report that names one since the last acceptance.
+A released wait, an answer, a repair, a rejection, a new assignment and a revision preserve that starting point.
+The task view shows it as `continues`.
+The successful [take receipt](../../../ac-cli/src/workspace/operations/take.rs) supplies `continues` instructions and `continues_commit` for the wake's [prompt](cron_work.rs#prompt).
+A replayed reservation carries no checkout instruction.
+The member fetches the saved commit and waits with an explanation if origin lacks it.
+A wake may use the handoff branch tip only when it contains the saved commit.
+A later sortie may discard a draft, so a report or wait that names a commit without that ancestor remains valid and [ends with one line](../../../ac-cli/src/workspace/report_commit.rs) disclosing the change.
+
+The tick checks reservations, slot holds and the owner's grant under the launch lock.
+A recorded [cron turn](<../../../../docs/design/Cron Wake.md#what-a-live-slot-covers>) can hold its current sortie only while its process group may still run.
+A previous slot claim or a tree retained solely for unsaved work cannot hold a task.
+The server refuses the `assign` when a newer wait or report replaced the answered one.
+A held window still needs a person to end it if its worker cannot receive messages.
+A live session outside this controller's slots is not seen.
+
 A waiting task whose owner holds a `Company` work grant stays with that owner: its own [cron wake](<../../../../docs/design/Cron Wake.md>) continues the same sortie, and a turn there keeps the task waiting while it works. Revoke the grant of a machine that is gone, and the tick returns its answered waits. A wake continues a waiting sortie only while that grant lives and a running one only while its owner may work on the task, and it reads both again right before it starts the CLI.
 A reported task returns only on the repair instruction recorded for that exact report, never on another message.
 The process fixture models lost replies at operation boundaries and makes no claim about a real terminal or atomicity across Git, Overlord and the journal.
@@ -563,7 +588,10 @@ The survey (the controller's own loop and `ac worker survey` on a peer) lists th
 A start request's survey never carries members, so an older controller keeps accepting it; a newer peer's survey file needs an upgraded controller.
 The board judges each member with [Observation.lean](spec/Worker/Observation.lean) `progress` at its own sample time, never extrapolated: evidence that advanced within twenty minutes is working, unchanged for twenty minutes a stall candidate, and progress after a candidate recovered; a sample older than twenty minutes or an expired machine survey is progress unknown.
 The sortie is shown only while the journal holds it as this member's current take.
-The wake takes the turn's task before launch and records the returned sortie in the slot marker. `ac workspace apply` prefixes request keys with the turn's `AC_CRON_OWNER`, so the journal's sortie IDs identify the turn without a local task or member file; the wake also writes the marker when it resumes a stopped sortie.
+The wake records the returned or continued sortie in the [slot marker](<../../../../docs/design/Worker Records.md#inventory>).
+The [take client](wake_files.rs#apply) uses a prefix derived from `AC_CRON_OWNER` to identify the turn's journal sorties.
+Other operations retain their request keys across turns.
+
 Capacity shows the members of an opened machine and marks its row with its stall candidates.
 These rows cancel no session, take no task back and send no notice; the idle alert stays the one warning, and only a cron wake's own stall bound stops its own turn ([Cron Wake](<../../../../docs/design/Cron Wake.md>)).
 A machine whose survey is not refreshed shows no members, which is a coverage gap, not evidence that nothing runs there.

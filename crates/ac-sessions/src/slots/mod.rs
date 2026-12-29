@@ -17,15 +17,9 @@ mod settings;
 mod trust;
 
 use git::git;
+pub use git::line;
 pub(crate) use git::shared;
-pub(crate) use git::unreferenced;
-pub use git::{line, uncommitted};
 pub use moved::{moved, wait_moved};
-pub use preserve::preserve;
-
-pub fn uncommitted_count(tree: &Path) -> Result<usize> {
-    Ok(uncommitted(tree)?.lines().count())
-}
 use settings::count;
 pub use settings::root;
 
@@ -124,6 +118,18 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     result
 }
 
+pub fn uncommitted(tree: &Path) -> Result<String> {
+    let status = line(tree, &["status", "--porcelain", "--untracked-files=normal"])?;
+    let kept: Vec<_> = status.lines().filter(|c| *c != "?? .worker/").collect();
+    Ok(kept.join("\n"))
+}
+pub fn uncommitted_count(tree: &Path) -> Result<usize> {
+    Ok(uncommitted(tree)?.lines().count())
+}
+
+pub(crate) fn unreferenced(tree: &Path) -> Result<bool> {
+    Ok(git(tree, &["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty())
+}
 const UNFINISHED: [&str; 6] = [
     "rebase-merge",
     "rebase-apply",
@@ -278,27 +284,45 @@ fn current(state: &mut State, (number, generation): (usize, u64)) -> Result<&mut
 }
 
 pub fn release(token: &str, discard: bool) -> Result<Value> {
+    finish(token, discard, None).map(|(receipt, _)| receipt)
+}
+
+pub fn release_preserving(token: &str, name: &str) -> Result<Option<String>> {
+    finish(token, false, Some(name)).map(|(_, saved)| saved)
+}
+
+fn finish(token: &str, discard: bool, save: Option<&str>) -> Result<(Value, Option<String>)> {
     let claim @ (number, _) = parse_token(token).ok_or("TOKEN is the token that claim returned")?;
     let root = root()?;
     locked(&root, |state| {
         let slot = current(state, claim)?;
         let directory = root.join(number.to_string());
         let tree = directory.join("tree");
+        let mut saved = None;
         if !discard {
-            let (changes, loose) = uncommitted(&tree)
-                .and_then(|changes| Ok((changes, unreferenced(&tree)?)))
-                .map_err(|error| {
-                    format!("{error}\nPass --discard to release the slot as it is.")
-                })?;
-            if !generated::releasable(!changes.is_empty(), loose, discard) {
-                let shown: Vec<_> = changes.lines().take(10).collect();
-                return Err(format!(
-                    "{} holds work that exists nowhere else{}{}\nCommit it to a branch, or pass --discard.",
-                    tree.display(),
-                    if loose { ": its commits are on no branch" } else { "" },
-                    if shown.is_empty() { String::new() } else { format!(":\n{}", shown.join("\n")) },
-                )
-                .into());
+            loop {
+                let (changes, loose) = uncommitted(&tree)
+                    .and_then(|changes| Ok((changes, unreferenced(&tree)?)))
+                    .map_err(|error| {
+                        format!("{error}\nPass --discard to release the slot as it is.")
+                    })?;
+                if generated::releasable(!changes.is_empty(), loose, discard) {
+                    break;
+                }
+                if let Some(name) = save
+                    && saved.is_none()
+                {
+                    saved = Some(preserve::preserve(&tree, name)?);
+                } else {
+                    let shown: Vec<_> = changes.lines().take(10).collect();
+                    return Err(format!(
+                        "{} holds work that exists nowhere else{}{}\nCommit it to a branch, or pass --discard.",
+                        tree.display(),
+                        if loose { ": its commits are on no branch" } else { "" },
+                        if shown.is_empty() { String::new() } else { format!(":\n{}", shown.join("\n")) },
+                    )
+                    .into());
+                }
             }
         }
         let _ = git(&tree, &["checkout", "--detach"]);
@@ -310,7 +334,10 @@ pub fn release(token: &str, discard: bool) -> Result<Value> {
             let _ = fs::remove_dir_all(tree.join(".worker"));
         }
         slot.holder = None;
-        Ok(json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}))
+        Ok((
+            json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}),
+            saved,
+        ))
     })
 }
 
