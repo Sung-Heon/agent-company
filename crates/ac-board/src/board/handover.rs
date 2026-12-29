@@ -2,6 +2,7 @@ use super::{Result, main_history};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashSet;
 
 #[derive(Serialize)]
 pub struct Handover {
@@ -176,28 +177,25 @@ fn legacy_main_route(
             Ok((r.get::<_, i64>(0)?, Some(r.get::<_, String>(1)?)))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let normal_returns: i64 = db.query_row(
-        "SELECT count(*) FROM workspace_requests
-         WHERE sequence<?2 AND json_extract(request,'$.command.operation')='return_thread'
-           AND json_extract(request,'$.command.thread')=?1",
-        params![thread, before],
-        |r| r.get(0),
-    )?;
-    let returned: Vec<(i64, i64)> = db
+    let returned: Vec<(String, i64, i64)> = db
         .prepare(
-            "SELECT r.through_sequence,COALESCE((SELECT MAX(w.sequence)
+            "SELECT r.session,r.through_sequence,COALESCE((SELECT MIN(w.sequence)
                FROM workspace_comments c JOIN workspace_requests w ON w.key=c.id
-               WHERE c.thread=r.thread AND c.sequence<=r.through_sequence),0)
+               WHERE c.thread=r.thread AND c.sequence>r.through_sequence),0)
              FROM workspace_returns r WHERE r.thread=?1 AND r.through_sequence<?2
              ORDER BY r.through_sequence",
         )?
         .query_map(params![thread, comment_sequence], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let extra = i64::try_from(returned.len()).unwrap_or(0) - normal_returns;
-    for (_, sequence) in returned.into_iter().take(usize::try_from(extra.max(0))?) {
-        events.push((sequence, None));
+    let matched = requested_returns(db, thread, before)?;
+    let mut recovered = false;
+    for (session, through, sequence) in returned {
+        if !matched.contains(&(session, through)) {
+            recovered = true;
+            events.push((sequence, None));
+        }
     }
     events.sort_by_key(|(sequence, _)| *sequence);
     for (sequence, encoded) in events {
@@ -228,7 +226,55 @@ fn legacy_main_route(
             _ => (),
         }
     }
+    if recovered {
+        let later: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE sequence>?2 AND (
+                 (json_extract(request,'$.command.operation') IN ('assign','return_thread')
+                    AND json_extract(request,'$.command.thread')=?1)
+                 OR (json_extract(request,'$.command.operation')='take'
+                    AND json_extract(request,'$.command.task')=?1)))",
+            params![thread, before],
+            |r| r.get(0),
+        )?;
+        if !later {
+            main = db.query_row(
+                "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+                [thread],
+                |r| r.get(0),
+            )?;
+        }
+    }
     Ok(main)
+}
+
+fn requested_returns(db: &Connection, thread: &str, before: i64) -> Result<HashSet<(String, i64)>> {
+    let mut stmt = db.prepare(
+        "SELECT sequence,json_extract(request,'$.command.session'),json_extract(receipt,'$.recorded_at')
+         FROM workspace_requests WHERE sequence<?2
+           AND json_extract(request,'$.command.operation')='return_thread'
+           AND json_extract(request,'$.command.thread')=?1",
+    )?;
+    let rows: Vec<(i64, Option<String>, Option<String>)> = stmt
+        .query_map(params![thread, before], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut matched = HashSet::new();
+    for (sequence, session, at) in rows {
+        let (Some(session), Some(at)) = (session, at) else {
+            continue;
+        };
+        let through: i64 = db.query_row(
+            "SELECT COALESCE(MAX(c.sequence),0) FROM workspace_comments c
+             WHERE c.thread=?1 AND c.recorded_at<=?2
+               AND NOT EXISTS(SELECT 1 FROM workspace_requests w
+                   WHERE w.key=c.id AND w.sequence>?3)",
+            params![thread, at, sequence],
+            |r| r.get(0),
+        )?;
+        matched.insert((session, through));
+    }
+    Ok(matched)
 }
 
 fn task_was_waiting(db: &Connection, task: &str, before: i64) -> Result<bool> {
@@ -236,8 +282,10 @@ fn task_was_waiting(db: &Connection, task: &str, before: i64) -> Result<bool> {
         .query_row(
             "SELECT json_extract(request,'$.command.operation') FROM workspace_requests
              WHERE sequence<?2 AND (
-                 (json_extract(request,'$.command.operation') IN ('take','report','wait','assess','cancel')
+                 (json_extract(request,'$.command.operation') IN ('take','report','wait','assess','cancel','revise')
                     AND json_extract(request,'$.command.task')=?1)
+                 OR (json_extract(request,'$.command.operation')='assign'
+                    AND json_extract(request,'$.command.thread')=?1)
                  OR (json_extract(request,'$.command.operation')='open' AND 'ws-'||key||'-task'=?1)
                  OR (json_extract(request,'$.command.operation')='work' AND 'ws-'||key=?1)
              ) ORDER BY sequence DESC LIMIT 1",

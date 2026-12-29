@@ -91,6 +91,19 @@ fn a_legacy_comment_after_a_recovered_return_is_main_routed() {
         .unwrap()
         .to_owned();
     let thread = task_thread(&w, &task);
+    let current = w.show();
+    let row = current["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread.as_str())
+        .unwrap()
+        .clone();
+    w.apply(
+        "assign-before-recovery",
+        "commander",
+        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Keep worker route before recovery"}),
+    );
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
     let through: i64 = db
@@ -126,5 +139,81 @@ fn a_legacy_comment_after_a_recovered_return_is_main_routed() {
     let handover = view["main_brief"]["handover"].as_array().unwrap();
     assert_eq!(handover.len(), 1, "{handover:?}");
     assert_eq!(handover[0]["id"], "legacy-after-recovery");
+    assert_eq!(handover[0]["origin"], "last");
+}
+
+#[test]
+fn a_take_after_revision_keeps_the_legacy_main_route() {
+    let w = Workspace::new();
+    let _main_thread = crate::conversation::start(&w);
+    let prerequisite = w.apply(
+        "revise-prerequisite",
+        "commander",
+        json!({"operation":"open","title":"Prerequisite","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prereq_take = w.apply(
+        "revise-take-prerequisite",
+        "worker-a",
+        json!({"operation":"take","task":prerequisite,"expected":w.basis_for(&prerequisite)}),
+    );
+    let prereq_sortie = prereq_take["result"]["key"].as_str().unwrap().to_owned();
+    w.apply(
+        "revise-report-prerequisite",
+        "worker-a",
+        json!({"operation":"report","task":prerequisite,"expected":w.basis_for(&prerequisite),"sortie":prereq_sortie,"summary":"Prerequisite done.","evidence":[{"reference":"fixture","observation":"Prerequisite work observed."}]}),
+    );
+    w.apply(
+        "revise-accept-prerequisite",
+        "commander",
+        json!({"operation":"assess","task":prerequisite,"expected":w.basis_for(&prerequisite),"report":"ws-revise-report-prerequisite","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: Prerequisite remains unaccepted.\nRuled out by the accepted prerequisite report."}]}),
+    );
+    let task = w.apply(
+        "revise-waiting-task",
+        "commander",
+        json!({"operation":"open","title":"Revise waiting task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(&w, &task);
+    let taken = w.apply(
+        "revise-take-ready",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
+    w.apply(
+        "revise-wait",
+        "worker-a",
+        json!({"operation":"wait","task":task,"expected":w.basis_for(&task),"sortie":sortie,"after":[prerequisite],"reason":"Wait.","resume_when":"Prerequisite accepted.","uncertain":false}),
+    );
+    w.apply(
+        "revise-return-ready",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":w.basis_for(&task),"title":"Revise waiting task","requirements":"None.","consumer":"commander","reason":"Back to ready"}),
+    );
+    w.apply(
+        "revise-take-ready-again",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    w.apply(
+        "revise-legacy-after-take",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Legacy main note after revised take."}),
+    );
+    forget_recorded_route(&w, "revise-legacy-after-take");
+    w.apply(
+        "revise-bind-b",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "revise-legacy-after-take");
     assert_eq!(handover[0]["origin"], "last");
 }
