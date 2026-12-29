@@ -1,6 +1,21 @@
 use super::*;
 use ac_agents::file_lock::FileLock;
 
+fn read(path: impl AsRef<Path>) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+fn upgrade_cmd(store: &Path, settings: &Path, assets: &Path, revision: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ac"));
+    cmd.env_remove("PI_CODING_AGENT_DIR")
+        .args(["workspace", "upgrade"])
+        .arg(store)
+        .arg(settings)
+        .arg(assets)
+        .arg(revision);
+    cmd
+}
+
 #[rustfmt::skip]
 fn succeeded(out: &std::process::Output) -> String {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -37,22 +52,16 @@ fn upgrade_requires_the_controller_and_a_matching_staged_revision() {
     let units = root.join("units");
     std::fs::write(&units, "empty").unwrap();
     let upgrade = || {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .env("AC_SYSTEMCTL", &fake)
+        let mut cmd = upgrade_cmd(&store, &settings, &assets, rev);
+        cmd.env("AC_SYSTEMCTL", &fake)
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", root)
-            .env_remove("PI_CODING_AGENT_DIR")
-            .args(["workspace", "upgrade"])
-            .args([&store, &settings, &assets])
-            .arg(rev)
             .output()
             .unwrap()
     };
     let absent = upgrade();
-    assert!(
-        !absent.status.success(),
-        "upgrade accepted an empty active unit list"
-    );
+    #[rustfmt::skip]
+    assert!(!absent.status.success(), "upgrade accepted an empty active unit list");
     assert!(String::from_utf8_lossy(&absent.stderr).contains("agent-company-workspace.service"));
     assert!(!store.join("runtime/current").exists());
     std::fs::write(&units, "watcher").unwrap();
@@ -69,16 +78,10 @@ fn upgrade_requires_the_controller_and_a_matching_staged_revision() {
     std::fs::remove_dir_all(damaged).unwrap();
     let done = upgrade();
     let out = succeeded(&done);
-    assert!(
-        out.contains("Backup at ") && !out.contains("Installed "),
-        "{out}"
-    );
-    assert!(
-        !std::fs::read_to_string(&settings)
-            .unwrap()
-            .contains("AC_REPOSITORY"),
-        "the checkout an upgrade ran from is never saved as the repository"
-    );
+    #[rustfmt::skip]
+    assert!(out.contains("Backup at ") && !out.contains("Installed "), "{out}");
+    #[rustfmt::skip]
+    assert!(!read(&settings).contains("AC_REPOSITORY"), "the checkout an upgrade ran from is never saved as the repository");
 }
 
 #[test]
@@ -139,16 +142,12 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     ])
     .unwrap();
     let upgrade = |revision: &str| {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .env("AC_SYSTEMCTL", &fake)
+        let mut cmd = upgrade_cmd(&store, &settings, &assets, revision);
+        cmd.env("AC_SYSTEMCTL", &fake)
             .env("OVERLORD_CONFIG_DIR", root.join("overlord"))
             .env("PATH", &path)
             .env("HOME", &home)
-            .env_remove("PI_CODING_AGENT_DIR")
             .env("AC_UPGRADE_WAIT_SECONDS", "4")
-            .args(["workspace", "upgrade"])
-            .args([&store, &settings, &assets])
-            .arg(revision)
             .output()
             .unwrap()
     };
@@ -162,21 +161,19 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     };
     let done = upgrade("0123456789abcdef");
     succeeded(&done);
-    assert!(
-        !home.exists(),
-        "a machine without managed Pi files is left alone"
-    );
+    #[rustfmt::skip]
+    assert!(!home.exists(), "a machine without managed Pi files is left alone");
     assert_eq!(names("runtime/releases"), ["0123456789abcdef", "old-b"]);
     let current = std::fs::read_link(store.join("runtime/current")).unwrap();
     assert!(current.ends_with("0123456789abcdef"));
     assert!(current.join("ac").is_file() && current.join("workspace/index.html").is_file());
-    let source = std::fs::read_to_string(current.join("overlord-source")).unwrap();
+    let source = read(current.join("overlord-source"));
     assert!(source.trim().len() == 64 && source.trim().bytes().all(|b| b.is_ascii_hexdigit()));
     let upgraded = installed.replace(
         "/old/workspace",
         &current.join("workspace").display().to_string(),
     );
-    assert_eq!(std::fs::read_to_string(&settings).unwrap(), upgraded);
+    assert_eq!(read(&settings), upgraded);
     // A real init after the upgrade must not resurrect the old release: the
     // two asset lines stay at the new release path and unknown lines stay.
     let init = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -187,11 +184,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         .unwrap();
     let init_out = succeeded(&init);
     assert!(init_out.contains(&format!("restore: cp {}.bak", settings.display())));
-    assert_eq!(
-        std::fs::read_to_string(format!("{}.bak", settings.display())).unwrap(),
-        upgraded
-    );
-    let after_init = std::fs::read_to_string(&settings).unwrap();
+    assert_eq!(read(format!("{}.bak", settings.display())), upgraded);
+    let after_init = read(&settings);
     assert!(after_init.contains(&format!("ASSETS={}", current.join("workspace").display())));
     assert!(after_init.contains(&format!(
         "AC_ASSETS={}",
@@ -208,10 +202,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         .output()
         .unwrap();
     let check_out = String::from_utf8_lossy(&init_check.stdout);
-    assert!(
-        !check_out.contains("MISMATCH AC_ASSETS"),
-        "init keeps the new release: {check_out}"
-    );
+    #[rustfmt::skip]
+    assert!(!check_out.contains("MISMATCH AC_ASSETS"), "init keeps the new release: {check_out}");
     assert!(current.join("workspace").is_dir());
     let backups = names("backups");
     assert_eq!(backups.len(), 4, "{backups:?}");
@@ -223,39 +215,21 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
             .rfind(|n| n.ends_with("-before-0123456789ab"))
             .unwrap(),
     );
-    assert_eq!(
-        std::fs::read_to_string(newest.join("store/journal.sqlite3")).unwrap(),
-        "journal"
-    );
-    assert_eq!(
-        std::fs::read_to_string(newest.join("store/credentials/a.key")).unwrap(),
-        "secret"
-    );
+    assert_eq!(read(newest.join("store/journal.sqlite3")), "journal");
+    assert_eq!(read(newest.join("store/credentials/a.key")), "secret");
     assert!(!newest.join("store/evidence").exists() && !newest.join("store/runtime").exists());
     assert_eq!(std::fs::read(newest.join("path-ac")).unwrap(), b"old ac");
-    assert_eq!(
-        std::fs::read(&shared).unwrap(),
-        b"old ac",
-        "a shared symlink target is not replaced"
-    );
-    assert_eq!(
-        std::fs::read(&old_ac).unwrap(),
-        std::fs::read(current.join("ac")).unwrap()
-    );
-    assert!(
-        std::fs::read_to_string(newest.join("previous-release"))
-            .unwrap()
-            .contains("old-b")
-    );
-    let calls = std::fs::read_to_string(&log).unwrap();
+    #[rustfmt::skip]
+    assert_eq!(std::fs::read(&shared).unwrap(), b"old ac", "a shared symlink target is not replaced");
+    #[rustfmt::skip]
+    assert_eq!(std::fs::read(&old_ac).unwrap(), std::fs::read(current.join("ac")).unwrap());
+    assert!(read(newest.join("previous-release")).contains("old-b"));
+    let calls = read(&log);
     let stop = calls
         .find("--user stop agent-company-workspace.service agent-company-watch@a.service")
         .unwrap();
-    assert!(
-        stop < calls
-            .find("--user start agent-company-workspace.service")
-            .unwrap()
-    );
+    #[rustfmt::skip]
+    assert!(stop < calls.find("--user start agent-company-workspace.service").unwrap());
     std::fs::write(root.join("down"), "").unwrap();
     std::fs::write(&units, "alternating").unwrap();
     let failed = upgrade("fedcba9876543210");
@@ -265,10 +239,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let retry = upgrade("fedcba9876543210");
     assert!(!retry.status.success());
     assert!(String::from_utf8_lossy(&retry.stderr).contains("agent-company-workspace.service"));
-    assert_eq!(
-        names("runtime/releases"),
-        ["0123456789abcdef", "fedcba9876543210", "old-b"]
-    );
+    #[rustfmt::skip]
+    assert_eq!(names("runtime/releases"), ["0123456789abcdef", "fedcba9876543210", "old-b"]);
     assert!(!upgrade("short").status.success());
     let reused = store.join("runtime/releases/fedcba9876543210/overlord-source");
     std::fs::write(&reused, "kept\n").unwrap();
@@ -277,23 +249,17 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     std::fs::remove_file(root.join("down")).unwrap();
     std::fs::write(&units, "both").unwrap();
     let rerun = upgrade("fedcba9876543210");
-    assert_eq!(std::fs::read_to_string(&reused).unwrap(), "kept\n");
+    assert_eq!(read(&reused), "kept\n");
     succeeded(&rerun);
-    assert_eq!(
-        names("runtime/releases"),
-        ["0123456789abcdef", "fedcba9876543210"]
-    );
+    #[rustfmt::skip]
+    assert_eq!(names("runtime/releases"), ["0123456789abcdef", "fedcba9876543210"]);
     let rerun_backup = store.join("backups").join(
         names("backups")
             .iter()
             .rfind(|n| n.ends_with("-before-fedcba987654"))
             .unwrap(),
     );
-    assert!(
-        std::fs::read_to_string(rerun_backup.join("previous-release"))
-            .unwrap()
-            .contains("0123456789abcdef")
-    );
+    assert!(read(rerun_backup.join("previous-release")).contains("0123456789abcdef"));
     let first_assets = store
         .join("runtime/releases/0123456789abcdef/workspace")
         .display()
@@ -315,7 +281,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     assert_eq!(std::fs::read(&edited).unwrap(), b"mine");
     let converged_current = std::fs::read_link(store.join("runtime/current")).unwrap();
     assert!(!store.join("runtime/upgrade-units").exists());
-    let healed = std::fs::read_to_string(&settings).unwrap();
+    let healed = read(&settings);
     assert!(healed.contains(&format!(
         "\nASSETS={}",
         converged_current.join("workspace").display()

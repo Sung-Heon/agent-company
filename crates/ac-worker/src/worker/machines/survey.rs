@@ -12,7 +12,7 @@ use crate::{
 use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     path::{Path, PathBuf},
 };
@@ -110,6 +110,39 @@ pub(in crate::worker) fn write_local_server(
     serde_json::to_writer(&mut tmp, &record).ok()?;
     tmp.persist(root.join(LOCAL_OVERLORD)).ok()?;
     Some(())
+}
+
+/// Merge one peer's `server-source` reading from the five-minute refresh stream. Empty or
+/// malformed input records a fresh unknown reading so a failed SSH refresh clears a past match.
+pub fn peer_source(root: &Path, name: &str, input: &str) -> ServerReading {
+    let reading = serde_json::from_str::<ServerReading>(input)
+        .ok()
+        .map(|mut reading| {
+            reading.installed = reading.installed.filter(|value| valid_identity(value));
+            reading.running = reading.running.filter(|value| valid_identity(value));
+            reading
+        })
+        .unwrap_or(ServerReading {
+            installed: None,
+            running: None,
+            checked_at: now_ms(),
+        });
+    if name.is_empty() {
+        return reading;
+    }
+    let mut peers: BTreeMap<String, ServerReading> = load(root, PEER_OVERLORD).unwrap_or_default();
+    if peers
+        .get(name)
+        .is_none_or(|known| known.checked_at < reading.checked_at)
+    {
+        peers.insert(name.to_owned(), reading.clone());
+        if let Ok(mut tmp) = tempfile::NamedTempFile::new_in(root)
+            && serde_json::to_writer(&mut tmp, &peers).is_ok()
+        {
+            let _ = tmp.persist(root.join(PEER_OVERLORD));
+        }
+    }
+    reading
 }
 
 /// Whether AGENT starts only on a configured route: OpenCode runs the installation's free-first
@@ -341,8 +374,13 @@ fn terminal(
 pub fn terminal_readings(root: &Path, now: u64) -> Vec<TerminalReading> {
     let local = load::<LocalServer>(root, LOCAL_OVERLORD);
     let peers: BTreeMap<String, ServerReading> = load(root, PEER_OVERLORD).unwrap_or_default();
+    let roster: Option<BTreeSet<String>> =
+        load::<(Survey, Vec<String>)>(root, LOCAL).map(|(_, peers)| peers.into_iter().collect());
     let (local_survey, remote_surveys) = readings(root);
-    let local_host = local_survey.as_ref().map(|survey| survey.host.clone());
+    let local_host = local_survey
+        .as_ref()
+        .map(|survey| survey.host.clone())
+        .or_else(|| local.as_ref().map(|entry| entry.host.clone()));
     let mut rows = Vec::new();
     if let Some(host) = local_host.clone() {
         let current = local
@@ -358,8 +396,14 @@ pub fn terminal_readings(root: &Path, now: u64) -> Vec<TerminalReading> {
         });
         rows.push(terminal(host, now, installed, running, checked_at));
     }
-    let mut names: Vec<String> = remote_surveys.keys().cloned().collect();
-    names.extend(peers.keys().cloned());
+    let mut names: Vec<String> = remote_surveys
+        .keys()
+        .filter(|name| roster.as_ref().is_none_or(|known| known.contains(*name)))
+        .cloned()
+        .collect();
+    if roster.is_none() {
+        names.extend(peers.keys().cloned());
+    }
     names.sort();
     names.dedup();
     for name in names {

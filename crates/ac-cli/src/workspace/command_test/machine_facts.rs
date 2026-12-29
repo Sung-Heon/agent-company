@@ -2,7 +2,7 @@
 //! them with their time, a person's declaration is read and never written, and a peer's survey
 //! reaches the team through the operator import without inheriting another host's records.
 use super::super::{
-    overlord::{Overlord, until},
+    overlord::{Overlord, pane, until},
     success,
 };
 use super::{STARTER, Workspace};
@@ -183,17 +183,29 @@ fn worker_server_source_reports_installed_and_running_sources_or_unknown() {
     let root = w.directory.path().to_owned();
     let (a, b) = ("a".repeat(64), "b".repeat(64));
     let peer = root.join("p");
+    fs::create_dir_all(&w.store).unwrap();
     fs::create_dir_all(peer.join("runtime/current")).unwrap();
     fs::write(peer.join("runtime/current/overlord-source"), &a).unwrap();
-    let stand = Overlord::start(&w, vec![]);
+    let stand = Overlord::start(&w, vec![pane("%1", "codex", "s1", "idle", json!({}))]);
     let read = |base: &str| success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "server-source"]).env("AC_OVERLORD", base).env("AC_STORE", &peer).env("HOME", &root).output().unwrap());
+    let merge = |name: &str, file: &str| success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "peer-source"]).arg(&w.store).arg(name).stdin(fs::File::open(root.join(file)).unwrap()).output().unwrap());
     stand.source(json!(a));
     let fresh = read(&stand.base());
     assert_eq!((fresh["installed"].as_str(), fresh["running"].as_str()), (Some(a.as_str()), Some(a.as_str())));
+    fs::write(root.join("fresh.json"), fresh.to_string()).unwrap();
+    merge("p", "fresh.json");
+    let stored = |name: &str| -> Value {
+        serde_json::from_str::<Value>(&fs::read_to_string(w.store.join("worker-peers-overlord.json")).unwrap()).unwrap()[name].clone()
+    };
+    assert_eq!(stored("p")["running"], a);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    fs::write(root.join("empty.json"), "").unwrap();
+    merge("p", "empty.json");
+    assert!(stored("p")["running"].is_null());
     stand.source(json!(b));
     assert_eq!(read(&stand.base())["running"], b);
     stand.source(json!(17));
-    assert!(ac_delivery::delivery::overlord::sessions(&stand.base()).is_ok());
+    assert_eq!(ac_delivery::delivery::overlord::sessions(&stand.base()).unwrap().len(), 1);
     assert!(read(&stand.base())["running"].is_null());
     stand.source(Value::Null);
     assert!(read(&stand.base())["running"].is_null());

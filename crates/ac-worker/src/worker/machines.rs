@@ -32,7 +32,7 @@ pub use settings::settings;
 pub(super) mod survey;
 pub use survey::credits;
 use survey::{Profile, readings};
-pub use survey::{TerminalReading, server_source, terminal_readings};
+pub use survey::{TerminalReading, peer_source, server_source, terminal_readings};
 pub(super) mod peer;
 pub(super) use history::registered;
 pub use peer::served as worker_facts;

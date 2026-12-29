@@ -641,13 +641,14 @@ another executable.
 The controller's local loop writes `worker-local-overlord.json` with `{host, installed, running, checked_at}`
 on every survey attempt, including the first attempt after a restart and a failed refresh, which
 clears `running` and records a fresh time; a record whose host no longer matches the local survey is
-ignored.
+ignored, while a readable local record still names its host when the survey file is absent.
 The five-minute peer-survey refresh below uses the same SSH cycle to run `ac worker server-source`
-under the peer's home and `AC_OVERLORD` (or `AC_STORE` when the store is not the default), and merges
-its `{installed, running, checked_at}` into `worker-peers-overlord.json` keyed by the roster name
-with the same newer-reading rule; the command exits zero with `running: null` when Overlord is
-unreachable or old, and a failed SSH or command writes a fresh null entry so the past match does not
-remain.
+under the peer's home and `AC_OVERLORD` (or `AC_STORE` when the store is not the default), and pipes
+its `{installed, running, checked_at}` output into `ac worker peer-source STORE HOST`; that command
+merges it into `worker-peers-overlord.json` keyed by the roster name with the newer-reading rule,
+records a fresh null reading for empty or malformed input (a failed SSH or old peer command), and
+ignores keys outside the current roster. The remote command exits zero with `running: null` when
+Overlord is unreachable or old.
 A missing field, old server, refresh failure, invalid identity, future-skewed time or sample older
 than the twenty-minute survey rule is unknown; when every machine's fresh installed and running
 sources match, no standing condition is shown. Neither file changes the `Survey` shape, so
@@ -684,18 +685,7 @@ jq -se --arg name "$PEER" --argjson survey "$reading" '
   elif ((.[0] // {})[$name].checked_at // 0) >= $survey.checked_at then .[0]
   else (.[0] // {}) + {($name): $survey} end' "$previous" > "$next"
 mv "$next" "$file"
-source_file="$STORE/worker-peers-overlord.json"
-source_previous="$source_file"
-if ! test -e "$source_file"; then source_previous=/dev/null; fi
-source_next=$(mktemp "$STORE/worker-peers-overlord.XXXXXX")
-now=$(jq -n 'now * 1000 | floor')
-source=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker server-source' 2>/dev/null) ||
-  source=$(jq -n --argjson at "$now" '{installed:null,running:null,checked_at:$at}')
-jq -se --arg name "$PEER" --argjson reading "$source" '
-  if ($reading.checked_at | type) != "number" then error("Missing source time")
-  elif ((.[0] // {})[$name].checked_at // 0) >= $reading.checked_at then .[0]
-  else (.[0] // {}) + {($name): $reading} end' "$source_previous" > "$source_next"
-mv "$source_next" "$source_file"
+ssh -o BatchMode=yes "$REMOTE" 'ac worker server-source' | ac worker peer-source "$STORE" "$PEER"
 ```
 
 A delayed older reading never replaces a newer one, so a released claim cannot reappear.

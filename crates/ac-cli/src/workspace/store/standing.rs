@@ -118,3 +118,31 @@ fn pending(store: &Path) -> Option<Condition> {
         occurrence: None,
     })
 }
+
+#[cfg(test)]
+mod terminal_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[rustfmt::skip]
+    #[test]
+    fn terminal_conditions_name_differing_unknown_machines_and_hide_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = crate::workspace::worker::this_machine::now_ms();
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let write = |name: &str, body: String| std::fs::write(dir.path().join(name), body).unwrap();
+        write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":b,"checked_at":at},"u":{"installed":a,"running":null,"checked_at":at}}).to_string());
+        assert_eq!(terminal_conditions(dir.path()).iter().map(|r| (r.subject.as_str(), r.level)).collect::<Vec<_>>(), [("Terminal server on u", Level::Unknown), ("Terminal server on v", Level::Attention)]);
+        write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":a,"checked_at":at},"u":{"installed":a,"running":a,"checked_at":at}}).to_string());
+        assert!(terminal_conditions(dir.path()).is_empty());
+        write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":a,"checked_at":0}}).to_string());
+        let missing = terminal_conditions(dir.path());
+        assert_eq!((missing.len(), missing[0].level, missing[0].stale), (1, Level::Unknown, false));
+        write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":a,"checked_at":1}}).to_string());
+        assert!(terminal_conditions(dir.path())[0].stale);
+        write("worker-peers-overlord.json", "{}".into());
+        write("worker-local-overlord.json", json!({"host":"local","installed":a,"running":b,"checked_at":at}).to_string());
+        let local = terminal_conditions(dir.path());
+        assert_eq!((local.len(), local[0].subject.as_str(), local[0].level), (1, "Terminal server on local", Level::Attention));
+    }
+}

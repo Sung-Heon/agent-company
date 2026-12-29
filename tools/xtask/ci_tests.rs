@@ -56,12 +56,6 @@ pub fn cases() -> Result {
         ("workflow", &code, ".github/workflows/verify.yml", "workflow"),
         ("template", &code, ".github/ISSUE_TEMPLATE/Design.md", "template"),
     ];
-    let mut full_cases = Vec::new();
-    for (name, root, path, content) in full_rows {
-        git(&["checkout", "--detach", root])?;
-        let id = commit(path, content)?;
-        full_cases.push((name, id.clone(), merge(&advanced, &id)?));
-    }
     git(&["checkout", "--detach", &code])?;
     let mixed = commit("src/consumer.rs", "changed code")?;
     let mixed_merge = merge(&advanced, &mixed)?;
@@ -78,6 +72,13 @@ pub fn cases() -> Result {
     let pull = |draft, a: &str, b: &str, checkout: &str| {
         classify(dir, "pull_request", draft, (a, b, checkout), false, || None)
     };
+    for (name, root, path, content) in full_rows {
+        git(&["checkout", "--detach", root])?;
+        let id = commit(path, content)?;
+        let merged = merge(&advanced, &id)?;
+        #[rustfmt::skip]
+        assert_eq!(pull(false, &advanced, &id, &merged)?["profile"], "full", "{name}");
+    }
     #[rustfmt::skip]
     let pull_rows = [
         (true, &base, &code, &code_merge, "run", json!(false)),
@@ -88,13 +89,6 @@ pub fn cases() -> Result {
     ];
     for (draft, a, b, checkout, field, expected) in pull_rows {
         assert_eq!(pull(draft, a, b, checkout)?[field], expected);
-    }
-    for (name, id, merged) in &full_cases {
-        assert_eq!(
-            pull(false, &advanced, id, merged)?["profile"],
-            "full",
-            "{name}"
-        );
     }
     assert_ne!(git(&["merge-base", &advanced, &docs])?, advanced);
     for (a, b, checkout) in [

@@ -9,6 +9,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker land ENDPOINT KEY TASK PR routine|decision [--review REPORT FILE]
        ac worker survey
        ac worker server-source
+       ac worker peer-source STORE HOST
        ac worker cron STATE ENDPOINT KEY REPOSITORY [CLI[,CLI...]]
        ac worker pull STORE ENDPOINT --host HOST
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
@@ -21,6 +22,8 @@ list reports working_shortcuts and delivery. Null means that action is unqualifi
 means the daemon has no message-delivery path for that CLI on this host, null means unreported.
 server-source prints this machine's installed release vendor source and its running Overlord's
 reported source, with the sample time, or nulls for unknown; it exits zero when Overlord is down.
+peer-source merges a peer's server-source JSON from stdin into STORE's worker-peers-overlord.json
+under HOST, recording a fresh null reading for empty or malformed input.
 
 screens builds a trusted local merge and its base in temporary checkouts and records
 the paired photographs in .git/ac-screens/MERGE for land. See docs/Landing.md.
