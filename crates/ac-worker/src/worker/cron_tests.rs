@@ -275,4 +275,10 @@ fn a_typed_limit_pauses_only_its_own_allowance_group() {
         Some("claude-x"),
         until
     ));
+    let candidates = ["agy", "claude"];
+    let usable = |cli: &str| {
+        !super::super::cron_limit::limited(dir.path(), cli, Some("claude-x"), until - 1)
+    };
+    assert_eq!(choose(&candidates, 0, &usable), Some((1, "claude")));
+    assert_eq!(choose(&candidates[..1], 0, &usable), None);
 }
