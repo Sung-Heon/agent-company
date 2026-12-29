@@ -1,6 +1,6 @@
-use super::{
-    Actor, ApiResult, App, Arc, Extension, Query, State, StatusCode, blocking, json, refused,
-};
+#[cfg(target_os = "linux")]
+use super::json;
+use super::{Actor, ApiResult, App, Arc, Extension, Query, State, StatusCode, blocking, refused};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

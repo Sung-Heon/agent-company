@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(target_os = "linux")]
 use ac_agents::file_lock::FileLock;
 #[cfg(target_os = "linux")]
 use std::{
@@ -11,8 +12,10 @@ use std::{
     },
     time::Duration,
 };
+#[cfg(target_os = "linux")]
 use time::format_description::well_known::Rfc3339;
 
+#[cfg(target_os = "linux")]
 fn handed_back(w: &Workspace) -> Vec<String> {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.prepare(

@@ -58,11 +58,19 @@ test('the commander connects one terminal by hand and disconnects it on a phone'
     expect((await f.thread(thread)).connected).toBe(true);
     await fits();
     await selected.getByRole('button', { name: 'Disconnect' }).click();
+    const listed = page.waitForResponse(r => r.request().method() === 'GET' && r.url().includes('/api/connect?thread='));
     await selected.getByText('Connect a terminal you opened').click();
+    const second = await listed;
+    expect(second.status()).toBe(200);
+    expect((await second.json()).panes[0].provider_session).toBe('session-%3');
     await expect(selected.getByRole('button', { name: 'Connect claude in importer %3' })).toBeVisible();
     expect((await f.thread(thread)).connected).toBeUndefined();
     sessions[0].session_id = 'another-session';
+    const refused = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/connect') && r.status() === 409);
     await selected.getByRole('button', { name: 'Connect claude in importer %3' }).click();
+    expect(await (await refused).json()).toEqual({ error: 'That window no longer runs the session you chose.' });
     await expect(selected.getByRole('alert')).toContainText('no longer runs the session you chose');
+    await expect(selected.getByText('Connected to your terminal')).toHaveCount(0);
+    expect((await f.thread(thread)).connected).toBeUndefined();
   } finally { await f.close(); daemon.close(); }
 });

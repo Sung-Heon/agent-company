@@ -180,6 +180,16 @@ fn answered(wake: std::process::Child) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn unobservable(w: &Workspace, machine: &Machine, wake: std::process::Child, saved: &str, expected: &str) {
+    let reply = answered(wake);
+    assert_eq!(reply["act"], "unobservable", "{reply}");
+    assert!(reply["reason"].as_str().unwrap().contains("Linux /proc"), "{reply}");
+    assert!(!machine.root.join("slots/1/tree/seen").exists());
+    let task = &w.show()["journal"]["tasks"][0];
+    assert_eq!(task["state"]["phase"], expected);
+    assert_eq!(task["continues"], saved);
+}
+
 #[test]
 fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_session_left() {
     let (mut w, stand, root) = fixture();
@@ -207,6 +217,12 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     assert_eq!(origins, (1, 0));
 
     let wakes = machines.each_ref().map(|machine| machine.wake(&w, &stand, &root));
+    if !cfg!(target_os = "linux") {
+        for (machine, wake) in machines.iter().zip(wakes) {
+            unobservable(&w, machine, wake, &saved, "ready");
+        }
+        return;
+    }
     let members = machines.each_ref().map(|machine| machine.member(&w));
     assert!(members.iter().all(|(_, read)| read.to_string().contains("Use the blue one")));
     let kept = |read: &Value| read["journal"]["tasks"][0]["continues"] == *saved;
@@ -288,6 +304,9 @@ fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
     assert_eq!(w.show()["threads"][0]["route_role"], "main");
     let machine = Machine::new(&w, &root, "cron-a");
     let wake = machine.wake(&w, &stand, &root);
+    if !cfg!(target_os = "linux") {
+        return unobservable(&w, &machine, wake, &commit, "ready");
+    }
     let (tree, _) = machine.member(&w);
     git(&tree, &["fetch", "--quiet"]);
     let taken = machine.take(&w, "take").output().unwrap();
@@ -318,6 +337,9 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     answer(&w, "resume-answer", "Go on");
     let owner = Machine { name: "old-worker", root: root.clone() };
     let wake = owner.wake(&w, &stand, &root);
+    if !cfg!(target_os = "linux") {
+        return unobservable(&w, &owner, wake, &saved, "waiting");
+    }
     let (tree, _) = owner.member(&w);
     let prompt = std::fs::read_to_string(tree.join("seen")).unwrap();
     let holds = format!("git merge-base --is-ancestor {saved} origin/{branch}");
