@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { message, open, pane, started } from './comment-fixture.ts';
-import { Fixture, recordState } from './workspace-fixture.ts';
+import { Fixture, recordState, checkoutFile, expectLockedFiles, expectRefusal, linuxFiles, refusedFile, serveFiles } from './workspace-fixture.ts';
 import { workspaceAccessKey, type Workspace } from '../src/page/workspace.ts';
 import type { HomeBlock } from '../src/board/board.ts';
 import type { Machine } from '../src/worker/readiness.ts';
@@ -21,7 +21,6 @@ async function publish(f: Fixture, thread: string, title: string, markdown: stri
 	const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
 	return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
 }
-
 test('Links on a phone says whether the last install slowed the board and whether each periodic job ran', async ({ page }) => {
 	const f = new Fixture();
 	await f.start();
@@ -69,7 +68,6 @@ test('Links on a phone says whether the last install slowed the board and whethe
 		}
 	} finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
 });
-
 test('Links names who took the work, not who must answer or who is main now', async ({ page }) => {
 	test.setTimeout(60000);
 	const f = new Fixture();
@@ -345,7 +343,6 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await expect(first).not.toContainText('Unread');
 	} finally { await f.close(); }
 });
-
 test('reader history keeps each passage through links, delayed files and browser traversal', async ({ page }) => {
 	test.setTimeout(90000);
 	const f = new Fixture();
@@ -366,6 +363,7 @@ test('reader history keeps each passage through links, delayed files and browser
 			'[foreign](https://example.com/docs/Decisions.md)', '[missing](docs/Missing.md)', '[explicit](?wiki=' + second + ')',
 			'```\nRelated notes\n```', prose
 		].join('\n\n'));
+		if (!linuxFiles) { await expectLockedFiles(f, 'ac', 'docs/Decisions.md'); await serveFiles(page, f, ['docs/Core Operating Principles.md', 'docs/Decisions.md', 'docs/adr/State Ownership.md', 'docs/design/Initial Design Research.md'].map(path => checkoutFile(resolve('..'), 'ac', path))); }
 		const root = f.origin + '/agent-company/';
 		const back = page.getByRole('button', { name: 'Back', exact: true });
 		const forward = page.getByRole('button', { name: 'Forward', exact: true });
@@ -425,7 +423,7 @@ test('reader history keeps each passage through links, delayed files and browser
 			await back.click();
 			await expect(page.locator('h1')).toHaveText('State Ownership');
 			const gate = Promise.withResolvers<void>();
-			await page.route('**/api/repo-file?*', async route => { await gate.promise; await route.fulfill({ status: 404 }); }, { times: 1 });
+			await page.route('**/api/repo-file?*', async route => { const url = new URL(route.request().url()); if (url.origin !== f.origin || url.pathname !== '/agent-company/api/repo-file' || url.searchParams.get('repo') !== 'ac' || url.searchParams.get('path') !== 'docs/Decisions.md') return route.fallback(); await gate.promise; await route.fulfill({ status: 404 }); }, { times: 1 });
 			await back.click();
 			await page.getByText('Loading…', { exact: true }).waitFor();
 			await back.click();
@@ -437,10 +435,13 @@ test('reader history keeps each passage through links, delayed files and browser
 			await expect(diagram).toHaveCount(1);
 			await link('missing').click();
 			await expect(page.getByRole('alert')).toContainText('Unable to read');
+			if (!linuxFiles) await refusedFile(page);
 			await back.click();
 			const pending = Promise.withResolvers<void>();
 			const started = Promise.withResolvers<void>();
 			await page.route('**/api/repo-file?*', async route => {
+				const url = new URL(route.request().url());
+				if (url.origin !== f.origin || url.pathname !== '/agent-company/api/repo-file' || url.searchParams.get('repo') !== 'ac' || url.searchParams.get('path') !== 'docs/Decisions.md') return route.fallback();
 				started.resolve();
 				await pending.promise;
 				await route.fulfill({ json: { text: 'Late result' } });
@@ -464,7 +465,6 @@ test('reader history keeps each passage through links, delayed files and browser
 		await expect(link('docs/Decisions.md')).toBeVisible();
 	} finally { await f.close(); }
 });
-
 test('references stay in the checkout being read, and whole inline code respects collisions, access and reading history', async ({ page }) => {
 	const f = new Fixture();
 	try {
@@ -477,6 +477,7 @@ test('references stay in the checkout being read, and whole inline code respects
 		await writeFile(join(docs, 'Panes.md'), '`docs/Install.md` and docs/Install.md and [relative](../docs/Install.md)');
 		await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Second checkout' });
 		await f.connect(page);
+		if (!linuxFiles) { await expectRefusal(f, page, 'overlord', 'docs/Panes.md'); const repo = join(f.directory, 'overlord'); await serveFiles(page, f, [checkoutFile(repo, 'overlord', 'docs/design/Guide.md'), checkoutFile(repo, 'overlord', 'docs/design/reviews/Reader History.md'), checkoutFile(repo, 'overlord', 'docs/Install.md'), checkoutFile(repo, 'overlord', 'docs/Panes.md'), checkoutFile(resolve('..'), 'ac', 'docs/Decisions.md')]); }
 		await page.goto(f.origin + '/agent-company/?read=file&repo=overlord&path=docs%2FPanes.md');
 		const references = page.locator('.markdown a');
 		await expect(references).toHaveCount(3, { timeout: 3000 });
@@ -516,7 +517,6 @@ test('references stay in the checkout being read, and whole inline code respects
 		await expect(code.locator('a')).toHaveCount(0);
 	} finally { await f.close(); }
 });
-
 test('commander sees a budget warning, its trend and recovery on a phone', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
