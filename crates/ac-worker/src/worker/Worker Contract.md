@@ -302,7 +302,7 @@ The pass reserves the exit request in the slot before sending. Only an explicit 
 Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
 A waiting task returns to ready only on a message in its own conversation from the commander or the current main whose [stored request comes after the wait](resume/asked.rs) in the shared request sequence. Times are never compared, the worker's own messages do not count, and a wait or message without a stored request returns nothing.
 The [resume tick](resume.rs) opens no window. It sends one `assign` without a session that names the exact wait and message. The task becomes ready, its conversation goes to main, and its earlier reports with their commits stay. A cron wake then takes it under the ordinary generation check, so one message never gives two workers the task, and it continues from the saved commit: the latest commit a wait or report of the task names, unless that report was accepted.
-Every way to take a task again reads one fact, [the saved commit](../../../ac-journal/src/journal/types.rs): the commit of the latest wait or report that names one, back to the last accepted report. A released wait, an answer, a repair, a rejection, a new assignment and a revision therefore all name it, and only acceptance or a newer commit ends it. It is read from those records each time and never stored. The task view shows it as `continues`. The [take receipt](../../../ac-cli/src/workspace/operations/take.rs), a repeated take, the task view and the worker's prompt say to fetch and check it out, and to wait and say so when origin lacks it; ac moves no checkout itself. A wake that continues its own sortie uses the tip of the handoff branch only when that tip contains the saved commit.
+Every way to take a task again reads one fact, [the saved commit](../../../ac-journal/src/journal/types.rs): the commit of the latest wait or report that names one, back to the last accepted report. A released wait, an answer, a repair, a rejection, a new assignment and a revision therefore all name it, and only acceptance or a newer commit ends it. It is read from those records each time and never stored. The task view shows it as `continues`. A launch prompt directs the worker to the successful [take receipt](../../../ac-cli/src/workspace/operations/take.rs) for the commit. Replayed reservations carry no checkout instruction for a particular commit. The receipt and a repeated take give the same instruction to fetch and check it out and to wait and say so when origin lacks it. The worker moves the checkout. A wake that continues its own sortie uses the tip of the handoff branch only when that tip contains the saved commit.
 A report or wait of a later sortie whose commit does not contain it is accepted, because a worker may discard a draft, and its text [ends with one line](../../../ac-cli/src/workspace/report_commit.rs) that says so.
 Nothing is returned while a slot is held in the name of the sortie's owner or for the task, or while a start for it is reserved. A cron slot counts for the task it was handed and for each task its turn recorded, until no process of that turn's group runs; one that ended and waits to be reaped does not count. While the group may be alive, or its record or this boot cannot be read, it still counts; after that, a slot kept for unsaved files or a process left in its tree holds no task. Releasing the slot still needs proof that no such process works there. The records of an earlier claim of the slot count for nothing. The tick checks this and the owner's grant under the launch lock, and the server refuses the `assign` when a newer wait or report replaced the answered one. This holds too when that worker cannot receive messages: a person ends its window first. A live session outside this controller's slots is not seen.
 A waiting task whose owner holds a `Company` work grant stays with that owner: its own [cron wake](<../../../../docs/design/Cron Wake.md>) continues the same sortie, and a turn there keeps the task waiting while it works. Revoke the grant of a machine that is gone, and the tick returns its answered waits. A wake continues a waiting sortie only while that grant lives and a running one only while its owner may work on the task, and it reads both again right before it starts the CLI.
@@ -627,6 +627,38 @@ Nothing here admits or holds work; the network verdict joins `observeAfter` when
 Capacity shows the facts in an opened machine with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**; a peer whose version reports none reads **Host facts not reported**.
 Older peers omit `machine`; an older controller refuses a survey that carries it, in an import and in an automatic peer reservation alike, so upgrade the controller before its peers.
 
+### Terminal server source
+
+Overlord reports an optional top-level `source` on `/api/sessions?watcher=1` when its [build inputs and embedded dashboard match their stamp](../../../../vendor/overlord/build-provenance.rs#verified_source).
+The hash covers the build inputs on disk, including uncommitted edits.
+Older servers omit the field. Builds with a missing or stale stamp return `null`.
+Readers keep the ordinary `sessions` list if `source` is missing or has the wrong type.
+
+`ac workspace upgrade` writes the installed executable's vendor source hash into `runtime/releases/REVISION/overlord-source` only when staging that executable.
+A reused release keeps its own stamp and reads unknown if the stamp is absent.
+A PATH entry inside the managed releases follows the switch without overwriting the old binary.
+On every survey attempt, the [local loop](machines/own.rs#start) writes `{host, installed, running, checked_at}` to `worker-local-overlord.json` using the local roster name, or `This machine` if the first survey failed.
+A failed attempt clears `running` and records a fresh time, including on restart.
+The [controller](machines/survey.rs#terminal_readings) checks the host against the local survey and the installed hash against `runtime/current/overlord-source`.
+A change to either invalidates the sample until the next refresh.
+If the survey file is absent, a readable local source record still names its host.
+
+The [peer refresh](#peer-readings) runs `ac worker server-source` with the peer's home and `AC_OVERLORD`.
+Set `AC_STORE` there for a non-default store.
+On a standalone controller or peer without a managed `runtime` directory, the invoked ac executable supplies its own embedded source hash.
+An old or unreachable Overlord yields a successful command with `running: null`.
+The controller's [`ac worker peer-source STORE HOST`](machines/survey.rs#peer_source) merges `{installed, running, checked_at}` into `worker-peers-overlord.json` under the roster name.
+It rejects a host outside a known roster and reports write errors.
+It keeps the newer of two readings and records an unknown at controller time for empty or malformed input or a timestamp more than two minutes ahead.
+Such a timestamp cannot block a later valid reading.
+
+Every roster host with a missing, invalid, failed or expired source reading shows unknown, including peers without a successful survey.
+The twenty-minute survey freshness rule applies.
+Fresh matching sources show no standing condition.
+An expired sample retains its previous result and observation time. A missing sample has neither.
+A snapshot does not establish when a mismatch began, so the board leaves its start time empty.
+The source files leave the `Survey` shape unchanged for Discover, Reserve and older controllers.
+
 ### Peer readings
 
 The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
@@ -652,12 +684,20 @@ file="$STORE/worker-peers.json"
 previous="$file"
 if ! test -e "$file"; then previous=/dev/null; fi
 next=$(mktemp "$STORE/worker-peers.XXXXXX")
-reading=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker survey')
-jq -se --arg name "$PEER" --argjson survey "$reading" '
-  if $survey.host != $name then error("Unexpected peer")
-  elif ((.[0] // {})[$name].checked_at // 0) >= $survey.checked_at then .[0]
-  else (.[0] // {}) + {($name): $survey} end' "$previous" > "$next"
-mv "$next" "$file"
+if reading=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker survey') &&
+   jq -se --arg name "$PEER" --argjson survey "$reading" '
+     if $survey.host != $name then error("Unexpected peer")
+     elif ((.[0] // {})[$name].checked_at // 0) >= $survey.checked_at then .[0]
+     else (.[0] // {}) + {($name): $survey} end' "$previous" > "$next" &&
+   mv "$next" "$file" &&
+   source_json=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker server-source')
+then
+  printf '%s\n' "$source_json" | ac worker peer-source "$STORE" "$PEER"
+else
+  rm -f "$next"
+  ac worker peer-source "$STORE" "$PEER" </dev/null
+  exit 1
+fi
 ```
 
 A delayed older reading never replaces a newer one, so a released claim cannot reappear.
@@ -743,9 +783,17 @@ A tick follows every worker the peer started, then reserves:
   So a host runs at most one working worker, plus retiring ones within the slots the peer reports free.
   Deploy the controller before updating peer timers. A legacy undirected reserve and discovery on an old controller both fail closed. Registration and finish keep their existing requests.
   The controller rebuilds the nominated row under the same locks, rejecting changes, exhausted attempts or intervening starts without substituting another task.
+  If another journal transaction commits during the read, the controller reads the seat again under the write guard before it charges an attempt.
+  Peers use the [member selection](selection.rs) for a wait released by its prerequisites. The previous sortie and route belong to the wait. The controller checks slot and reservation holds separately under the launch lock, so registration can see its own reservation.
+  The offer and reservation bind the exact waiting report or latest repair report. The two starts allowed for a peer task share a counter until a new report arrives. Reassigning a task or clearing its latest-report pointer leaves that counter in place.
+  For a recovery reservation whose reply was lost, discovery rechecks the same report, route, eligibility, limits and switch before sending another launch prompt.
+  The board removes pickup during a hold. Discovery names an unresolved question or hold when it prevents pickup.
+  A temporary hold retains the reservation. A changed task or route leaves a visible instruction to confirm the pane is gone before releasing it.
+  Assigning a recovery preserves the revision and any waiting prerequisites. Only the named worker may take that route. The assignment checks the worker's grant, task and goal revisions, route generation, wait, prerequisites, holds and questions. Pickup checks the current route, wait, grant, holds, questions and journal basis again before returning the saved commit.
   Under the controller's reservation and launch locks, `reserve` applies the start switch, the landing backlog and the candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
 - The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.
 - When Overlord reports the session, `register` applies `peerRegister`: it registers the session, grants work on the task, assigns its conversation, mints the key and returns it, and the peer writes it where the prompt says.
+  A current peer can report an OpenCode free limit before taking a released wait or a ready repair. Continuing on Go requires a fresh confirmation of the same eligible report, session, provider and grant, plus the ordinary model and quota checks. Older peers need an upgrade to recover this case.
   Each step the workspace already shows is skipped, and a complete registration is replayed before any gate, even after the switch turned off; a partial one passes every gate again, including the conversation's generation recorded at reservation, so a conversation main moved meanwhile, even back to itself, is never taken back.
   On a cancelled reservation or revoked grant, the controller returns an error to the owning host so the live window stays open, including before registration and when the provider changes after a lost reply. A refusal, because the switch is off, the CLI is skipped, or the task was edited or routed elsewhere, makes the peer close the waiting window, which holds no key; a later tick releases the slot once the pane is seen gone.
 - A folder trust dialog before registration becomes one commander question through `trust`.

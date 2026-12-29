@@ -81,17 +81,11 @@ pub fn project<'a, C: 'a>(
     threads: impl IntoIterator<Item = &'a Thread<C>>,
     board: &[Goal],
 ) -> super::Result<IdleOffer> {
-    let starts: HashMap<&str, _> = board
-        .iter()
-        .flat_map(|goal| &goal.work)
-        .filter_map(|work| Some((work.task.as_str(), work.start.as_ref()?)))
-        .collect();
     let mut holds = HashMap::new();
-    let available: std::collections::HashSet<_> = board
+    let work: HashMap<_, _> = board
         .iter()
         .flat_map(|g| &g.work)
-        .filter(|w| !w.undecided)
-        .map(|w| w.task.as_str())
+        .map(|w| (w.task.as_str(), w))
         .collect();
     for thread in threads {
         if let Some(id) = super::threads::own_task(thread)
@@ -138,13 +132,11 @@ pub fn project<'a, C: 'a>(
             if task.state.phase == Phase::Waiting
                 && let Some(report) = latest_report(task)
                 && report.outcome == Outcome::Waiting
-            {
-                if crate::journal::prerequisites::released(
+                && !crate::journal::prerequisites::released(
                     task,
                     crate::journal::prerequisites::among(&journal.tasks),
-                ) {
-                    continue;
-                }
+                )
+            {
                 let next = report.resume_when.clone();
                 held.push(hold(
                     "waiting",
@@ -164,12 +156,20 @@ pub fn project<'a, C: 'a>(
                 held.push(hold("hold", reason, by, None, ""));
                 continue;
             }
-            if let Some(start) = starts.get(task.id.as_str()) {
+            let row = work.get(task.id.as_str());
+            if matches!(task.state.phase, Phase::Waiting | Phase::Ready)
+                && let Some(blocked) = row.filter(|w| w.undecided)
+            {
+                held.push(hold("question", &blocked.standing, "", None, ""));
+                continue;
+            }
+            let start = row.and_then(|w| w.start.as_ref());
+            if let Some(start) = start {
                 let next = Some(start.next.clone());
                 held.push(hold(start.kind, &start.grounds, &start.by, next, ""));
             }
-            let held_flag = starts.contains_key(task.id.as_str());
-            let predecessor = !available.contains(task.id.as_str());
+            let held_flag = start.is_some();
+            let predecessor = row.is_none_or(|w| w.undecided);
             let ready = task.state.phase == Phase::Ready;
             if generated::offerable(idle, true, ready, taken, held_flag, predecessor) {
                 candidates.push(Candidate {

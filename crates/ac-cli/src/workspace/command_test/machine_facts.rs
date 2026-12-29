@@ -2,7 +2,7 @@
 //! them with their time, a person's declaration is read and never written, and a peer's survey
 //! reaches the team through the operator import without inheriting another host's records.
 use super::super::{
-    overlord::{Overlord, until},
+    overlord::{Overlord, pane, until},
     success,
 };
 use super::{STARTER, Workspace};
@@ -88,10 +88,27 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
     let stored = fs::read_to_string(w.store.join("worker-local.json")).unwrap();
     assert!(!stored.contains(&root.display().to_string()));
 
-    // A restart without Overlord runs no survey, so the stored reading is all the team sees.
     w.stop();
-    fs::remove_file(root.join("overlord")).unwrap();
+    let a = "a".repeat(64);
+    fs::create_dir_all(w.store.join("runtime/current")).unwrap();
+    fs::write(w.store.join("runtime/current/overlord-source"), &a).unwrap();
+    let file = w.store.join("worker-local-overlord.json");
+    let before = now() - 1000;
+    let good = json!({"host":"fixture","installed":a,"running":a,"checked_at":before});
+    fs::write(&file, good.to_string()).unwrap();
+    let (listener, dead) = Overlord::reserve();
+    drop(listener);
+    fs::write(root.join("overlord"), dead).unwrap();
     w.start();
+    until("failed terminal refresh", || {
+        let view = w.show();
+        let rows = view["conditions"].as_array()?;
+        rows.iter()
+            .find(|row| row["subject"] == "Terminal server on fixture" && row["level"] == "unknown")
+            .cloned()
+    });
+    let updated: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert!(updated["checked_at"].as_u64().unwrap() > before && updated["running"].is_null());
     let kept = machines(&w)
         .into_iter()
         .find(|m| m["local"] == true)
@@ -158,6 +175,52 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
         ),
         (json!("portable"), json!(true), json!(true), json!(false))
     );
+}
+
+#[rustfmt::skip]
+#[test]
+fn worker_server_source_reports_installed_and_running_sources_or_unknown() {
+    let w = Workspace::empty();
+    let root = w.directory.path().to_owned();
+    let (a, b) = ("a".repeat(64), "b".repeat(64));
+    let peer = root.join("p");
+    fs::create_dir_all(&w.store).unwrap();
+    fs::create_dir_all(peer.join("runtime/current")).unwrap();
+    let stand = Overlord::start(&w, vec![pane("%1", "codex", "s1", "idle", json!({}))]);
+    let read = |base: &str| success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "server-source"]).env("AC_OVERLORD", base).env("AC_STORE", &peer).env("HOME", &root).output().unwrap());
+    let merge = |name: &str, file: &str| success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "peer-source"]).arg(&w.store).arg(name).stdin(fs::File::open(root.join(file)).unwrap()).output().unwrap());
+    stand.source(json!(a));
+    assert!(read(&stand.base())["installed"].is_null());
+    fs::rename(peer.join("runtime"), peer.join("managed")).unwrap();
+    assert_eq!(read(&stand.base())["installed"].as_str().unwrap().len(), 64);
+    fs::rename(peer.join("managed"), peer.join("runtime")).unwrap();
+    fs::write(peer.join("runtime/current/overlord-source"), &a).unwrap();
+    let fresh = read(&stand.base());
+    assert_eq!((fresh["installed"].as_str(), fresh["running"].as_str()), (Some(a.as_str()), Some(a.as_str())));
+    fs::write(root.join("fresh.json"), fresh.to_string()).unwrap();
+    merge("p", "fresh.json");
+    let stored = |name: &str| -> Value {
+        serde_json::from_str::<Value>(&fs::read_to_string(w.store.join("worker-peers-overlord.json")).unwrap()).unwrap()[name].clone()
+    };
+    assert_eq!(stored("p")["running"], a);
+    let future = json!({"installed":a,"running":b,"checked_at":now()+600_000});
+    fs::write(root.join("future.json"), future.to_string()).unwrap();
+    merge("p", "future.json");
+    assert!(stored("p")["running"].is_null());
+    fs::write(root.join("empty.json"), "").unwrap();
+    merge("p", "fresh.json");
+    assert!(stored("p")["running"].is_null());
+    merge("p", "empty.json");
+    assert!(stored("p")["running"].is_null());
+    stand.source(json!(b));
+    assert_eq!(read(&stand.base())["running"], b);
+    stand.source(json!(17));
+    assert_eq!(ac_delivery::delivery::overlord::sessions(&stand.base()).unwrap().len(), 1);
+    assert!(read(&stand.base())["running"].is_null());
+    stand.source(Value::Null);
+    assert!(read(&stand.base())["running"].is_null());
+    let down = read("http://127.0.0.1:1");
+    assert!(down["running"].is_null() && down["installed"].as_str() == Some(a.as_str()));
 }
 
 #[test]

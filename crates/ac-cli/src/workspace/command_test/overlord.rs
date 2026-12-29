@@ -29,6 +29,7 @@ pub(crate) struct Stand {
     on_create: Option<Box<dyn FnOnce() + Send>>,
     quota: Option<Box<dyn Fn() -> Option<Value> + Send>>,
     extensions: Vec<Value>,
+    source: Value,
     pub(crate) posts: Vec<(bool, u16, Value)>,
 }
 
@@ -94,7 +95,10 @@ impl Overlord {
         let mut stand = self.0.lock().unwrap();
         let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
             stand.observations += 1;
-            let listed = json!({"host":"fixture","now":0,"sessions":stand.panes});
+            let mut listed = json!({"host":"fixture","now":0,"sessions":stand.panes});
+            if !stand.source.is_null() {
+                listed["source"] = stand.source.clone();
+            }
             if let Some(next) = stand.then.take() {
                 stand.panes = next;
             }
@@ -171,6 +175,9 @@ impl Overlord {
     }
     pub(crate) fn extensions(&self, extensions: Vec<Value>) {
         self.0.lock().unwrap().extensions = extensions;
+    }
+    pub(crate) fn source(&self, source: Value) {
+        self.0.lock().unwrap().source = source;
     }
     pub(crate) fn then(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().then = Some(panes);

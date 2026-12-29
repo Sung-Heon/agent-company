@@ -8,7 +8,7 @@ use crate::worker::view;
 use crate::worker::{Result, machines::retire};
 use crate::worker::{seat, seat_settings, view::named};
 use crate::{
-    lifecycle,
+    client, lifecycle,
     worker::{
         generated, holdings,
         ledger::{self, Reservation},
@@ -20,6 +20,46 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 const TRIGGER: &str = "peer";
+
+pub(super) fn journal_version(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA data_version", [], |row| row.get(0))
+}
+
+fn expected(thread: &Value, entry: &Value) -> Value {
+    let mut expected = thread["basis"]["task"]["expected"].clone();
+    if let Some(report) = seat::waiting(entry) {
+        expected["resume_report"] = json!(report);
+    } else {
+        let basis = seat::attempt_basis(entry);
+        if !basis.is_empty() {
+            expected["attempt_basis"] = json!(basis);
+        }
+    }
+    expected
+}
+
+fn binds_report(row: &Reservation) -> bool {
+    row.expected["resume_report"].is_string() || row.expected["attempt_basis"].is_string()
+}
+
+fn matches_offer(row: &Reservation, view: &Value) -> bool {
+    let id = json!(row.task);
+    let Some(entry) = named(&view["journal"]["tasks"], "id", &id) else {
+        return false;
+    };
+    if row.expected["attempt_basis"].is_string() && entry["state"]["phase"] != "ready" {
+        return false;
+    }
+    named(&view["threads"], "id", &id).is_some_and(|thread| {
+        thread["generation"] == row.generation && expected(thread, entry) == row.expected
+    })
+}
+
+fn held_elsewhere(root: &std::path::Path, row: &Reservation) -> Result<bool> {
+    let mut held = holdings::held_all(root)?;
+    held.retain(|hold| hold.owner != row.name);
+    Ok(holdings::already_held(&held, &row.task, true))
+}
 
 /// A peer the controller's current Overlord roster lists as another machine.
 fn on_roster(view: &Value, host: &str) -> Result<()> {
@@ -34,6 +74,92 @@ fn on_roster(view: &Value, host: &str) -> Result<()> {
 }
 
 impl Controller<'_> {
+    pub(super) fn registration_current(
+        &self,
+        journal: &Connection,
+        row: &Reservation,
+        thread: &Value,
+    ) -> Result<bool> {
+        let assigned = thread["session"] == row.name;
+        if !assigned && thread["generation"] != row.generation {
+            return Ok(false);
+        }
+        if !binds_report(row) {
+            return Ok(thread["basis"]["task"]["expected"] == row.expected
+                && thread["session"].as_str().is_none_or(|holder| {
+                    holder == self.main
+                        || assigned
+                        || named(&self.view["sessions"], "id", &json!(holder)).is_none()
+                }));
+        }
+        if held_elsewhere(self.root, row)? {
+            return Ok(false);
+        }
+        let view = client::json_call(self.endpoint, &self.key, seat::STATE, None)?;
+        let (tasks, _) = seat::available(&view, &self.main, || (self.landing)(journal))?;
+        let id = json!(row.task);
+        let Some(entry) = named(&view["journal"]["tasks"], "id", &id) else {
+            return Ok(false);
+        };
+        Ok(tasks.contains(&row.task)
+            && expected(thread, entry) == row.expected
+            && matches_offer(row, &view))
+    }
+
+    fn survey_fit(&self, survey: &Survey) -> (bool, bool) {
+        let skipped = self.settings.skipped_for(self.host);
+        let time = now_ms();
+        let checked = survey.checked_at;
+        let current =
+            rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
+        let fit = survey.agents.iter().any(|(agent, reading)| {
+            let models = self.settings.models_for(agent);
+            reading.fit(agent, models, skipped.contains(agent), current, time)
+        });
+        (current, fit)
+    }
+
+    fn replay(
+        &mut self,
+        journal: &Connection,
+        row: &Reservation,
+        survey: &Survey,
+        free: usize,
+        seat_view: seat::SeatView,
+    ) -> Result<Value> {
+        if !binds_report(row) {
+            return self.reserved(row, survey);
+        }
+        self.view = seat_view(journal, self.root, &self.main)?;
+        on_roster(&self.view, self.host)?;
+        if named(&self.view["sessions"], "id", &json!(row.name)).is_some() {
+            return Ok(json!({"act":"busy","name":row.name,"task":row.task}));
+        }
+        if !matches_offer(row, &self.view) {
+            return Ok(
+                json!({"act":"idle","reason":"stale","name":row.name,"task":row.task,
+                "says":format!("Look: the task, report or route changed for {} on {}. Confirm its pane is gone before sending finish for this reservation.",row.name,row.host)}),
+            );
+        }
+        self.settings = seat_settings::settings(journal)?;
+        let (tasks, landing) = seat::available(&self.view, &self.main, || (self.landing)(journal))?;
+        let ready = tasks.contains(&row.task) && !held_elsewhere(self.root, row)?;
+        if generated::seat_act(self.settings.enabled, landing, free > 0, ready)
+            != generated::SeatAct::Start
+        {
+            let why = rules::peer_idle(self.settings.enabled, landing, free > 0, true, false);
+            return Ok(json!({"act":"idle","reason":why,"name":row.name,"task":row.task}));
+        }
+        let (current, fit) = self.survey_fit(survey);
+        if !current || !fit || lifecycle::main_session(journal)?.as_ref() != Some(&self.main) {
+            return Ok(
+                json!({"act":"idle","reason":"ineligible","name":row.name,"task":row.task,
+                "current":current,"fit":fit}),
+            );
+        }
+        self.reserved(row, survey)
+    }
+
     fn recall(&self, db: &Connection, row: &Reservation) -> Result<()> {
         let Some(task) = retire::task_document(db, &row.task)? else {
             return Ok(());
@@ -114,11 +240,12 @@ impl Controller<'_> {
     }
 
     pub(super) fn reserve(
-        &self,
+        mut self,
         journal: &Connection,
         survey: &Survey,
-        nomination: Option<(&Value, &[String])>,
+        nomination: Option<(&Value, &[String], i64)>,
         free: usize,
+        seat_view: seat::SeatView,
     ) -> Result<Value> {
         if survey.host != self.host {
             return Err("Peer survey names another host".into());
@@ -136,9 +263,14 @@ impl Controller<'_> {
                 self.recall(journal, row)?;
             }
         }
-        // Keep journal writers out through the ledger insert. Never call the
         let mut writer = crate::storage::database(&self.root.join("journal.sqlite3"))?;
         let guard = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if let Some((_, _, version)) = nomination
+            && journal_version(journal)? != version
+        {
+            self.view = seat_view(&guard, self.root, &self.main)?;
+            on_roster(&self.view, self.host)?;
+        }
         let journal = &*guard;
         let mut occupying = None;
         for row in &mine {
@@ -154,7 +286,13 @@ impl Controller<'_> {
         ) {
             rules::PeerReserve::Stale => return Ok(json!({"act":"idle","reason":"stale"})),
             rules::PeerReserve::Replay => {
-                return self.reserved(reserved.ok_or("No reserved row")?, survey);
+                return self.replay(
+                    journal,
+                    reserved.ok_or("No reserved row")?,
+                    survey,
+                    free,
+                    seat_view,
+                );
             }
             rules::PeerReserve::Busy => {
                 let row = occupying.ok_or("No occupying row")?;
@@ -168,7 +306,7 @@ impl Controller<'_> {
         let mut offers = Vec::new();
         let mut exhausted = false;
         for task in candidates {
-            if nomination.is_some_and(|(c, _)| c["task"] != task) {
+            if nomination.is_some_and(|(c, _, _)| c["task"] != task) {
                 continue;
             }
             if holdings::already_held(&held, &task, true) {
@@ -185,24 +323,16 @@ impl Controller<'_> {
             };
             let slug = repository(&self.view, &json!(task))?;
             let candidate = json!({"task":task,"goal":entry["mission"],"repository":slug,
-                "expected":thread["basis"]["task"]["expected"],"route":thread["generation"],
+                "expected":expected(thread, entry),"route":thread["generation"],
                 "seat":self.settings.version,"last":last});
-            let Some((choice, repositories)) = nomination else {
+            let Some((choice, repositories, _)) = nomination else {
                 offers.push(candidate);
                 continue;
             };
             if *choice != candidate {
                 break;
             }
-            let skipped = self.settings.skipped_for(self.host);
-            let time = now_ms();
-            let checked = survey.checked_at;
-            let current =
-                rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-            let fit = survey.agents.iter().any(|(agent, reading)| {
-                let models = self.settings.models_for(agent);
-                reading.fit(agent, models, skipped.contains(agent), current, time)
-            });
+            let (current, fit) = self.survey_fit(survey);
             if generated::seat_act(self.settings.enabled, landing, free > 0, true)
                 != generated::SeatAct::Start
                 || !rules::peer_start(

@@ -1,6 +1,6 @@
 use super::facts;
 use crate::worker::{
-    machines::survey::{LOCAL, Survey, survey_with},
+    machines::survey::{LOCAL, Survey, known_host, status, survey_with, write_local_server},
     rotation_generated::{self as rules, Mobility},
     this_machine::now_ms,
 };
@@ -11,6 +11,9 @@ use std::{
 
 pub fn start(root: &Path, base: Option<&str>) {
     let Some(base) = base.filter(|s| !s.is_empty()).map(str::to_owned) else {
+        if let Some(host) = known_host(root) {
+            let _ = write_local_server(root, &host, &status(root, None));
+        }
         return;
     };
     let root = root.to_owned();
@@ -21,20 +24,28 @@ pub fn start(root: &Path, base: Option<&str>) {
                 rules::refresh_due(at.elapsed().as_secs())
             });
             let fresh = due.then(|| survey_with(&base).ok()).flatten();
-            let mut after = 300;
-            if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now_ms())) {
-                after = next;
-                if let Some(((survey, _), _)) = &mut last
-                    && let Some(members) = crate::worker::members::members(&base, now_ms())
-                {
-                    survey.members = members;
-                }
-                if let Some((reading, _)) = &last
-                    && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)
-                    && serde_json::to_writer(&mut tmp, reading).is_ok()
-                {
-                    let _ = tmp.persist(root.join(LOCAL));
-                }
+            let failed = due && fresh.is_none();
+            let after =
+                step(&mut last, fresh, |host| facts::observe(host, now_ms())).unwrap_or(300);
+            if due {
+                let host = last
+                    .as_ref()
+                    .map(|((survey, _), _)| survey.host.clone())
+                    .or_else(|| known_host(&root))
+                    .unwrap_or_else(|| "This machine".into());
+                let reading = status(&root, (!failed).then_some(base.as_str()));
+                let _ = write_local_server(&root, &host, &reading);
+            }
+            if let Some(((survey, _), _)) = &mut last
+                && let Some(members) = crate::worker::members::members(&base, now_ms())
+            {
+                survey.members = members;
+            }
+            if let Some((reading, _)) = &last
+                && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)
+                && serde_json::to_writer(&mut tmp, reading).is_ok()
+            {
+                let _ = tmp.persist(root.join(LOCAL));
             }
             std::thread::sleep(Duration::from_secs(after));
         }

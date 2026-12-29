@@ -4,7 +4,7 @@ use super::{
 };
 use std::path::Path;
 
-pub fn run(args: &[&str], landing: seat::LandingLoad) -> Result<()> {
+pub fn run(args: &[&str], landing: seat::LandingLoad, seat_view: seat::SeatView) -> Result<()> {
     let standing = match args {
         ["list"] => rotation::inventory(),
         ["install-pi"] => pi_setup::install()?,
@@ -56,12 +56,18 @@ pub fn run(args: &[&str], landing: seat::LandingLoad) -> Result<()> {
         ["enter", name] => return enter(name),
         ["pull", store, endpoint, "--host", host]
         | ["pull", store, endpoint, _, "--host", host] => {
-            machines::host::serve(Path::new(store), endpoint, host, landing)?
+            machines::host::serve(Path::new(store), endpoint, host, landing, seat_view)?
         }
         ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {
             machines::peer::tick(Path::new(store), endpoint, target, command)?
         }
         ["survey"] => serde_json::to_value(machines::reported(&base()?)?)?,
+        ["server-source"] => serde_json::to_value(machines::server_source(base().ok().as_deref()))?,
+        ["peer-source", store, host] => {
+            let mut input = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
+            serde_json::to_value(machines::peer_source(Path::new(store), host, &input)?)?
+        }
         ["--help" | "-h"] => {
             println!("{HELP}");
             return Ok(());

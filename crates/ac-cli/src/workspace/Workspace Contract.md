@@ -380,9 +380,13 @@ It may also carry `uncertain: true`, empty reason and resume and no commit.
 The controller commits the typed notice without changing the journal.
 A plain `wait` may name prerequisites in `after`.
 Once accepted, the route holder or a session with company `work` grant may take it, moving the route.
+An automatic seat can assign the conversation for that exact released wait or the latest report on a ready repair.
+This keeps the task revision and any prerequisites intact.
+While that assignment is current only its named worker can take the task, with the same report, task basis, effective work grant and route.
+A hold or open question prevents pickup.
 
 A task-only grant without the route is refused.
-An open question about the wait refuses the take and keeps cron from seeing it ready; automatic `assign` cannot restart it, and cron lists it as takeable.
+An open question about the wait blocks automatic assignment, pickup and selection by cron.
 The board names the next step and actor.
 Released waits belong to any member, and open prerequisites to their own task row (reviewer while reported, nobody while ready, worker while running).
 Revised, cancelled or missing prerequisites, uncertain waits and waits without `after` belong to main.
@@ -586,6 +590,10 @@ Rollback to an older release and backup requires preservation and reconciliation
 
 The local installer owns a persistent **Workspace upgrade** condition while `runtime/upgrade-pending` exists or cannot be read, with no interval, expiry or duty occurrence.
 The [upgrade procedure](../../../../docs/Landing.md#installation-and-recovery) owns recovery.
+The controller also computes one **Terminal server on HOST** condition per machine whose fresh
+`worker-local-overlord.json` or `worker-peers-overlord.json` reading differs from that machine's
+installed vendor source (`attention`) or is old, refresh-failed, unreadable or expired (`unknown`,
+`stale` when expired); matching machines emit no condition. The [Worker Contract](../../../ac-worker/src/worker/Worker Contract.md#terminal-server-source) owns the reading files.
 `observe` replaces the authenticated identity's readings.
 Only a registered identity reports, so the commander credential cannot, and an identity changes only its own.
 A reading is present state replaced by the next report, not [evidence](<../../../../docs/Company Vocabulary.yaml>), which is a retained observation of one revision.
@@ -682,6 +690,7 @@ Any registered identity can comment anywhere under its name.
 ## Upgrade
 
 `ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION` installs the running executable and assets as a release and is the tracked way to change the installed revision.
+It writes the installed executable's vendor source hash to `overlord-source` only when it stages that release's executable for the terminal-server standing reading; a reused release keeps its own stamp or reads unknown.
 In `./install.sh` the context hook build runs alone, because it selects a local generation and may run Cargo cleanup.
 
 It stops the active `agent-company-*` user units before touching the store.
