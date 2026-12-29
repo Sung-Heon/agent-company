@@ -3,9 +3,49 @@ use crate::worker::Result;
 use crate::worker::ledger;
 use crate::worker::reclaim;
 use crate::worker::rotation_generated as rules;
+use crate::{
+    board, generated,
+    journal::{generated::Phase, types::Task},
+    threads,
+    worker::selection::recovery_basis,
+};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::path::Path;
+
+fn eligible(
+    db: &rusqlite::Connection,
+    row: &ledger::Reservation,
+    task: &Task,
+    report: &str,
+) -> Result<bool> {
+    let Some(basis) = recovery_basis(db, task, &row.name, report)? else {
+        return Ok(false);
+    };
+    let mut expected = json!(basis);
+    let field = if task.state.phase == Phase::Waiting {
+        "resume_report"
+    } else {
+        "attempt_basis"
+    };
+    expected[field] = json!(report);
+    if row.expected != expected {
+        return Ok(false);
+    }
+    let threads = threads::outline(db)?;
+    if !threads.iter().any(|t| {
+        threads::own_task(t) == Some(task.id.as_str())
+            && t.session.as_ref() == Some(&row.name)
+            && t.hold_seconds == 0
+            && i64::try_from(t.generation).ok() == row.generation.checked_add(1)
+    }) {
+        return Ok(false);
+    }
+    let questions = threads::conversation::questions(db, &threads, None)?;
+    Ok(!board::row::asks(&threads, &questions)
+        .iter()
+        .any(|(target, affects, state)| generated::undecided(&task.id, target, affects, *state)))
+}
 
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
@@ -52,6 +92,22 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
         || (facts["reported"] == true && retire::active(&tx, session)?)
     {
         facts["retiring"] = json!(true);
+    }
+    if facts["routed"] == true
+        && facts["taken"] == false
+        && facts["reported"] == false
+        && facts["retiring"] != true
+        && registered.as_ref().is_some_and(|s| s.engine == "opencode")
+        && let Some(task) = task.as_ref()
+        && let Some(row) = ledger::reservation(root, session)?
+        && row.task == task.id
+        && row.state == "registered"
+        && row.agent.as_deref() == Some("opencode")
+        && let Some(report) = row.expected["resume_report"]
+            .as_str()
+            .or_else(|| row.expected["attempt_basis"].as_str())
+    {
+        facts["resume"] = json!({"session":session, "resume_report":report, "eligible":eligible(&tx,&row,task,report)?});
     }
     if let (Some(reg), Some(task)) = (registered, task)
         && let Some(take) = task.sorties.iter().find(|s| {
