@@ -107,10 +107,11 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
         assert_eq!(found(&whole, "goals", "mission", &mission)["closed"], false);
         if actor == "worker-a" {
             assert!(
-                detailed
+                detailed.iter().map(|row| &row["messages"]).eq(waiting
+                    .as_array()
+                    .unwrap()
                     .iter()
-                    .map(|row| &row["messages"])
-                    .eq(waiting.as_array().unwrap().iter().map(|row| &row["messages"]))
+                    .map(|row| &row["messages"]))
             );
             assert_eq!(found(&narrowed, "threads", "id", &main), here);
             assert_eq!(narrowed["goals"], whole["goals"]);
