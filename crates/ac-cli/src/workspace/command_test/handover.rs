@@ -1,4 +1,4 @@
-use super::Workspace;
+use super::{Workspace, forget_recorded_route, task_thread};
 use serde_json::json;
 
 #[test]
@@ -382,4 +382,97 @@ fn only_the_current_main_on_a_main_route_can_mark_a_handover() {
         "worker-a",
         json!({"operation":"comment","thread":task_thread,"handover":true,"body":"Not a main route"}),
     );
+}
+
+#[test]
+fn a_returned_worker_thread_does_not_replace_a_legacy_main_handover() {
+    let w = Workspace::new();
+    let main_thread = crate::conversation::start(&w);
+    w.apply(
+        "legacy-main-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":main_thread,"body":"Legacy handover on the main route."}),
+    );
+    forget_recorded_route(&w, "legacy-main-handover");
+    let task = w.apply(
+        "legacy-worker-task",
+        "commander",
+        json!({"operation":"open","title":"Worker task","body":"Work.","requirements":"None.","session":"worker-b","consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(&w, &task);
+    w.apply(
+        "legacy-worker-instruction",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Instruction for the worker."}),
+    );
+    forget_recorded_route(&w, "legacy-worker-instruction");
+    let generation = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread.as_str())
+        .unwrap()["generation"]
+        .clone();
+    w.apply(
+        "return-worker-thread",
+        "commander",
+        json!({"operation":"return_thread","thread":thread,"session":"worker-b","generation":generation}),
+    );
+    w.apply(
+        "bind-b-after-return",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-main-handover");
+    assert_eq!(handover[0]["origin"], "last");
+}
+
+#[test]
+fn a_later_assignment_does_not_hide_a_legacy_main_routed_handover() {
+    let w = Workspace::new();
+    let _main_thread = crate::conversation::start(&w);
+    let task = w.apply(
+        "main-route-task",
+        "commander",
+        json!({"operation":"open","title":"Main task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(&w, &task);
+    w.apply(
+        "legacy-task-note",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Legacy note on a main-routed task."}),
+    );
+    forget_recorded_route(&w, "legacy-task-note");
+    let current = w.show();
+    let row = current["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread.as_str())
+        .unwrap()
+        .clone();
+    w.apply(
+        "assign-task-to-worker",
+        "commander",
+        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker takes over"}),
+    );
+    w.apply(
+        "bind-b-after-assign",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-task-note");
+    assert_eq!(handover[0]["origin"], "last");
 }

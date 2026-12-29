@@ -1,0 +1,186 @@
+use super::{Result, main_history};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde_json::Value;
+
+#[derive(Serialize)]
+pub struct Handover {
+    pub id: String,
+    pub thread: String,
+    pub body: String,
+    pub digest: String,
+    pub recorded_at: String,
+    pub origin: &'static str,
+}
+
+pub(super) fn project(
+    db: &Connection,
+    viewer: Option<&str>,
+    main: Option<&str>,
+) -> Result<Vec<Handover>> {
+    let Some(main) = main.filter(|main| viewer == Some(*main)) else {
+        return Ok(Vec::new());
+    };
+    main_history::ensure_binds(db)?;
+    let Some((from, session)) = db
+        .query_row(
+            "SELECT sequence,session FROM main_binds ORDER BY sequence DESC LIMIT 1 OFFSET 1",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?
+    else {
+        return Ok(Vec::new());
+    };
+    let (until, current): (i64, String) = db.query_row(
+        "SELECT sequence,session FROM main_binds ORDER BY sequence DESC LIMIT 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if current != main {
+        return Ok(Vec::new());
+    }
+    let mut stmt = db.prepare(
+        "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at)
+         FROM workspace_comments c
+         JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
+         LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
+         WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='handover'
+           AND json_extract(c.source,'$.record.main')=1
+           AND json_extract(c.source,'$.record.main_route')=1
+           AND length(trim(COALESCE(a.body,c.body)))>0
+         ORDER BY c.sequence",
+    )?;
+    let marked = stmt
+        .query_map(params![from, until, session], |r| {
+            Ok(Handover {
+                id: r.get(0)?,
+                thread: r.get(1)?,
+                body: r.get(2)?,
+                digest: r.get(3)?,
+                recorded_at: r.get(4)?,
+                origin: "marked",
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if !marked.is_empty() {
+        return Ok(marked);
+    }
+    let mut stmt = db.prepare(
+        "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at),
+                json_extract(c.source,'$.record.main_route'),w.sequence
+         FROM workspace_comments c
+         JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
+         LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
+         WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='message'
+           AND json_extract(c.source,'$.record.main')=1
+           AND json_extract(w.request,'$.command.operation')='comment'
+           AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
+           AND json_extract(w.request,'$.command.in_reply_to') IS NULL
+           AND json_extract(w.request,'$.command.outcome') IS NULL
+           AND coalesce(json_extract(w.request,'$.command.request_reply'),0)=0
+           AND coalesce(json_extract(w.request,'$.command.opinion_only'),0)=0
+           AND json_extract(w.request,'$.command.reply_digest') IS NULL
+           AND json_extract(w.request,'$.command.reason') IS NULL
+           AND length(trim(COALESCE(a.body,c.body)))>0
+         ORDER BY c.sequence DESC",
+    )?;
+    let rows = stmt.query_map(params![from, until, session], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, Option<i64>>(5)?,
+            r.get::<_, i64>(6)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, thread, body, digest, recorded_at, recorded_route, request_sequence) = row?;
+        if recorded_route == Some(0) {
+            continue;
+        }
+        if recorded_route.is_none() && !legacy_main_route(db, &thread, request_sequence)? {
+            continue;
+        }
+        return Ok(vec![Handover {
+            id,
+            thread,
+            body,
+            digest,
+            recorded_at,
+            origin: "last",
+        }]);
+    }
+    Ok(Vec::new())
+}
+
+fn legacy_main_route(db: &Connection, thread: &str, before: i64) -> Result<bool> {
+    let target_kind: Option<String> = db
+        .query_row(
+            "SELECT json_extract(target,'$.kind') FROM workspace_threads WHERE id=?1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let creation: Option<(i64, String)> = db
+        .query_row(
+            "SELECT sequence,request FROM workspace_requests
+             WHERE (json_extract(request,'$.command.operation')='open' AND 'ws-'||key||'-task'=?1)
+                OR (json_extract(request,'$.command.operation')='work' AND 'ws-'||key=?1)
+                OR (json_extract(request,'$.command.operation')='discuss' AND 'ws-'||key||'-thread'=?1)
+             ORDER BY sequence LIMIT 1",
+            [thread],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let (from, mut main) = match creation {
+        Some((sequence, encoded)) => {
+            let value: Value = serde_json::from_str(&encoded)?;
+            let command = &value["command"];
+            let discuss_session = command["operation"] == "discuss"
+                && command["target"]["kind"].as_str() == Some("session");
+            (sequence, command["session"].is_null() && !discuss_session)
+        }
+        None => (0, true),
+    };
+    let mut stmt = db.prepare(
+        "SELECT sequence,request FROM workspace_requests
+         WHERE sequence>?1 AND sequence<?2 AND (
+             (json_extract(request,'$.command.operation') IN ('assign','return_thread')
+                AND json_extract(request,'$.command.thread')=?3)
+             OR (json_extract(request,'$.command.operation')='take'
+                AND json_extract(request,'$.command.task')=?3)
+         ) ORDER BY sequence",
+    )?;
+    let events = stmt
+        .query_map(params![from, before, thread], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (sequence, encoded) in events {
+        let value: Value = serde_json::from_str(&encoded)?;
+        match value["command"]["operation"].as_str() {
+            Some("return_thread") => main = true,
+            Some("assign") => {
+                main = value["command"]["resume_report"].is_string()
+                    && value["command"]["session"].is_null()
+                    && target_kind.as_deref() != Some("session");
+            }
+            Some("take") if main => {
+                let actor = value["actor"].as_str().unwrap_or("");
+                let current: Option<String> = db
+                    .query_row(
+                        "SELECT session FROM main_binds WHERE sequence<?1 AND ?1<until ORDER BY sequence DESC LIMIT 1",
+                        [sequence],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                main = current.as_deref() == Some(actor);
+            }
+            _ => (),
+        }
+    }
+    Ok(main)
+}

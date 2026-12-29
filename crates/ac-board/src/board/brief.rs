@@ -5,8 +5,10 @@ use super::{
     types::{QuestionView, Target, Thread},
 };
 use crate::journal::{self, generated::Phase};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Serialize;
+
+pub use super::handover::Handover;
 
 use super::delivery::generated::Standing;
 
@@ -36,16 +38,6 @@ pub struct OpenPromise {
     pub thread: String,
     pub body: String,
     pub deadline: String,
-}
-
-#[derive(Serialize)]
-pub struct Handover {
-    pub id: String,
-    pub thread: String,
-    pub body: String,
-    pub digest: String,
-    pub recorded_at: String,
-    pub origin: &'static str,
 }
 
 #[derive(Clone, Serialize)]
@@ -260,7 +252,7 @@ pub fn project(
         })
     })?
     .collect::<rusqlite::Result<_>>()?;
-    let handover = handover(db, viewer, main)?;
+    let handover = super::handover::project(db, viewer, main)?;
     let (main_receiver, waiting_delivery) = main_reach(main, session, delivery, detailed)?;
     Ok(Brief {
         officer: Some(super::officer::project(db, journal, main)?),
@@ -275,81 +267,6 @@ pub fn project(
         waiting_tasks,
         main_receiver,
     })
-}
-
-fn handover(db: &Connection, viewer: Option<&str>, main: Option<&str>) -> Result<Vec<Handover>> {
-    let Some(main) = main.filter(|main| viewer == Some(*main)) else {
-        return Ok(Vec::new());
-    };
-    super::main_history::ensure_binds(db)?;
-    let Some((from, session)) = db
-        .query_row(
-            "SELECT sequence,session FROM main_binds ORDER BY sequence DESC LIMIT 1 OFFSET 1",
-            [],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-        )
-        .optional()?
-    else {
-        return Ok(Vec::new());
-    };
-    let (until, current): (i64, String) = db.query_row(
-        "SELECT sequence,session FROM main_binds ORDER BY sequence DESC LIMIT 1",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    if current != main {
-        return Ok(Vec::new());
-    }
-    let read = |sql: &str, limit: bool| -> Result<Vec<Handover>> {
-        let mut stmt = db.prepare(sql)?;
-        let rows = stmt.query_map(params![from, until, session], |r| {
-            Ok(Handover {
-                id: r.get(0)?,
-                thread: r.get(1)?,
-                body: r.get(2)?,
-                digest: r.get(3)?,
-                recorded_at: r.get(4)?,
-                origin: if limit { "last" } else { "marked" },
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    };
-    let marked = read(
-        "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at)
-         FROM workspace_comments c
-         JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
-         LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
-         WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='handover'
-           AND json_extract(c.source,'$.record.main')=1
-           AND json_extract(c.source,'$.record.main_route')=1
-           AND length(trim(COALESCE(a.body,c.body)))>0
-         ORDER BY c.sequence",
-        false,
-    )?;
-    if !marked.is_empty() {
-        return Ok(marked);
-    }
-    read(
-        "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at)
-         FROM workspace_comments c
-         JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
-         LEFT JOIN workspace_threads t ON t.id=c.thread
-         LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
-         WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='message'
-           AND json_extract(c.source,'$.record.main')=1
-           AND COALESCE(json_extract(c.source,'$.record.main_route'), COALESCE(t.route_role='main',0))=1
-           AND json_extract(w.request,'$.command.operation')='comment'
-           AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
-           AND json_extract(w.request,'$.command.in_reply_to') IS NULL
-           AND json_extract(w.request,'$.command.outcome') IS NULL
-           AND coalesce(json_extract(w.request,'$.command.request_reply'),0)=0
-           AND coalesce(json_extract(w.request,'$.command.opinion_only'),0)=0
-           AND json_extract(w.request,'$.command.reply_digest') IS NULL
-           AND json_extract(w.request,'$.command.reason') IS NULL
-           AND length(trim(COALESCE(a.body,c.body)))>0
-         ORDER BY c.sequence DESC LIMIT 1",
-        true,
-    )
 }
 
 pub fn screen(
