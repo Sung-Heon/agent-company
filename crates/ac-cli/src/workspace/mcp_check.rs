@@ -1,6 +1,6 @@
 use super::{VERSION, executable, token};
 use serde_json::{Value, json};
-use std::{net::SocketAddr, path::Path, time::Duration};
+use std::{net::SocketAddr, path::Path};
 
 #[derive(Debug)]
 pub(in crate::workspace) enum Fault {
@@ -134,13 +134,7 @@ pub(in crate::workspace) fn run(
         return Err(Fault::Attention("Name the mode: read or write"));
     }
     let bearer = token(path).ok_or("Check the owner-only MCP token file")?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .proxy(None)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(3)))
-        .build()
-        .into();
+    let agent = ac_delivery::http::agent(3, ac_delivery::http::Proxy::None);
     let failure = |local: &'static str| {
         if target.direct { local } else { FIXED_FAILURE }
     };

@@ -26,12 +26,7 @@ pub fn connection(
     validate_endpoint(endpoint)?;
     let token = fs::read_to_string(credential)?;
     let authorization = format!("Bearer {}", token.trim());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .build()
-        .into();
+    let agent = crate::http::agent(seconds, crate::http::Proxy::Default);
     let url = format!("{}/api/{route}", endpoint.trim_end_matches('/'));
     Ok((agent, url, authorization))
 }

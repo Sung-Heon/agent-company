@@ -153,12 +153,7 @@ fn overlord_send(base: &str, endpoint: &str, payload: &serde_json::Value) -> Res
     if !loopback(base) {
         return Err("Overlord push adapter requires a loopback HTTP address".into());
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(8)))
-        .build()
-        .into();
+    let agent = ac_delivery::http::agent(8, ac_delivery::http::Proxy::Default);
     let mut input = payload.clone();
     input["endpoints"] = json!([endpoint]);
     let mut response = agent

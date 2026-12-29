@@ -17,7 +17,6 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::Duration,
 };
 
 // One extra slot permits an atomic route switch for the sixteenth device.
@@ -230,12 +229,7 @@ impl Direct {
         validate(&sub)?;
         let encrypted = crypto::encrypt_payload(&sub, payload)?;
         let auth = crypto::vapid_auth_header(&vapid, endpoint)?;
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(8)))
-            .build()
-            .into();
+        let agent = ac_delivery::http::agent(8, ac_delivery::http::Proxy::Default);
         let response = agent
             .post(endpoint)
             .header("Authorization", auth)

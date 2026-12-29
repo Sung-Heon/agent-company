@@ -1,7 +1,7 @@
 use ac_agents::Result;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::collections::BTreeMap;
 
 pub(crate) fn pane_id(pane: &str) -> bool {
     pane.strip_prefix('%')
@@ -35,17 +35,8 @@ struct Sessions {
     sessions: Vec<Pane>,
 }
 
-fn agent(seconds: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .build()
-        .into()
-}
-
 fn read<T: serde::de::DeserializeOwned>(base: &str, path: &str) -> Result<T> {
-    let mut response = agent(2)
+    let mut response = crate::http::agent(2, crate::http::Proxy::Default)
         .get(format!("{base}/api/{path}"))
         .header("x-overlord", "ac")
         .call()?;
@@ -156,10 +147,13 @@ pub fn hosts(base: &str) -> Result<Vec<(String, String)>> {
 type Answer<T> = std::result::Result<T, String>;
 
 fn post(base: &str, route: &str, body: Value) -> Result<Answer<Value>> {
-    let mut response = agent(super::generated::answer_limit())
-        .post(format!("{base}/api/{route}"))
-        .header("x-overlord", "ac")
-        .send_json(body)?;
+    let mut response = crate::http::agent(
+        super::generated::answer_limit(),
+        crate::http::Proxy::Default,
+    )
+    .post(format!("{base}/api/{route}"))
+    .header("x-overlord", "ac")
+    .send_json(body)?;
     let status = response.status();
     let body: Value = response.body_mut().read_json().unwrap_or_default();
     if status.is_success() {

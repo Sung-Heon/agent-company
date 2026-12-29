@@ -3,7 +3,6 @@ use crate::worker::this_machine::now_ms;
 use ac_agents::account::CREDITS_URL;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
 
 const LIMIT: usize = 64 * 1024;
 
@@ -170,12 +169,7 @@ fn observe(url: &str, key: Option<&str>, clock: impl FnOnce() -> u64) -> Reading
 }
 
 fn retrieve(url: &str, key: &str) -> Result<Vec<u8>, Error> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(8)))
-        .build()
-        .into();
+    let agent = ac_delivery::http::agent(8, ac_delivery::http::Proxy::Default);
     let mut response = agent
         .get(url)
         .header("Authorization", format!("Bearer {key}"))

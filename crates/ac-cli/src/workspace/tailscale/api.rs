@@ -1,7 +1,7 @@
 use super::Result;
 use crate::workspace::vault;
 use serde_json::Value;
-use std::{env, fmt, path::Path, time::Duration};
+use std::{env, fmt, path::Path};
 
 const VAULT_SLUG: &str = "ac";
 const VAULT_DESTINATION: &str = "tailscale";
@@ -44,15 +44,6 @@ pub fn read_credentials(home: &Path) -> Result<Option<Credentials>> {
     }
 }
 
-fn agent(seconds: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .build()
-        .into()
-}
-
 fn base() -> String {
     env::var(API_BASE_ENV)
         .ok()
@@ -73,7 +64,7 @@ fn body(mut response: ureq::http::Response<ureq::Body>) -> std::result::Result<V
 
 pub fn token(credentials: &Credentials) -> std::result::Result<String, Failure> {
     let url = format!("{}/api/v2/oauth/token", base());
-    let response = agent(20)
+    let response = ac_delivery::http::agent(20, ac_delivery::http::Proxy::Default)
         .post(&url)
         .send_form([
             ("client_id", credentials.client_id.as_str()),
@@ -113,7 +104,7 @@ pub struct Acl {
 
 pub fn get_acl(access_token: &str) -> std::result::Result<Acl, Failure> {
     let url = format!("{}/api/v2/tailnet/-/acl", base());
-    let response = agent(30)
+    let response = ac_delivery::http::agent(30, ac_delivery::http::Proxy::Default)
         .get(&url)
         .header("authorization", &format!("Bearer {access_token}"))
         .header("accept", "application/json")
@@ -154,7 +145,7 @@ pub enum Posted {
 
 pub fn post_acl(access_token: &str, base_etag: &str, policy: &Value) -> Posted {
     let url = format!("{}/api/v2/tailnet/-/acl", base());
-    let response = match agent(30)
+    let response = match ac_delivery::http::agent(30, ac_delivery::http::Proxy::Default)
         .post(&url)
         .header("authorization", &format!("Bearer {access_token}"))
         .header("if-match", base_etag)
