@@ -23,7 +23,7 @@ mod prior;
 mod selection;
 pub use backlog::Backlog;
 pub use pending::{View, Within, pending_for, stopped_refreshed};
-pub(super) use pending::{Waiting, pending};
+pub(super) use pending::{Waiting, ended, missed_of, pending};
 pub use selection::check_report;
 use selection::{ENGINE, UNREAD};
 pub mod hosts;
@@ -40,31 +40,6 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .query_map([session], |r| r.get::<_, Option<i64>>(0))?
         .map(|age| Ok(u64::try_from(age?.unwrap_or(0).max(0))?))
         .collect::<Result<_>>()
-}
-
-pub(super) fn missed_of(db: &Connection, session: &str, notices: &Notices) -> Result<Vec<Message>> {
-    let mut missed = vec![];
-    for row in pending(db, Some(session), View::Board { detail: true }, notices)? {
-        missed.extend(row.messages.into_iter().map(|m| Message {
-            id: m.id,
-            digest: m.digest,
-            corrects: None,
-        }));
-    }
-    missed.sort_by(|a, b| a.id.cmp(&b.id).then(a.digest.cmp(&b.digest)));
-    Ok(missed)
-}
-
-pub(in crate::delivery) fn ended(db: &Connection, session: &str) -> Result<bool> {
-    if connection::live(db)?.values().any(|s| s == session) {
-        return Ok(false);
-    }
-    let ended: bool = db.query_row(
-        "SELECT NOT (EXISTS(SELECT 1 FROM workspace_commissions c WHERE c.revoked_at IS NULL AND c.session=?1) OR EXISTS(SELECT 1 FROM workspace_grants g WHERE g.session=?1 AND g.revoked_at IS NULL AND NOT (json_extract(g.document,'$.scope.kind') IS 'target' AND NOT EXISTS(SELECT 1 FROM json_each(g.document,'$.capabilities') x WHERE x.value IS NOT 'work') AND EXISTS(SELECT 1 FROM tasks t WHERE 'task:'||t.id=json_extract(g.document,'$.scope.key') AND json_extract(t.document,'$.state.phase') IN ('accepted','cancelled')))) OR EXISTS(SELECT 1 FROM workspace_threads th LEFT JOIN tasks t ON th.target_key='task:'||t.id WHERE th.session=?1 AND json_extract(th.target,'$.kind') IS 'task' AND json_extract(t.document,'$.state.phase') IS NOT 'accepted' AND json_extract(t.document,'$.state.phase') IS NOT 'cancelled')) AND (EXISTS(SELECT 1 FROM workspace_comments WHERE actor=?1) OR EXISTS(SELECT 1 FROM workspace_grants WHERE session=?1) OR EXISTS(SELECT 1 FROM workspace_commissions c WHERE EXISTS(SELECT 1 FROM json_each(c.document,'$.sessions') x WHERE x.value=?1)))",
-        [session],
-        |r| r.get(0),
-    )?;
-    Ok(ended)
 }
 
 pub fn project(

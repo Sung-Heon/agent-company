@@ -52,10 +52,7 @@ pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>
     Ok(held.map(u64::try_from).transpose()?)
 }
 
-pub(in crate::delivery) fn receivers_of(
-    db: &Connection,
-    session: Option<&str>,
-) -> Result<Vec<Observation>> {
+pub(crate) fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
     let mut receivers: Vec<Observation> = journal::store::query(
         db,
         "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",

@@ -46,30 +46,30 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
 
     let again = w.apply("again","worker-b",json!({"operation":"take","task":thread,"expected":w.basis_for(&thread)}));
     file("report-d", &again["result"]["key"]);
-    stand.rounds();
     w.apply("accept","commander",json!({"operation":"assess","task":thread,"expected":w.basis_for(&thread),"report":"ws-report-d","verdict":"accept","summary":"Judged.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
     assert_eq!(waiting(&w), [""; 0]);
     say(&w, "worker-c", &thread, "kept-for-the-absent-worker");
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let observed = until("ended session records its missed message", || {
-        let receivers = w.show()["delivery"]["receivers"].clone();
-        receivers.as_array()?.iter().find(|r| {
-            r["session"] == "worker-b"
-                && r["receiver"] == "unmatched"
-                && r["missed"].as_array().is_some_and(|m| m.iter().any(|x| x["id"] == "kept-for-the-absent-worker"))
-        }).map(|r| r["observed_at"].clone())
-    });
+    let ended = "The session ended; its selected messages were not delivered"; let observed = wait_receiver(&w, "worker-b", "unmatched", Some(ended));
     assert_eq!(stand.posts(200).len(), 1, "only the worker's opening was typed");
-    w.stop();
-    w.start();
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let seen = stand.0.lock().unwrap().observations;
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    let after = w.show();
-    assert_eq!(stand.0.lock().unwrap().observations, seen, "ended session is not probed again after restart");
-    assert!(after["delivery"]["receivers"].as_array().unwrap().iter().any(|r| r["session"] == "worker-b" && r["receiver"] == "unmatched" && r["observed_at"] == observed && r["missed"].as_array().unwrap().iter().any(|m| m["id"] == "kept-for-the-absent-worker")), "ended session records its missed messages once across restart");
-    assert_eq!(after["comments"].as_array().unwrap().iter().filter(|c| c["id"] == "report-d" || c["id"] == "kept-for-the-absent-worker").map(|c| c["acknowledged_by"].clone()).collect::<Vec<_>>(), vec![json!([]), json!([])], "no reader is written for the ended receiver");
+    w.stop(); w.start();
+    std::thread::sleep(std::time::Duration::from_millis(500)); let seen = stand.0.lock().unwrap().observations;
+    std::thread::sleep(std::time::Duration::from_secs(3)); assert_eq!(stand.0.lock().unwrap().observations, seen, "ended session is not probed again after restart");
+    assert_eq!(wait_receiver(&w, "worker-b", "unmatched", Some(ended)), observed, "ended session records its missed messages once across restart");
+    assert!(observed["missed"].as_array().unwrap().iter().any(|m| m["id"] == "kept-for-the-absent-worker"));
     w.apply("amend-d","worker-b",json!({"operation":"amend","thread":thread,"comment":"report-d","body":"Corrected."}));
     let typed = receive(&w, &stand, 1, "fixture-c");
     assert!(typed["text"].as_str().unwrap().contains("> Corrected."));
+    let (listener, remote_base, remote) = Overlord::unreachable(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]); Overlord::run(listener, remote.clone());
+    stand.set_peers(vec![json!({"name": 1, "url": remote_base})]);
+    say(&w, "worker-c", &thread, "late-for-the-absent-worker");
+    let incomplete = wait_receiver(&w, "worker-b", "unanswered", None);
+    assert!(incomplete["missed"].is_null(), "incomplete observation records no missed");
+    let undelivered = w.show();
+    assert_eq!(undelivered["comments"].as_array().unwrap().iter().filter(|c| c["id"] == "kept-for-the-absent-worker" || c["id"] == "late-for-the-absent-worker").map(|c| c["acknowledged_by"].clone()).collect::<Vec<_>>(), vec![json!([]), json!([])], "no reader is written while delivery is unknown");
+    stand.set_peers(vec![json!({"name": "remote", "url": remote_base})]);
+    let sent = remote.post(200, 0); let text = sent["text"].as_str().unwrap();
+    assert!(text.contains("kept-for-the-absent-worker") && text.contains("late-for-the-absent-worker"));
+    let after = w.show();
+    assert!(after["comments"].as_array().unwrap().iter().filter(|c| c["id"] == "kept-for-the-absent-worker" || c["id"] == "late-for-the-absent-worker").all(|c| c["acknowledged_by"] == json!(["worker-b"])), "delivery after recovery names worker-b, not main");
 }

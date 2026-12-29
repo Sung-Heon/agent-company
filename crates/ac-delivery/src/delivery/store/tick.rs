@@ -74,11 +74,10 @@ pub(super) fn serve(
     let (known, found) = verdict(hosts, &session.provider_session, flying);
     let ended_gone =
         found.is_none() && known == Receiver::Unmatched && super::ended(db, &session.id)?;
-    let missed = if ended_gone {
-        super::missed_of(db, &session.id, &checks.notices)?
-    } else {
-        vec![]
-    };
+    let missed = ended_gone
+        .then(|| super::missed_of(db, &session.id, &checks.notices))
+        .transpose()?
+        .unwrap_or_default();
     let mut detail = match known {
         Receiver::Unanswered => hosts
             .iter()
@@ -95,11 +94,11 @@ pub(super) fn serve(
         Receiver::Busy => found
             .map(|(host, pane)| host.busy(&hosts[0], pane))
             .unwrap_or_default(),
+        _ if ended_gone && !missed.is_empty() => {
+            "The session ended; its selected messages were not delivered".into()
+        }
         _ => String::new(),
     };
-    if ended_gone && !missed.is_empty() {
-        detail = "The session ended; its selected messages were not delivered".into();
-    }
     let target = found.filter(|_| generated::sendable(known, true));
     let failed = |db: &Connection, id: &str, problem: String| {
         db.execute(

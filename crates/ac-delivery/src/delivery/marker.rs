@@ -69,7 +69,6 @@ pub fn mark(
             *needs_hook = false;
             if let Some(p) = attempts::receivers_of(db, Some(id))?.into_iter().next()
                 && p.receiver == generated::Receiver::Unmatched
-                && !p.missed.is_empty()
                 && p.missed == attempts::missed_of(db, id, notices)?
             {
                 settled.push(id.clone());
@@ -91,9 +90,7 @@ pub fn mark(
             }
         }
     }
-    for id in settled {
-        waiting.remove(&id);
-    }
+    waiting.retain(|id, _| !settled.contains(id));
     let main = crate::threads::lifecycle::main_session(db)?;
     if let Some(main) = &main {
         let session = session_list::load_session(db, main)?;
