@@ -13,6 +13,9 @@ homepage = "https://github.com/akngs/overlord"
 keywords = ["tmux", "terminal", "agent", "dashboard", "tailscale"]
 categories = ["command-line-utilities", "web-programming"]
 
+[build-dependencies]
+sha2 = "0.10"
+
 [dependencies]
 aes-gcm = "0.10"
 base64 = "0.22"

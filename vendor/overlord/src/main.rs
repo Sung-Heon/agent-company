@@ -25,6 +25,13 @@ mod viewport;
 
 use std::path::PathBuf;
 
+/// The verified vendor build input reported to ac through `/api/sessions?watcher=1`.
+/// Empty when the embedded dashboard did not match the built source.
+pub fn build_source() -> Option<&'static str> {
+    let value = env!("OVERLORD_SOURCE_HASH");
+    (!value.is_empty()).then_some(value)
+}
+
 /// A file in overlord's state directory (`~/.overlord`). `OVERLORD_SOCK` names the
 /// retired hook socket; its directory still relocates all state, as tests rely on.
 pub fn state_file(name: &str) -> PathBuf {
