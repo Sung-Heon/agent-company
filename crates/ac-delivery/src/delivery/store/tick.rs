@@ -50,6 +50,11 @@ pub fn tick(
     let started = Instant::now();
     let hosts = read_hosts(base);
     let finished = Instant::now();
+    let mut roster: Vec<_> = hosts
+        .iter()
+        .map(|host| (host.name.clone(), host.base.clone()))
+        .collect();
+    roster.sort_unstable();
     let mut db = storage::database(&path)?;
     observe(&db, &hosts, open)?;
     for (session, needs_hook) in waiting {
@@ -63,9 +68,9 @@ pub fn tick(
                 targets.get(&session).map(Vec::as_slice),
             ),
             checks,
-            |missed| backlog.confirm_absent(&session, (started, finished), missed),
+            |missed| backlog.confirm_absent(&session, (started, finished), &roster, missed),
         ) {
-            let _ = backlog.confirm_absent(&session, (started, finished), None);
+            let _ = backlog.confirm_absent(&session, (started, finished), &roster, None);
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
@@ -86,19 +91,28 @@ pub(super) fn serve(
     let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let (known, found) = verdict(hosts, &session.provider_session, flying);
-    let ended_gone =
-        found.is_none() && known == Receiver::Unmatched && super::ended(db, &session.id)?;
-    let missed = if ended_gone {
-        let current = super::missed_of(db, &session.id, &checks.notices)?;
-        let candidate = (surveyed == Some(current.as_slice())).then_some(current.as_slice());
-        if !confirm(candidate)? {
-            return Ok(());
-        }
-        current
+    let absent = known == Receiver::Unmatched && super::ended(db, &session.id)?;
+    let uncertain = absent
+        && hosts
+            .iter()
+            .flat_map(|h| h.panes.iter().flatten())
+            .any(|p| {
+                p.agent == session.engine
+                    && (p.state_approx
+                        || p.session_id
+                            .as_deref()
+                            .is_none_or(|id| id.trim().is_empty()))
+            });
+    let known = if uncertain {
+        Receiver::Approximate
     } else {
-        confirm(None)?;
-        vec![]
+        known
     };
+    let ended_gone = absent && !uncertain;
+    let confirmed = confirm(if ended_gone { surveyed } else { None })?;
+    if ended_gone && !confirmed {
+        return Ok(());
+    }
     let mut detail = match known {
         Receiver::Unanswered => hosts
             .iter()
@@ -115,9 +129,7 @@ pub(super) fn serve(
         Receiver::Busy => found
             .map(|(host, pane)| host.busy(&hosts[0], pane))
             .unwrap_or_default(),
-        _ if ended_gone && !missed.is_empty() => {
-            "The session ended; its selected messages were not delivered".into()
-        }
+        _ if ended_gone => "The session ended; its selected messages were not delivered".into(),
         _ => String::new(),
     };
     let target = found.filter(|_| generated::sendable(known, true));
@@ -169,15 +181,31 @@ pub(super) fn serve(
     let proven = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.hook'))", [&session.id], |r| r.get(0))?;
     let off = generated::channel_note(channel.is_some(), channel == Some(true), proven);
     let said = [detail, off].into_iter().filter(|part| !part.is_empty());
-    observation::note(
-        db,
-        &session.id,
-        known,
-        said.collect::<Vec<_>>().join(" · "),
-        (refused, refusal),
-        target
-            .as_ref()
-            .map(|(h, p)| (h.base.as_str(), p.pane.as_str())),
-        missed,
-    )
+    let record = |db: &Connection, missed| {
+        observation::note(
+            db,
+            &session.id,
+            known,
+            said.collect::<Vec<_>>().join(" · "),
+            (refused, refusal),
+            target
+                .as_ref()
+                .map(|(h, p)| (h.base.as_str(), p.pane.as_str())),
+            missed,
+        )
+    };
+    if !ended_gone {
+        return record(db, vec![]);
+    }
+    let tx = crate::journal::store::begin(db)?;
+    if super::ended(&tx, &session.id)? {
+        let (_, mut current) = super::targets(&tx, Some(&session.id), &checks.notices)?;
+        if let Some(current) = current.remove(&session.id)
+            && surveyed == Some(current.as_slice())
+        {
+            record(&tx, current)?;
+            tx.commit()?;
+        }
+    }
+    Ok(())
 }

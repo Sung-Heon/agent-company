@@ -1,6 +1,9 @@
 use super::{Checks, Delivery, Message, Notices, Result};
 use crate::{
-    delivery::marker::{self, Mark},
+    delivery::{
+        marker::{self, Mark},
+        types::Targets,
+    },
     journal,
 };
 use rusqlite::Connection;
@@ -38,16 +41,22 @@ pub(super) struct Selected {
     pub(super) open: Vec<Delivery>,
     pub(super) nudging: bool,
     pub(super) recheck: Duration,
-    pub(super) targets: BTreeMap<String, Vec<Message>>,
+    pub(super) targets: Targets,
 }
 
 const AFTER_SCAN_CACHE: Duration = Duration::from_secs(1);
+
+struct Absence {
+    finished: Instant,
+    messages: Vec<Message>,
+    roster: Vec<(String, String)>,
+}
 
 pub struct Backlog {
     pub(super) checks: Checks,
     full_check: Duration,
     last: Mutex<Option<(Vec<String>, Instant, Selected)>>,
-    provisional: Mutex<BTreeMap<String, (Instant, Vec<Message>)>>,
+    provisional: Mutex<BTreeMap<String, Absence>>,
 }
 
 impl Backlog {
@@ -76,6 +85,7 @@ impl Backlog {
         &self,
         session: &str,
         (started, finished): (Instant, Instant),
+        roster: &[(String, String)],
         missed: Option<&[Message]>,
     ) -> Result<bool> {
         let mut held = self
@@ -86,16 +96,24 @@ impl Backlog {
             held.remove(session);
             return Ok(false);
         };
-        if let Some((first_finished, saved)) = held.get(session)
-            && saved.as_slice() == current
+        if let Some(saved) = held.get(session)
+            && saved.messages == current
+            && saved.roster == roster
         {
-            if started.saturating_duration_since(*first_finished) >= AFTER_SCAN_CACHE {
+            if started.saturating_duration_since(saved.finished) >= AFTER_SCAN_CACHE {
                 held.remove(session);
                 return Ok(true);
             }
             return Ok(false);
         }
-        held.insert(session.to_owned(), (finished, current.to_vec()));
+        held.insert(
+            session.to_owned(),
+            Absence {
+                finished,
+                messages: current.to_vec(),
+                roster: roster.to_vec(),
+            },
+        );
         Ok(false)
     }
 

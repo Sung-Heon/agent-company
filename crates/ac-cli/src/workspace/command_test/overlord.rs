@@ -50,12 +50,9 @@ pub(crate) struct Overlord(pub(crate) Arc<Mutex<Stand>>);
 
 impl Overlord {
     pub(crate) fn start(w: &Workspace, panes: Vec<Value>) -> Self {
-        let (listener, base) = Self::reserve();
+        let (listener, base, stand) = Self::unreachable(panes);
         std::fs::write(w.directory.path().join("overlord"), &base).unwrap();
-        let stand = Self(Arc::default());
-        stand.0.lock().unwrap().base = base;
         stand.extensions(vec![json!({"id":"codex","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})]);
-        stand.set(panes);
         Self::run(listener, stand.clone());
         stand
     }
@@ -96,10 +93,17 @@ impl Overlord {
         let mut stand = self.0.lock().unwrap();
         let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
             stand.observations += 1;
-            let stale = stand
-                .old_empty
-                .is_some_and(|t| t.elapsed() < Duration::from_millis(800));
-            let panes = if stale { vec![] } else { stand.panes.clone() };
+            let panes = match stand.old_empty.map(|t| t.elapsed()) {
+                Some(age) if age < Duration::from_millis(800) => vec![],
+                Some(age) if age < Duration::from_secs(3) => vec![pane(
+                    "%1",
+                    "codex",
+                    "older-session",
+                    "idle",
+                    json!({"state_approx":true}),
+                )],
+                _ => stand.panes.clone(),
+            };
             let mut listed = json!({"host":"fixture","now":0,"sessions":panes});
             if !stand.source.is_null() {
                 listed["source"] = stand.source.clone();

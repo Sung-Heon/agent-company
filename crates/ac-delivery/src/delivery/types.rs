@@ -59,6 +59,8 @@ pub struct Message {
     pub corrects: Option<u64>,
 }
 
+pub type Targets = std::collections::BTreeMap<String, Vec<Message>>;
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Delivery {
     pub id: String,

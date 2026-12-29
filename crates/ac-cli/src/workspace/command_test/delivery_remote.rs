@@ -8,13 +8,8 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     let (listener, remote_base, remote) = Overlord::unreachable(vec![remote_pane(json!({}))]);
     let peer = |name: &str| stand.set_peers(vec![json!({"name":name,"url":remote_base})]);
     let busy = |id: &str, state: &str, approximate: bool| {
-        remote.set(vec![pane(
-            id,
-            "codex",
-            OWN,
-            state,
-            json!({"state_approx":approximate}),
-        )]);
+        let more = json!({"state_approx":approximate});
+        remote.set(vec![pane(id, "codex", OWN, state, more)]);
     };
     let detail = |expected: &str| wait_receiver(&w, "worker-a", "busy", Some(expected));
     peer("build_node-1");
@@ -23,9 +18,15 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
         down["detail"].as_str().unwrap().contains("build_node-1"),
         "{down}"
     );
-    assert_eq!(w.show()["delivery"]["attempts"], json!([]));
-    assert!(stand.posts(200).is_empty());
-    assert!(remote.posts(200).is_empty());
+    let check_attempts = |w: &Workspace, count: usize| {
+        let view = w.show();
+        let attempts = view["delivery"]["attempts"].as_array().unwrap();
+        assert_eq!(attempts.len(), count);
+        let sent = remote.posts(200);
+        assert_eq!(sent.len(), count, "one remote post per message");
+        assert!(stand.posts(200).is_empty(), "nothing typed locally");
+    };
+    check_attempts(&w, 0);
 
     busy("%1", "working", false);
     Overlord::run(listener, remote.clone());
@@ -49,8 +50,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     detail("needs_you · Overlord build_node-1 %1");
     peer("build east");
     detail("needs_you");
-    assert!(remote.posts(200).is_empty());
-    assert_eq!(w.show()["delivery"]["attempts"], json!([]));
+    check_attempts(&w, 0);
 
     remote.set(vec![remote_pane(json!({}))]);
     let first = remote.post(200, 0);
@@ -81,12 +81,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     assert_eq!(receiver(&w, "ambiguous")["detail"], "");
     // A read of the remote follows the local one on each pass.
     remote.rounds();
-    assert_eq!(remote.posts(200).len(), 1, "ambiguous sends nothing");
-    assert_eq!(stand.posts(200).len(), 0, "ambiguous sends nothing");
-    assert_eq!(
-        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
-        1
-    );
+    check_attempts(&w, 1);
 
     // Clear the local holder: the pending message arrives once on the remote,
     // and a restart types nothing again.
@@ -97,14 +92,5 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     w.stop();
     w.start();
     remote.rounds();
-    assert_eq!(
-        remote.posts(200).len(),
-        2,
-        "one post per message, no duplicate"
-    );
-    assert_eq!(stand.posts(200).len(), 0);
-    assert_eq!(
-        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
-        2
-    );
+    check_attempts(&w, 2);
 }
