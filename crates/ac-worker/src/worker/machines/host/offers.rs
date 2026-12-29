@@ -38,6 +38,29 @@ fn expected(thread: &Value, entry: &Value) -> Value {
     expected
 }
 
+fn binds_report(row: &Reservation) -> bool {
+    row.expected["resume_report"].is_string() || row.expected["attempt_basis"].is_string()
+}
+
+fn matches_offer(row: &Reservation, view: &Value) -> bool {
+    let id = json!(row.task);
+    let Some(entry) = named(&view["journal"]["tasks"], "id", &id) else {
+        return false;
+    };
+    if row.expected["attempt_basis"].is_string() && entry["state"]["phase"] != "ready" {
+        return false;
+    }
+    named(&view["threads"], "id", &id).is_some_and(|thread| {
+        thread["generation"] == row.generation && expected(thread, entry) == row.expected
+    })
+}
+
+fn held_elsewhere(root: &std::path::Path, row: &Reservation) -> Result<bool> {
+    let mut held = holdings::held_all(root)?;
+    held.retain(|hold| hold.owner != row.name);
+    Ok(holdings::already_held(&held, &row.task, true))
+}
+
 /// A peer the controller's current Overlord roster lists as another machine.
 fn on_roster(view: &Value, host: &str) -> Result<()> {
     let machines = &view["seat"]["machines"];
@@ -61,8 +84,7 @@ impl Controller<'_> {
         if !assigned && thread["generation"] != row.generation {
             return Ok(false);
         }
-        let waiting = row.expected["resume_report"].is_string();
-        if !waiting && !row.expected["attempt_basis"].is_string() {
+        if !binds_report(row) {
             return Ok(thread["basis"]["task"]["expected"] == row.expected
                 && thread["session"].as_str().is_none_or(|holder| {
                     holder == self.main
@@ -70,12 +92,8 @@ impl Controller<'_> {
                         || named(&self.view["sessions"], "id", &json!(holder)).is_none()
                 }));
         }
-        if waiting {
-            let mut held = holdings::held_all(self.root)?;
-            held.retain(|hold| hold.owner != row.name);
-            if holdings::already_held(&held, &row.task, true) {
-                return Ok(false);
-            }
+        if held_elsewhere(self.root, row)? {
+            return Ok(false);
         }
         let view = client::json_call(self.endpoint, &self.key, seat::STATE, None)?;
         let (tasks, _) = seat::available(&view, &self.main, || (self.landing)(journal))?;
@@ -85,9 +103,61 @@ impl Controller<'_> {
         };
         Ok(tasks.contains(&row.task)
             && expected(thread, entry) == row.expected
-            && named(&view["threads"], "id", &id).is_some_and(|current| {
-                current["generation"] == row.generation && expected(current, entry) == row.expected
-            }))
+            && matches_offer(row, &view))
+    }
+
+    fn survey_fit(&self, survey: &Survey) -> (bool, bool) {
+        let skipped = self.settings.skipped_for(self.host);
+        let time = now_ms();
+        let checked = survey.checked_at;
+        let current =
+            rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
+        let fit = survey.agents.iter().any(|(agent, reading)| {
+            let models = self.settings.models_for(agent);
+            reading.fit(agent, models, skipped.contains(agent), current, time)
+        });
+        (current, fit)
+    }
+
+    fn replay(
+        &mut self,
+        journal: &Connection,
+        row: &Reservation,
+        survey: &Survey,
+        free: usize,
+        seat_view: seat::SeatView,
+    ) -> Result<Value> {
+        if !binds_report(row) {
+            return self.reserved(row, survey);
+        }
+        self.view = seat_view(journal, self.root, &self.main)?;
+        on_roster(&self.view, self.host)?;
+        if named(&self.view["sessions"], "id", &json!(row.name)).is_some() {
+            return Ok(json!({"act":"busy","name":row.name,"task":row.task}));
+        }
+        if !matches_offer(row, &self.view) {
+            return Ok(
+                json!({"act":"idle","reason":"stale","name":row.name,"task":row.task,
+                "says":format!("Look: the task, report or route changed for {} on {}. Confirm its pane is gone before sending finish for this reservation.",row.name,row.host)}),
+            );
+        }
+        self.settings = seat_settings::settings(journal)?;
+        let (tasks, landing) = seat::available(&self.view, &self.main, || (self.landing)(journal))?;
+        let ready = tasks.contains(&row.task) && !held_elsewhere(self.root, row)?;
+        if generated::seat_act(self.settings.enabled, landing, free > 0, ready)
+            != generated::SeatAct::Start
+        {
+            let why = rules::peer_idle(self.settings.enabled, landing, free > 0, true, false);
+            return Ok(json!({"act":"idle","reason":why,"name":row.name,"task":row.task}));
+        }
+        let (current, fit) = self.survey_fit(survey);
+        if !current || !fit || lifecycle::main_session(journal)?.as_ref() != Some(&self.main) {
+            return Ok(
+                json!({"act":"idle","reason":"ineligible","name":row.name,"task":row.task,
+                "current":current,"fit":fit}),
+            );
+        }
+        self.reserved(row, survey)
     }
 
     fn recall(&self, db: &Connection, row: &Reservation) -> Result<()> {
@@ -216,7 +286,13 @@ impl Controller<'_> {
         ) {
             rules::PeerReserve::Stale => return Ok(json!({"act":"idle","reason":"stale"})),
             rules::PeerReserve::Replay => {
-                return self.reserved(reserved.ok_or("No reserved row")?, survey);
+                return self.replay(
+                    journal,
+                    reserved.ok_or("No reserved row")?,
+                    survey,
+                    free,
+                    seat_view,
+                );
             }
             rules::PeerReserve::Busy => {
                 let row = occupying.ok_or("No occupying row")?;
@@ -256,15 +332,7 @@ impl Controller<'_> {
             if *choice != candidate {
                 break;
             }
-            let skipped = self.settings.skipped_for(self.host);
-            let time = now_ms();
-            let checked = survey.checked_at;
-            let current =
-                rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-            let fit = survey.agents.iter().any(|(agent, reading)| {
-                let models = self.settings.models_for(agent);
-                reading.fit(agent, models, skipped.contains(agent), current, time)
-            });
+            let (current, fit) = self.survey_fit(survey);
             if generated::seat_act(self.settings.enabled, landing, free > 0, true)
                 != generated::SeatAct::Start
                 || !rules::peer_start(

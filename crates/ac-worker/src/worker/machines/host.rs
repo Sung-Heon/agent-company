@@ -140,7 +140,11 @@ impl Controller<'_> {
             let mut assign = json!({"operation":"assign","thread":thread["id"],"generation":row.generation,
                 "expected":thread["basis"]["task"]["expected"],"session":name,"seat_ready":true,
                 "reason":format!("Started as a worker for this task on {}", self.host)});
-            if let Some(report) = row.expected.get("resume_report") {
+            if let Some(report) = row
+                .expected
+                .get("resume_report")
+                .or_else(|| row.expected.get("attempt_basis"))
+            {
                 assign["resume_report"] = report.clone();
             }
             self.command(format!("{name}-assign"), assign)?;

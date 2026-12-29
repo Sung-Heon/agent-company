@@ -47,6 +47,10 @@ fn take(w: &Workspace, task: &str) -> Value {
     json!({"operation":"take","task":task,"expected":w.basis_for(task)})
 }
 
+fn hold(seconds: u64) -> Value {
+    json!({"operation":"hold","thread":TASK,"seconds":seconds,"reason":"Check the gate"})
+}
+
 fn released() -> Workspace {
     let w = controller(&[MAC, "other"], &["second", "third"]);
     switch(&w, "on", true, &[], 0);
@@ -89,6 +93,7 @@ fn released_waits_deliver_each_saved_commit_once_and_only_new_reports_renew_atte
         if task == TASK {
             w.reject("wrong-task", &owner, take(&w, SECOND));
         }
+        w.reject(&format!("competing-{letter}"), MAIN, expected.clone());
         let key = format!("resume-{letter}");
         let receipt = w.apply(&key, &owner, expected.clone());
         let saved = format!("Continue from {}:", letter.repeat(40));
@@ -146,7 +151,18 @@ fn a_repair_after_a_new_report_reopens_exhausted_ready_work() {
         }),
     );
     let next = register(&w, TASK);
-    let result = w.apply("repair-take", &next, take(&w, TASK));
+    let claim = take(&w, TASK);
+    w.apply("pause-repair", MAIN, hold(600));
+    w.reject("held-repair", &next, claim.clone());
+    w.apply("release-repair", MAIN, hold(0));
+    w.apply("revise-repair", "commander", json!({
+        "operation":"revise","task":TASK,"expected":w.basis_for(TASK),"title":"Updated work",
+        "requirements":"Changed repair requirements.","consumer":"commander","reason":"Changed target"
+    }));
+    w.reject("stale-repair", &next, take(&w, TASK));
+    finish(&w, &next);
+    let current = register(&w, TASK);
+    let result = w.apply("repair-take", &current, take(&w, TASK));
     let continuation = result["result"]["continues"].as_str().unwrap();
     assert!(continuation.contains(&saved), "{continuation}");
 }
@@ -156,16 +172,25 @@ fn a_hold_a_competing_take_and_a_revised_prerequisite_fence_peer_resumption() {
     let w = released();
     let stale =
         |row: &Value| answer(&w, "other", nominate(discover("other"), row))["reason"].clone();
-    let held = offer(&w, TASK);
-    let hold = |seconds| json!({"operation":"hold","thread":TASK,"seconds":seconds,"reason":"Check the gate"});
-    w.apply("pause", MAIN, hold(600));
-    assert_eq!(stale(&held), "stale");
-    w.apply("release", MAIN, hold(0));
     let other = offer(&w, SECOND);
     w.apply("taken", MAIN, take(&w, SECOND));
     assert_eq!(stale(&other), "stale");
+    let held = offer(&w, TASK);
+    w.apply("pause", MAIN, hold(600));
+    let paused = answer(&w, MAC, discover(MAC));
+    assert_eq!(paused["reason"], "held", "{paused}");
+    assert_eq!(paused["held"][0]["task"], TASK, "{paused}");
+    assert_eq!(stale(&held), "stale");
+    w.apply("release", MAIN, hold(0));
     let pending = reserve(&w, TASK);
+    switch(&w, "disable", false, &[], 1);
+    assert_ne!(answer(&w, MAC, discover(MAC))["act"], "reserved");
+    switch(&w, "enable", true, &[], 2);
+    let replay = answer(&w, MAC, discover(MAC));
+    assert_eq!(replay["act"], "reserved", "{replay}");
+    assert_eq!(replay["name"], pending);
     w.apply("pre-register", MAIN, hold(600));
+    assert_ne!(answer(&w, MAC, discover(MAC))["act"], "reserved");
     assert_eq!(registration(&w, &pending)["act"], "refused");
     assert!(!w.credential(&pending).exists());
     finish(&w, &pending);

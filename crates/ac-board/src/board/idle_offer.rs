@@ -138,13 +138,11 @@ pub fn project<'a, C: 'a>(
             if task.state.phase == Phase::Waiting
                 && let Some(report) = latest_report(task)
                 && report.outcome == Outcome::Waiting
-            {
-                if crate::journal::prerequisites::released(
+                && !crate::journal::prerequisites::released(
                     task,
                     crate::journal::prerequisites::among(&journal.tasks),
-                ) {
-                    continue;
-                }
+                )
+            {
                 let next = report.resume_when.clone();
                 held.push(hold(
                     "waiting",

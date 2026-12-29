@@ -299,10 +299,11 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
             }
             if let (Some(true), Some(report), None) = (seat_ready, resume_report, resume_trigger) {
                 if *generation != current {
-                    return Err("The released wait's route changed; read it again".into());
+                    return Err("The recovery route changed; read it again".into());
                 }
-                let worker = session.as_deref().ok_or("A released wait needs a worker")?;
-                take::assign_wait(db, thread, worker, *expected, report)?;
+                let worker = session.as_deref().ok_or("A recovery needs a worker")?;
+                take::assign_recovery(db, thread, worker, *expected, report)?;
+                take::check_pickup(db, thread)?;
             } else if let Some(task) = threads::subject_task(db, thread)? {
                 if !generated::seat_assign_allowed(
                     seat_ready.unwrap_or(false),

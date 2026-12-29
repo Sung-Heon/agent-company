@@ -252,9 +252,20 @@ fn ready(
             .map_err(|_| "no automatic OpenCode login is recorded")?;
     let snapshot = super::overlord::quotas(ctx.base).ok();
     let task = record["task"].as_str().ok_or("the worker has no task")?;
-    let view =
-        rows(ctx, task).map_err(|_| "the workspace state could not be read before recovery")?;
-    authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
+    if record["peer"] == true && sortie["id"].is_null() && sortie["resume_report"].is_string() {
+        super::machines::peer::confirm_wait(
+            ctx.endpoint,
+            ctx.key,
+            &record["task"],
+            ctx.name,
+            &limit.provider_session,
+            sortie,
+        )?;
+    } else {
+        let view =
+            rows(ctx, task).map_err(|_| "the workspace state could not be read before recovery")?;
+        authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
+    }
     binding
         .verify(accounts::PROVIDER_KEYS)
         .map_err(|_| "the OpenCode login no longer matches the start")?;

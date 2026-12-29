@@ -86,6 +86,25 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     Ok(())
 }
 
+pub(in crate::worker) fn confirm_wait(
+    endpoint: &str,
+    key: &Path,
+    task: &Value,
+    name: &str,
+    provider: &str,
+    wait: &Value,
+) -> Result<()> {
+    let current = transport::facts(endpoint, key, task, false)?;
+    if wait["session"] != name
+        || wait["eligible"] != true
+        || current["provider_session"] != provider
+        || current["resume"] != *wait
+    {
+        return Err("the worker's assigned wait is no longer eligible for recovery".into());
+    }
+    Ok(())
+}
+
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
     let (status, marked, child) = slot_files::markers(&token, &files)?;
@@ -115,8 +134,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    let resume = seen
+        .get("resume")
+        .filter(|wait| wait["resume_report"].is_string());
     let pre_take = seen["sortie"]["id"].is_null()
-        && seen["phase"] == "ready"
+        && (seen["phase"] == "ready" || (seen["phase"] == "waiting" && resume.is_some()))
         && seen["routed"] == true
         && seen["taken"] == false
         && seen["reported"] == false
@@ -137,7 +159,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 .as_str()
                 .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
             last: serde_json::from_value(seen["idle"].clone())?,
-            sortie: (pre_take || !seen["sortie"]["id"].is_null()).then_some(&seen["sortie"]),
+            sortie: if pre_take {
+                Some(resume.unwrap_or(&seen["sortie"]))
+            } else {
+                (!seen["sortie"]["id"].is_null()).then_some(&seen["sortie"])
+            },
             comments: &seen["comments"],
             name,
             token: &token,
@@ -373,6 +399,9 @@ fn start(
         reply = result;
     }
     if reply["act"] != "reserved" {
+        if reply["reason"] == "stale" && reply["says"].is_string() {
+            reply["act"] = json!("look");
+        }
         return Ok(reply);
     }
     let name = reply["name"].as_str().unwrap_or_default().to_owned();
