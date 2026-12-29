@@ -88,19 +88,12 @@ fn could_run(engine: &str, agent: &str, observed: Option<&str>, legacy: bool) ->
     if agent == "shell" {
         return false;
     }
-    if let Some(observed) = observed {
-        return !known_agent(observed) || (known_agent(agent) && observed == agent);
-    }
-    if !legacy {
-        return true;
-    }
-    if generated::automated(engine) {
-        return false;
-    }
-    match (known_agent(engine), known_agent(agent)) {
-        (true, true) => engine == agent,
-        _ => true,
-    }
+    let expected = match observed {
+        Some(observed) => observed,
+        None if legacy && !generated::automated(engine) => engine,
+        None => return !legacy,
+    };
+    !known_agent(expected) || !known_agent(agent) || expected == agent
 }
 
 fn observed_agent(db: &Connection, session: &str) -> Result<(Option<String>, bool)> {

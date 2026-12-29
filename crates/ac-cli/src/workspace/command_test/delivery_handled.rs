@@ -130,26 +130,30 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
         }
     }
 
-    sql(&w, EXPIRE);
     stand.set_peers(vec![]);
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     let has_missed = |id: &str| {
         w.show()["delivery"]["receivers"].as_array().unwrap().iter()
             .find(|r| r["session"] == "worker-b")
             .and_then(|r| r["missed"].as_array())
             .is_some_and(|m| m.iter().any(|x| x["id"] == id))
     };
-    say(&w, "worker-c", &thread, "kept-before-cache");
-    until("kept-before-cache settled", || has_missed("kept-before-cache").then_some(()));
-    stand.0.lock().unwrap().old_empty = Some(Instant::now());
-    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    say(&w, "worker-c", &thread, "new-after-resume");
-    let resumed = until("cached return delivered after expiry", || {
-        if let Some(p) = stand.posts(200).into_iter().find(|p| p["text"].as_str().is_some_and(|s| s.contains("new-after-resume"))) {
-            return Some(Ok(p));
-        }
-        has_missed("new-after-resume").then_some(Err("new-after-resume was marked missed"))
-    }).unwrap();
-    assert_eq!(resumed["expect_session_id"], "fixture-b");
-    assert_readers(&w.show(), "new-after-resume", json!(["worker-b"]));
+    for (kept, next, provisional) in [
+        ("kept-before-cache", "new-after-resume", pane("%1", "codex", "older-session", "idle", json!({"state_approx":true}))),
+        ("kept-before-omitted", "new-after-omitted", json!({"pane":"%1","state":"idle","state_approx":false,"pending_questions":0})),
+    ] {
+        sql(&w, EXPIRE);
+        stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({})), pane("%2", "shell", "", "idle", json!({"session_id":null})), pane("%3", "claude", "", "idle", json!({"session_id":null}))]);
+        say(&w, "worker-c", &thread, kept);
+        until(kept, || has_missed(kept).then_some(()));
+        stand.0.lock().unwrap().old_empty = Some((Instant::now(), provisional));
+        stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+        say(&w, "worker-c", &thread, next);
+        let resumed = until(next, || {
+            stand.posts(200).into_iter().find(|p| p["text"].as_str().is_some_and(|s| s.contains(next))).map(Ok)
+                .or_else(|| has_missed(next).then_some(Err(format!("{next} was marked missed"))))
+        }).unwrap();
+        assert_eq!(resumed["expect_session_id"], "fixture-b");
+        assert_eq!(stand.posts(200).iter().filter(|p| p["text"].as_str().is_some_and(|s| s.contains(next))).count(), 1);
+        assert_readers(&w.show(), next, json!(["worker-b"]));
+    }
 }

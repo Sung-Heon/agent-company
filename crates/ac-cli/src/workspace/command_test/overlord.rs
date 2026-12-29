@@ -16,7 +16,7 @@ const NOT_CLEAR: &str = "agent does not report whether its input is clear";
 #[derive(Default)]
 pub(crate) struct Stand {
     panes: Vec<Value>,
-    pub(crate) old_empty: Option<Instant>,
+    pub(crate) old_empty: Option<(Instant, Value)>,
     peers: Vec<Value>,
     base: String,
     then: Option<Vec<Value>>,
@@ -93,15 +93,9 @@ impl Overlord {
         let mut stand = self.0.lock().unwrap();
         let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
             stand.observations += 1;
-            let panes = match stand.old_empty.map(|t| t.elapsed()) {
-                Some(age) if age < Duration::from_millis(800) => vec![],
-                Some(age) if age < Duration::from_secs(3) => vec![pane(
-                    "%1",
-                    "codex",
-                    "older-session",
-                    "idle",
-                    json!({"state_approx":true}),
-                )],
+            let panes = match stand.old_empty.as_ref().map(|(t, p)| (t.elapsed(), p)) {
+                Some((age, _)) if age < Duration::from_millis(800) => vec![],
+                Some((age, p)) if age < Duration::from_secs(3) => vec![p.clone()],
                 _ => stand.panes.clone(),
             };
             let mut listed = json!({"host":"fixture","now":0,"sessions":panes});
