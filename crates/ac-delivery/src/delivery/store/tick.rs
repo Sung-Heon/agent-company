@@ -1,6 +1,6 @@
 use super::{
     Backlog, claim,
-    hosts::{HostRead, matching_pane, observe, read_host, read_hosts, verdict},
+    hosts::{HostRead, observe, read_hosts, verdict},
     observation, undo, unseen,
 };
 use crate::{
@@ -14,7 +14,10 @@ use crate::{
 };
 use ac_agents::Result;
 use rusqlite::{Connection, params};
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 pub fn tick(
     root: &Path,
@@ -39,11 +42,14 @@ pub fn tick(
         targets = selected.targets;
         nudging = primary && selected.nudging;
         waiting.retain(|id, _| belongs(id));
+        backlog.forget_outside(belongs, &waiting)?;
         if waiting.is_empty() && open.is_empty() && !nudging {
             return Ok(Some(selected.recheck));
         }
     }
+    let started = Instant::now();
     let hosts = read_hosts(base);
+    let finished = Instant::now();
     let mut db = storage::database(&path)?;
     observe(&db, &hosts, open)?;
     for (session, needs_hook) in waiting {
@@ -57,6 +63,7 @@ pub fn tick(
                 targets.get(&session).map(Vec::as_slice),
             ),
             checks,
+            |missed| backlog.confirm_absent(&session, (started, finished), missed),
         ) {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
@@ -73,6 +80,7 @@ pub(super) fn serve(
     hosts: &[HostRead],
     (session, channel, surveyed): (&str, Option<bool>, Option<&[Message]>),
     checks: &Checks,
+    confirm: impl FnOnce(Option<&[Message]>) -> Result<bool>,
 ) -> Result<()> {
     let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
@@ -80,18 +88,14 @@ pub(super) fn serve(
     let ended_gone =
         found.is_none() && known == Receiver::Unmatched && super::ended(db, &session.id)?;
     let missed = if ended_gone {
-        for host in hosts.iter().filter(|host| host.panes.is_some()) {
-            let fresh = read_host(host.base.clone(), host.name.clone());
-            if fresh.panes.is_none() || matching_pane(&fresh, &session.provider_session).is_some() {
-                return Ok(());
-            }
-        }
         let current = super::missed_of(db, &session.id, &checks.notices)?;
-        if surveyed != Some(current.as_slice()) {
+        let candidate = (surveyed == Some(current.as_slice())).then_some(current.as_slice());
+        if !confirm(candidate)? {
             return Ok(());
         }
         current
     } else {
+        confirm(None)?;
         vec![]
     };
     let mut detail = match known {

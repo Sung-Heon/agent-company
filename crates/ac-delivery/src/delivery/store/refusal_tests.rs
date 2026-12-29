@@ -131,7 +131,7 @@ fn pass_on(root: &Path, peer: Option<&str>, answers: Vec<Answer>) -> Projection 
     }
     let mut db = storage::database(&root.join("journal.sqlite3")).unwrap();
     let local = ("worker-a", None, None);
-    serve(&mut db, root, &hosts, local, &Checks::NONE).unwrap();
+    serve(&mut db, root, &hosts, local, &Checks::NONE, |_| Ok(false)).unwrap();
     serving.join().unwrap();
     let threads = threads::all(&db).unwrap();
     let own = project(&db, Some("worker-a"), &threads, None, true, &Notices::NONE).unwrap();

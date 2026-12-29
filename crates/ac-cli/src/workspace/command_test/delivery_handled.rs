@@ -12,9 +12,42 @@ fn waiting(w: &Workspace) -> Vec<String> {
 fn a_report_is_typed_only_while_its_task_waits_on_it() {
     let (mut w, stand, thread, sortie) = taken_by_b();
     stand.set(vec![]);
-    w.apply("report-b", "worker-b", json!({"operation":"report","task":thread,"expected":w.basis_for(&thread),"sortie":sortie,"summary":"Ready to judge.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
-    assert_eq!(waiting(&w), ["report-b"], "only the newest one waits");
-    w.apply("accept","commander",json!({"operation":"assess","task":thread,"expected":w.basis_for(&thread),"report":"ws-report-b","verdict":"accept","summary":"Judged.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
+    let file = |key: &str, sortie: &Value| {
+        let mut record = json!({"operation":"report","task":thread,"expected":w.basis_for(&thread),"sortie":sortie,"summary":"Ready to judge.","evidence":[{"reference":"fixture","observation":"Checked."}]});
+        if key == "wait-b" {
+            record = json!({"operation":"wait","task":thread,"expected":w.basis_for(&thread),"sortie":sortie,"reason":"Which base?","resume_when":"Main answers","uncertain":true});
+        }
+        w.apply(key, "worker-b", record);
+        assert_eq!(waiting(&w), [key], "only the newest one waits");
+    };
+    let phase = || w.show()["journal"]["tasks"][0]["state"]["phase"].clone();
+    file("report-b", &sortie);
+    let review = |key: &str, report: Value| {
+        w.apply(key,"worker-c",json!({"operation":"comment","thread":thread,"landing_review":true,"report":report,"body":"Reviewed."}));
+    };
+    w.apply("said","worker-c",json!({"operation":"comment","thread":thread,"body":"An unrelated remark."}));
+    review("automatic", Value::Null);
+    assert_eq!(waiting(&w), ["report-b"], "neither a remark nor an automatic review decides");
+    review("main", json!("ws-report-b"));
+    assert_eq!(waiting(&w), [""; 0], "main reviewed this report");
+    assert_eq!(phase(), "reported");
+    file("wait-b", &sortie);
+    for (id, body) in [("said", "An unrelated remark."), ("automatic", "Reviewed."), ("main", "Reviewed.")] {
+        w.read_message("worker-b", id, body);
+    }
+    file("report-c", &sortie);
+
+    let view = w.show();
+    w.apply("goal","commander",json!({"operation":"interpret","thread":thread,"basis":view["threads"][0]["basis"],"mission":view["journal"]["tasks"][0]["mission"],"mission_revision":1,"title":"Deliver","intent":"A changed intent.","source":view["comments"][0]["source"],"reason":"The goal changed."}));
+    assert_eq!(phase(), "ready");
+    assert_eq!(waiting(&w), ["report-c"], "a goal edit judges no report");
+    w.apply("revise","commander",json!({"operation":"revise","task":thread,"expected":w.basis_for(&thread),"title":"Deliver","requirements":"Repair it.","consumer":"commander","reason":"Repair"}));
+    assert_eq!(waiting(&w), [""; 0]);
+
+    let again = w.apply("again","worker-b",json!({"operation":"take","task":thread,"expected":w.basis_for(&thread)}));
+    file("report-d", &again["result"]["key"]);
+    stand.rounds();
+    w.apply("accept","commander",json!({"operation":"assess","task":thread,"expected":w.basis_for(&thread),"report":"ws-report-d","verdict":"accept","summary":"Judged.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
     assert_eq!(waiting(&w), [""; 0]);
     say(&w, "worker-c", &thread, "kept-for-the-absent-worker");
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
@@ -22,7 +55,7 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
     let observed = wait_receiver(&w, "worker-b", "unmatched", Some(ended));
     assert_eq!(stand.posts(200).len(), 1, "only the worker's opening was typed");
     let retirement = w.show();
-    assert_eq!(retirement["comments"].as_array().unwrap().iter().find(|c| c["id"] == "report-b").unwrap()["acknowledged_by"], json!([]), "accepted report records no read");
+    assert_eq!(retirement["comments"].as_array().unwrap().iter().find(|c| c["id"] == "report-d").unwrap()["acknowledged_by"], json!([]), "accepted report records no read");
     w.stop();
     w.start();
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -44,7 +77,7 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
     Overlord::run(listener, remote.clone());
     stand.set_peers(vec![json!({"name": 1, "url": remote_base})]);
     say(&w, "worker-c", &thread, "late-for-the-absent-worker");
-    w.apply("amend-d","worker-b",json!({"operation":"amend","thread":thread,"comment":"report-b","body":"Corrected."}));
+    w.apply("amend-d","worker-b",json!({"operation":"amend","thread":thread,"comment":"report-d","body":"Corrected."}));
     let typed = receive(&w, &stand, 1, "fixture-c");
     assert!(typed["text"].as_str().unwrap().contains("> Corrected."), "local delivery continues while the roster is unreadable");
     let incomplete = wait_receiver(&w, "worker-b", "unanswered", None);
@@ -93,4 +126,27 @@ fn a_report_is_typed_only_while_its_task_waits_on_it() {
     assert!(posts[3]["text"].as_str().unwrap().contains("pane-returns"));
     let after = w.show();
     assert_eq!(after["comments"].as_array().unwrap().iter().find(|c| c["id"] == "pane-returns").unwrap()["acknowledged_by"], json!(["worker-b"]));
+
+    sql(&w, EXPIRE);
+    stand.set_peers(vec![]);
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    let has_missed = |id: &str| {
+        w.show()["delivery"]["receivers"].as_array().unwrap().iter()
+            .find(|r| r["session"] == "worker-b")
+            .and_then(|r| r["missed"].as_array())
+            .is_some_and(|m| m.iter().any(|x| x["id"] == id))
+    };
+    say(&w, "worker-c", &thread, "kept-before-cache");
+    until("kept-before-cache settled", || has_missed("kept-before-cache").then_some(()));
+    stand.0.lock().unwrap().old_empty = Some(Instant::now());
+    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+    say(&w, "worker-c", &thread, "new-after-resume");
+    let resumed = until("cached return delivered after expiry", || {
+        if let Some(p) = stand.posts(200).into_iter().find(|p| p["text"].as_str().is_some_and(|s| s.contains("new-after-resume"))) {
+            return Some(Ok(p));
+        }
+        has_missed("new-after-resume").then_some(Err("new-after-resume was marked missed"))
+    }).unwrap();
+    assert_eq!(resumed["expect_session_id"], "fixture-b");
+    assert_eq!(w.show()["comments"].as_array().unwrap().iter().find(|c| c["id"] == "new-after-resume").unwrap()["acknowledged_by"], json!(["worker-b"]));
 }

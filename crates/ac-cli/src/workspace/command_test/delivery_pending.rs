@@ -107,6 +107,15 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert_eq!(stalled["pending"], waiting_count);
     assert_eq!(stalled["label"], observation["label"]);
     assert_eq!(stalled["action"], observation["action"]);
+    let look = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look", &w.endpoint])
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    assert!(look.status.success(), "{}", String::from_utf8_lossy(&look.stderr));
+    let board = String::from_utf8_lossy(&look.stdout);
+    assert!(board.contains("stalled main receiver approximate pending"), "{board}");
+    assert!(board.contains("Reopen this session exactly"), "{board}");
     assert!(stand.posts(200).is_empty(), "approximate main is never typed into");
     let board = w.show_in_view("commander", "board");
     assert!(board["delivery"]["pending"].as_array().unwrap().iter().all(|p| p["messages"].is_null()));
@@ -115,6 +124,14 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert_eq!(board_receiver["session"], "worker-c");
     assert_eq!(board_receiver["pending"], waiting_count);
     assert_eq!(board_receiver["action"], observation["action"]);
+    let first = w.show_in_view("commander", "first");
+    assert_eq!(first["home"]["stalled"]["main_receiver"]["action"], observation["action"]);
+    let headers = [("AC-View", "board"), ("AC-Refresh", "1"), ("AC-Scope", "other")];
+    let scoped = w.read("commander", "state", &headers);
+    assert_eq!(scoped["scope"], "other");
+    let scoped_receiver = &scoped["home"]["stalled"]["main_receiver"];
+    assert_eq!(scoped_receiver["pending"], waiting_count, "{}", scoped["home"]);
+    assert_eq!(scoped_receiver["action"], observation["action"]);
     let original = comment["source"]["snapshot"].clone();
     w.apply(
         "ack-stale",

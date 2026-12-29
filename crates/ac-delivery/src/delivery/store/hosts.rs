@@ -112,7 +112,7 @@ pub(super) fn observe(db: &Connection, hosts: &[HostRead], open: Vec<Delivery>) 
 }
 
 /// The first pane on this host that runs the session, if the host answered with one.
-pub(super) fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'a overlord::Pane> {
+fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'a overlord::Pane> {
     host.panes
         .as_deref()
         .and_then(|panes| panes.iter().find(|pane| runs(provider, pane)))

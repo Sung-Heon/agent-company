@@ -41,20 +41,63 @@ pub(super) struct Selected {
     pub(super) targets: BTreeMap<String, Vec<Message>>,
 }
 
+/// Strictly above Overlord's 800 ms scan cache (`vendor/overlord/src/daemon/scan.rs`).
+const CONFIRM_GAP: Duration = Duration::from_secs(1);
+
 pub struct Backlog {
     pub(super) checks: Checks,
     full_check: Duration,
     last: Mutex<Option<(Vec<String>, Instant, Selected)>>,
+    provisional: Mutex<BTreeMap<String, (Instant, Vec<Message>)>>,
 }
 
 impl Backlog {
     pub fn new(checks: Checks, full_check: Duration) -> Self {
-        let last = Mutex::default();
         Self {
             checks,
             full_check,
-            last,
+            last: Mutex::default(),
+            provisional: Mutex::default(),
         }
+    }
+
+    pub(super) fn forget_outside(
+        &self,
+        belongs: impl Fn(&str) -> bool,
+        waiting: &BTreeMap<String, bool>,
+    ) -> Result<()> {
+        self.provisional
+            .lock()
+            .map_err(|_| "Delivery absence lock failed")?
+            .retain(|id, _| !belongs(id) || waiting.contains_key(id));
+        Ok(())
+    }
+
+    pub(super) fn confirm_absent(
+        &self,
+        session: &str,
+        (started, finished): (Instant, Instant),
+        missed: Option<&[Message]>,
+    ) -> Result<bool> {
+        let mut held = self
+            .provisional
+            .lock()
+            .map_err(|_| "Delivery absence lock failed")?;
+        let Some(current) = missed.filter(|m| !m.is_empty()) else {
+            held.remove(session);
+            return Ok(false);
+        };
+        if let Some((first_finished, saved)) = held.get(session)
+            && saved.as_slice() == current
+        {
+            if started.saturating_duration_since(*first_finished) >= CONFIRM_GAP {
+                held.remove(session);
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        held.insert(session.to_owned(), (finished, current.to_vec()));
+        Ok(false)
     }
 
     pub(super) fn read(&self, db: &Connection, root: &Path, endpoint: &str) -> Result<Selected> {
