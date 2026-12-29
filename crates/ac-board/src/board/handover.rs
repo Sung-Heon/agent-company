@@ -107,6 +107,7 @@ pub(super) fn project(
            AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
            AND json_extract(w.request,'$.command.in_reply_to') IS NULL
            AND json_extract(w.request,'$.command.outcome') IS NULL
+           AND json_extract(w.request,'$.command.handover') IS NULL
            AND coalesce(json_extract(w.request,'$.command.request_reply'),0)=0
            AND coalesce(json_extract(w.request,'$.command.opinion_only'),0)=0
            AND json_extract(w.request,'$.command.reply_digest') IS NULL
@@ -241,29 +242,47 @@ fn legacy_main_route(
     let mut recovered = None;
     for (session, through) in returned {
         if !return_row_matched(db, thread, before, &session, through)? {
-            recovered = Some(through);
+            recovered = Some((session, through));
             break;
         }
     }
-    if let Some(through) = recovered {
-        let anchor: i64 = db.query_row(
-            "SELECT COALESCE(MAX(w.sequence),0) FROM workspace_comments c
-             JOIN workspace_requests w ON w.key=c.id
-             WHERE c.thread=?1 AND c.sequence<=?2",
-            params![thread, through],
-            |r| r.get(0),
-        )?;
-        if !route_request_between(db, thread, anchor, before)? {
-            main = true;
-        } else if !route_request_after(db, thread, before)? {
-            main = db
-                .query_row(
-                    "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
-                    [thread],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .unwrap_or(false);
+    if let Some((session, through)) = recovered {
+        let ended: Option<i64> = db
+            .query_row(
+                "SELECT MAX(sequence) FROM workspace_requests
+                 WHERE sequence<?2
+                   AND json_extract(request,'$.command.operation')='revoke'
+                   AND json_extract(request,'$.command.grant')=?1 || '-grant'
+                   AND json_extract(request,'$.command.reason')='The worker session ended'",
+                params![session, before],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if let Some(ended) = ended {
+            if !route_request_between(db, thread, ended, before)? {
+                main = true;
+            }
+        } else {
+            let anchor: i64 = db.query_row(
+                "SELECT COALESCE(MAX(w.sequence),0) FROM workspace_comments c
+                 JOIN workspace_requests w ON w.key=c.id
+                 WHERE c.thread=?1 AND c.sequence<=?2",
+                params![thread, through],
+                |r| r.get(0),
+            )?;
+            if !route_request_between(db, thread, anchor, before)? {
+                main = true;
+            } else if !route_request_after(db, thread, before)? {
+                main = db
+                    .query_row(
+                        "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+                        [thread],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+            }
         }
     }
     Ok(main)
@@ -323,35 +342,25 @@ fn return_row_matched(
 }
 
 fn task_was_waiting(db: &Connection, task: &str, before: i64) -> Result<bool> {
-    let mission: Option<String> = db
-        .query_row(
-            "SELECT json_extract(document,'$.mission') FROM tasks WHERE id=?1",
-            [task],
-            |r| r.get(0),
-        )
-        .optional()?;
     let last: Option<String> = db
         .query_row(
             "SELECT CASE
                  WHEN json_type(receipt,'$.result.state.phase') IS NOT NULL
                    THEN json_extract(receipt,'$.result.state.phase')
                  WHEN json_extract(request,'$.command.operation')='assign' THEN 'ready'
-                 WHEN json_extract(request,'$.command.operation')='interpret' THEN 'ready'
                  ELSE NULL END
              FROM workspace_requests
-             WHERE sequence<?3 AND (
+             WHERE sequence<?2 AND (
                  (json_type(receipt,'$.result.state.phase') IS NOT NULL
                     AND json_extract(request,'$.command.task')=?1)
                  OR (json_extract(request,'$.command.operation')='assign'
                     AND json_extract(request,'$.command.thread')=?1)
-                 OR (json_extract(request,'$.command.operation')='interpret'
-                    AND json_extract(request,'$.command.mission')=?2)
                  OR (json_extract(request,'$.command.operation')='open'
                     AND 'ws-'||key||'-task'=?1)
                  OR (json_extract(request,'$.command.operation')='work'
                     AND 'ws-'||key=?1)
              ) ORDER BY sequence DESC LIMIT 1",
-            params![task, mission, before],
+            params![task, before],
             |r| r.get(0),
         )
         .optional()?

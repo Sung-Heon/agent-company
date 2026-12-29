@@ -294,24 +294,30 @@ fn ordinary_fallback_accepts_explicit_false_flags_and_skips_true_flags() {
     assert_eq!(handover[0]["id"], "false-flags-handover");
     assert_eq!(handover[0]["origin"], "last");
 
-    let w2 = Workspace::new();
-    let thread2 = crate::conversation::start(&w2);
-    w2.apply(
-        "true-flag-ordinary",
-        "worker-a",
-        json!({"operation":"comment","thread":thread2,"body":"Opinion only true.","opinion_only":true}),
-    );
-    w2.apply(
-        "bind-after-true-flag",
-        "worker-b",
-        crate::conversation::binding(1, "worker-b"),
-    );
-    assert!(
-        w2.show_as("worker-b")["main_brief"]["handover"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    for (key, extra) in [
+        ("true-opinion", json!({"opinion_only": true})),
+        ("explicit-handover-false", json!({"handover": false})),
+    ] {
+        let w2 = Workspace::new();
+        let thread2 = crate::conversation::start(&w2);
+        let mut command = json!({"operation":"comment","thread":thread2,"body":"Excluded note."});
+        for (field, value) in extra.as_object().unwrap() {
+            command[field] = value.clone();
+        }
+        w2.apply(key, "worker-a", command);
+        w2.apply(
+            "bind-after-excluded",
+            "worker-b",
+            crate::conversation::binding(1, "worker-b"),
+        );
+        assert!(
+            w2.show_as("worker-b")["main_brief"]["handover"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "{key} must be excluded from unmarked handover fallback"
+        );
+    }
 }
 
 #[test]

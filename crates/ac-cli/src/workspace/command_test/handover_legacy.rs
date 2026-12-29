@@ -1,6 +1,58 @@
 use super::{Workspace, forget_recorded_route, task_thread};
 use serde_json::json;
 
+fn waiting_main_task(w: &Workspace, prefix: &str) -> (String, String) {
+    let prereq = w.apply(
+        &format!("{prefix}-prereq"),
+        "commander",
+        json!({"operation":"open","title":"Prerequisite","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prereq_sortie = w.apply(
+        &format!("{prefix}-take-prereq"),
+        "worker-a",
+        json!({"operation":"take","task":prereq,"expected":w.basis_for(&prereq)}),
+    )["result"]["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        &format!("{prefix}-report-prereq"),
+        "worker-a",
+        json!({"operation":"report","task":prereq,"expected":w.basis_for(&prereq),"sortie":prereq_sortie,"summary":"Prerequisite done.","evidence":[{"reference":"fixture","observation":"Prerequisite work observed."}]}),
+    );
+    w.apply(
+        &format!("{prefix}-accept-prereq"),
+        "commander",
+        json!({"operation":"assess","task":prereq,"expected":w.basis_for(&prereq),"report":format!("ws-{prefix}-report-prereq"),"verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: Prerequisite remains unaccepted.\nRuled out by the accepted prerequisite report."}]}),
+    );
+    let task = w.apply(
+        &format!("{prefix}-task"),
+        "commander",
+        json!({"operation":"open","title":"Waiting main task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(w, &task);
+    let sortie = w.apply(
+        &format!("{prefix}-take-ready"),
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    )["result"]["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        &format!("{prefix}-wait"),
+        "worker-a",
+        json!({"operation":"wait","task":task,"expected":w.basis_for(&task),"sortie":sortie,"after":[prereq],"reason":"Wait for prerequisite.","resume_when":"Prerequisite accepted.","uncertain":false}),
+    );
+    (task, thread)
+}
+
 #[test]
 fn a_take_of_a_waiting_main_task_changes_the_legacy_route() {
     let w = Workspace::new();
@@ -11,50 +63,7 @@ fn a_take_of_a_waiting_main_task_changes_the_legacy_route() {
         json!({"operation":"comment","thread":main_thread,"body":"Legacy handover before waiting take."}),
     );
     forget_recorded_route(&w, "legacy-before-waiting-take");
-    let prerequisite = w.apply(
-        "prerequisite-task",
-        "commander",
-        json!({"operation":"open","title":"Prerequisite task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
-    )["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let prereq_take = w.apply(
-        "take-prerequisite",
-        "worker-a",
-        json!({"operation":"take","task":prerequisite,"expected":w.basis_for(&prerequisite)}),
-    );
-    let prereq_sortie = prereq_take["result"]["key"].as_str().unwrap().to_owned();
-    w.apply(
-        "report-prerequisite",
-        "worker-a",
-        json!({"operation":"report","task":prerequisite,"expected":w.basis_for(&prerequisite),"sortie":prereq_sortie,"summary":"Prerequisite done.","evidence":[{"reference":"fixture","observation":"Prerequisite work observed."}]}),
-    );
-    w.apply(
-        "accept-prerequisite",
-        "commander",
-        json!({"operation":"assess","task":prerequisite,"expected":w.basis_for(&prerequisite),"report":"ws-report-prerequisite","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: Prerequisite remains unaccepted.\nRuled out by the accepted prerequisite report."}]}),
-    );
-    let task = w.apply(
-        "waiting-main-task",
-        "commander",
-        json!({"operation":"open","title":"Waiting main task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
-    )["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let thread = task_thread(&w, &task);
-    let taken = w.apply(
-        "take-ready-main",
-        "worker-a",
-        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-    );
-    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-    w.apply(
-        "wait-main",
-        "worker-a",
-        json!({"operation":"wait","task":task,"expected":w.basis_for(&task),"sortie":sortie,"after":[prerequisite],"reason":"Wait for prerequisite.","resume_when":"Prerequisite accepted.","uncertain":false}),
-    );
+    let (task, thread) = waiting_main_task(&w, "waiting-main");
     w.apply(
         "take-waiting-main",
         "worker-a",
@@ -146,50 +155,7 @@ fn a_legacy_comment_after_a_recovered_return_is_main_routed() {
 fn a_take_after_revision_keeps_the_legacy_main_route() {
     let w = Workspace::new();
     let _main_thread = crate::conversation::start(&w);
-    let prerequisite = w.apply(
-        "revise-prerequisite",
-        "commander",
-        json!({"operation":"open","title":"Prerequisite","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
-    )["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let prereq_take = w.apply(
-        "revise-take-prerequisite",
-        "worker-a",
-        json!({"operation":"take","task":prerequisite,"expected":w.basis_for(&prerequisite)}),
-    );
-    let prereq_sortie = prereq_take["result"]["key"].as_str().unwrap().to_owned();
-    w.apply(
-        "revise-report-prerequisite",
-        "worker-a",
-        json!({"operation":"report","task":prerequisite,"expected":w.basis_for(&prerequisite),"sortie":prereq_sortie,"summary":"Prerequisite done.","evidence":[{"reference":"fixture","observation":"Prerequisite work observed."}]}),
-    );
-    w.apply(
-        "revise-accept-prerequisite",
-        "commander",
-        json!({"operation":"assess","task":prerequisite,"expected":w.basis_for(&prerequisite),"report":"ws-revise-report-prerequisite","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: Prerequisite remains unaccepted.\nRuled out by the accepted prerequisite report."}]}),
-    );
-    let task = w.apply(
-        "revise-waiting-task",
-        "commander",
-        json!({"operation":"open","title":"Revise waiting task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
-    )["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let thread = task_thread(&w, &task);
-    let taken = w.apply(
-        "revise-take-ready",
-        "worker-a",
-        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-    );
-    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-    w.apply(
-        "revise-wait",
-        "worker-a",
-        json!({"operation":"wait","task":task,"expected":w.basis_for(&task),"sortie":sortie,"after":[prerequisite],"reason":"Wait.","resume_when":"Prerequisite accepted.","uncertain":false}),
-    );
+    let (task, thread) = waiting_main_task(&w, "revise");
     w.apply(
         "revise-return-ready",
         "commander",
@@ -382,5 +348,148 @@ fn a_recovered_route_assigned_away_before_comment_does_not_surface() {
     let handover = view["main_brief"]["handover"].as_array().unwrap();
     assert_eq!(handover.len(), 1, "{handover:?}");
     assert_eq!(handover[0]["id"], "recovered-assigned-main-handover");
+    assert_eq!(handover[0]["origin"], "last");
+}
+
+#[test]
+fn a_recovered_route_with_assign_and_revoke_survives_a_later_assign() {
+    let w = Workspace::new();
+    let _main_thread = crate::conversation::start(&w);
+    let task = w.apply(
+        "revoked-stable-task",
+        "commander",
+        json!({"operation":"open","title":"Revoked stable task","body":"Work.","requirements":"None.","session":"worker-b","consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(&w, &task);
+    let row = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread.as_str())
+        .unwrap()
+        .clone();
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "worker-b-grant",
+        "commander",
+        json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"}),
+    );
+    w.apply(
+        "assign-before-revoke-recovery",
+        "commander",
+        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Assigned before revoke"}),
+    );
+    w.apply(
+        "revoke-before-recovery",
+        "commander",
+        json!({"operation":"revoke","grant":"worker-b-grant","reason":"The worker session ended"}),
+    );
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let through: i64 = db
+        .query_row(
+            "SELECT COALESCE(MAX(sequence),0) FROM workspace_comments WHERE thread=?1",
+            [&thread],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "INSERT OR IGNORE INTO workspace_returns(thread,session,through_sequence) VALUES (?1,'worker-b',?2)",
+        rusqlite::params![thread, through],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_threads SET session='worker-a',route_role='main' WHERE id=?1",
+        [&thread],
+    )
+    .unwrap();
+    drop(db);
+    w.apply(
+        "legacy-after-revoke-recovery",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Legacy main note after revoke recovery."}),
+    );
+    forget_recorded_route(&w, "legacy-after-revoke-recovery");
+    let row = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread.as_str())
+        .unwrap()
+        .clone();
+    w.apply(
+        "assign-away-after-legacy-comment",
+        "commander",
+        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Later assignment"}),
+    );
+    w.apply(
+        "bind-b-after-later-assign",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-after-revoke-recovery");
+    assert_eq!(handover[0]["origin"], "last");
+}
+
+#[test]
+fn an_interpret_does_not_clear_a_waiting_task_before_a_legacy_take() {
+    let w = Workspace::new();
+    let main_thread = crate::conversation::start(&w);
+    w.apply(
+        "handover-before-interpret-take",
+        "worker-a",
+        json!({"operation":"comment","thread":main_thread,"body":"Main handover before interpret and waiting take."}),
+    );
+    forget_recorded_route(&w, "handover-before-interpret-take");
+    let (task, thread) = waiting_main_task(&w, "interp");
+    let show = w.show();
+    let mission = show["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task.as_str())
+        .unwrap()["mission"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let source = show["comments"][0]["source"].clone();
+    let main_basis = show["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == main_thread.as_str())
+        .unwrap()["basis"]
+        .clone();
+    w.apply(
+        "interp-revise-mission",
+        "commander",
+        json!({"operation":"interpret","thread":main_thread,"basis":main_basis,"mission":mission,"mission_revision":1,"title":"Waiting task","intent":"Updated intent.","source":source,"reason":"Clarify mission"}),
+    );
+    w.apply(
+        "interp-take-waiting",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    w.apply(
+        "interp-post-take-comment",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Post-take comment must not replace handover."}),
+    );
+    forget_recorded_route(&w, "interp-post-take-comment");
+    w.apply(
+        "interp-bind-b",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "handover-before-interpret-take");
     assert_eq!(handover[0]["origin"], "last");
 }
