@@ -131,6 +131,7 @@ Codex takes Enter inside a rapid paste burst as newline, so paste through a name
 Input the commander wrote for a session whose [adapter](<../../../ac-sessions/src/conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's hook as additional context at its next tool boundary or stop, which then continues.
 Nothing is typed for it, and idle delivery stays as above.
 At every reading the controller alone writes `$XDG_RUNTIME_DIR/agent-company/pending/PROVIDER_SESSION`, holding loopback endpoint and session credential path, for sessions with such unread input.
+On macOS when `XDG_RUNTIME_DIR` is unset or empty, the controller and local `ac` processes instead use `$HOME/.local/state/agent-company/run` after checking that neither it nor its parent is a symbolic link and that the directory is owned by the current user with mode `0700`.
 
 It removes unneeded markers only when both endpoint and stored credential path match.
 A marker left by another store on a reused port or another port stays until removed by hand.
@@ -154,7 +155,7 @@ If the CLI discards output or a crash or slow answer loses it, words are still s
 The words arrive as a system reminder a model may weigh below a prompt.
 Hook details reach the CLI debug log, so the text is no more secret than a typed one.
 A session without tool calls or waiting on a subagent or permission prompt is reached afterwards.
-`$XDG_RUNTIME_DIR` is readable by the same OS user only, any process of that user can claim, and any commander-key holder can use this channel.
+`$XDG_RUNTIME_DIR` (or the `0700` macOS fallback directory under `$HOME/.local/state/agent-company/run`) is readable by the same OS user only, any process of that user can claim, and any commander-key holder can use this channel.
 
 Only commander messages are handed, so other unread rows skip and type later out of order; Codex waits for idle for ordinary delivery.
 A session has a hook only once a claim is recorded for its never-changing provider session.

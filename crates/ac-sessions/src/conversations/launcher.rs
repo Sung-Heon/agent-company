@@ -66,10 +66,10 @@ fn verified(dir: &Path) -> Result<bool> {
 }
 
 fn pending_event() -> Result<Option<String>> {
-    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR") else {
+    let Some(pending) = crate::fault::existing_folder("pending") else {
         return Ok(None);
     };
-    let Ok(markers) = fs::read_dir(Path::new(&runtime).join("agent-company/pending")) else {
+    let Ok(markers) = fs::read_dir(pending) else {
         return Ok(None);
     };
     let mut event = String::new();

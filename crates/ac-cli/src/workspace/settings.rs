@@ -9,6 +9,7 @@ use std::{
 };
 
 pub const HELP: &str = "usage: ac workspace init [SETTINGS_FILE] [--check]
+       ac workspace init [SETTINGS_FILE] --launchd
        ac workspace init [SETTINGS_FILE] [--machine NAME] [--tailnet SUFFIX]
            [--login LOGIN] [--main NAME] [--store PATH] [--assets PATH]
            [--bind ADDRESS] [--overlord ADDRESS]
@@ -20,14 +21,19 @@ logins automatically. All else (AC_ORIGIN, ENDPOINT, allowed-login line) is
 derived and stored beside them, so changing one input changes every derived
 value. Lines init does not know keep their text and order in the file, and the
 file before the write is copied beside it as FILE.bak for restore. init never
-changes a real account, touches another machine, edits systemd units, or installs
-anything; for overlord and other machines it prints the apply text.
+changes a real account, touches another machine, edits systemd units or launchd
+plists, or installs anything; for overlord, launchd and other machines it prints
+the apply text.
 For --bind use 127.0.0.1:PORT or [::1]:PORT so the local CLI can connect.
 
 --check reads the file and prints one line per problem: what is wrong, where it
 is written, and the exact fix. It recomputes every derived value from the
 inputs and compares the inputs with `tailscale status --json` and the loopback
-overlord's peer list when they answer.";
+overlord's peer list when they answer.
+
+--launchd reads SETTINGS_FILE and prints a macOS LaunchAgent plist
+(dev.agent-company.workspace) carrying the current shell's absolute PATH
+directories and AC_* settings.";
 
 /// One input field: (key in the file, flag, prompt). One row per field.
 const FIELDS: &[(&str, &str, &str)] = &[
@@ -127,6 +133,7 @@ pub(super) fn parse(text: &str) -> BTreeMap<String, String> {
 }
 
 mod envfile;
+mod launchd;
 pub(super) use envfile::environment_value;
 
 fn read_file(path: &Path) -> Result<BTreeMap<String, String>> {
@@ -192,6 +199,12 @@ fn apply_text(file: &Path, inputs: &BTreeMap<String, String>) -> String {
             "Peer drop-in text for overlord on {main} (apply by hand; init never edits systemd units):\n  --peer {machine}=https://{machine}.{tailnet}:7377\n"
         ));
     }
+    #[cfg(target_os = "macos")]
+    out.push_str(&format!(
+        "macOS LaunchAgent plist (write by hand after checking `launchctl print gui/$(id -u)`):\n  ac workspace init {} --launchd > \"$HOME/Library/LaunchAgents/{}.plist\"\n",
+        file.display(),
+        launchd::LABEL,
+    ));
     out.push_str(&format!(
         "Other machines reach the workspace at https://{main}.{tailnet}/agent-company. Their worker prompt ENDPOINT line must name it."
     ));
@@ -200,6 +213,7 @@ fn apply_text(file: &Path, inputs: &BTreeMap<String, String>) -> String {
 
 struct Flags {
     check: bool,
+    launchd: bool,
     values: BTreeMap<String, String>,
 }
 
@@ -207,6 +221,7 @@ fn parse_flags(args: &[&str]) -> Result<(Option<PathBuf>, Flags)> {
     let mut file = None;
     let mut flags = Flags {
         check: false,
+        launchd: false,
         values: BTreeMap::new(),
     };
     let mut index = 0;
@@ -215,6 +230,10 @@ fn parse_flags(args: &[&str]) -> Result<(Option<PathBuf>, Flags)> {
         index += 1;
         if arg == "--check" {
             flags.check = true;
+            continue;
+        }
+        if arg == "--launchd" {
+            flags.launchd = true;
             continue;
         }
         if let Some(key) = FIELDS
@@ -331,6 +350,13 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     }
     let (file, flags) = parse_flags(args)?;
     let path = file.clone().unwrap_or_else(default_file);
+    if flags.check && flags.launchd {
+        return Err("Pass either --check or --launchd, not both".into());
+    }
+    if flags.launchd {
+        let all = read_file(&path)?;
+        return launchd::print(&path, &all);
+    }
     if flags.check {
         let problems = check(&path);
         if problems == 0 {

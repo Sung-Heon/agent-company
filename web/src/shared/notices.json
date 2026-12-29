@@ -233,6 +233,18 @@
     "where": "TerminalAction.svelte: command copy failure",
     "disappears": "Cause: a later copy succeeds or the command changes"
   },
+  "connect-command-copied": {
+    "role": "status",
+    "lifetime": { "kind": "time", "ms": 2500 },
+    "where": "ConnectHelp.svelte: Copied key command label",
+    "disappears": "2.5 seconds after copying"
+  },
+  "connect-command-copy-failed": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "ConnectHelp.svelte: key command copy failure",
+    "disappears": "Cause: a later copy succeeds"
+  },
   "terminal-opening": {
     "role": "status",
     "lifetime": { "kind": "cause" },

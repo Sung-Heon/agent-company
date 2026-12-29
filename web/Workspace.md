@@ -256,7 +256,7 @@ Then it shows posted with no receiver, waiting delivery with reason, delivered n
 
 Commander input also reaches a Claude Code session inside a running turn through the [hook channel](<../crates/ac-delivery/src/delivery/Delivery Contract.md#the-hook-channel>).
 The session starts in a checkout whose `.claude/settings.json` carries the two hooks and whose `cargo xtask context-hook-build` has run.
-The controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has.
+The controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has; on macOS, when `XDG_RUNTIME_DIR` is unset, it uses `$HOME/.local/state/agent-company/run` (`0700`, same user).
 The page says when off.
 
 `/clear` starts a new Claude Code session id.
@@ -352,7 +352,8 @@ The [user-service template](../deploy/agent-company-workspace.service) reads `AC
 Point the release symlink at a directory holding `ac` and `workspace/`.
 Set `AC_ASSETS` to that workspace directory and use loopback `AC_BIND`.
 Set `AC_ORIGIN` to the exact HTTPS origin without slash or path.
-Install the template as a user service, reload systemd and enable `agent-company-workspace.service`.
+On Linux, install the template as a user service, reload systemd and enable `agent-company-workspace.service`.
+On macOS, generate the LaunchAgent plist with `ac workspace init --launchd`, validate it with `plutil -lint`, and load it under `gui/$(id -u)` as in the [install guide](../docs/Install.md#run-the-workspace-as-a-macos-launchagent).
 
 The store is the company's one for every repository.
 A repository is a record registered by commander or main with `repository`.

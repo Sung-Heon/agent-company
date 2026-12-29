@@ -182,7 +182,7 @@ Keep account choices local and preserve explicit exclusions.
 ## First machine
 
 This route is a draft until someone other than its author has followed it.
-Everything here runs on one Linux machine over loopback.
+Everything here runs on one Linux or macOS machine over loopback.
 
 Export these in every terminal you use below:
 
@@ -206,6 +206,39 @@ Leave it running and open `ENDPOINT/` in a browser.
 Enter the key that `ac workspace key "$STORE"` prints.
 `STORE/commander.key` is the commander's credential file.
 A program that starts a temporary server can append `--exit-on-stdin-close` and hold the only write end of a pipe to its standard input.
+On macOS, when `XDG_RUNTIME_DIR` is unset, `ac workspace serve` and local `ac workspace reply` share `$HOME/.local/state/agent-company/run` (mode `0700`, owned by the account) automatically.
+
+### Run the workspace as a macOS LaunchAgent
+
+To run `MAIN` continuously behind Tailscale on macOS instead of in a foreground terminal:
+
+1. Confirm the account has an active desktop session (`launchctl print "gui/$(id -u)" >/dev/null`) and inspect `tailscale serve status` so no existing handler on port 443 or `/agent-company` conflicts.
+2. From a shell whose `PATH` finds `~/.cargo/bin`, `git`, `tmux` and the coding CLIs, write and check `~/.config/agent-company/workspace.env`:
+
+   ```sh
+   ac workspace init --assets "$PWD/web/dist/workspace"
+   ac workspace init --check
+   ```
+
+3. Generate, lint and load the LaunchAgent plist (it captures the shell's absolute `PATH` directories and `AC_*` settings with `Umask` `0077`):
+
+   ```sh
+   mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+   ac workspace init --launchd > "$HOME/Library/LaunchAgents/dev.agent-company.workspace.plist"
+   plutil -lint "$HOME/Library/LaunchAgents/dev.agent-company.workspace.plist"
+   launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.agent-company.workspace.plist"
+   launchctl print "gui/$(id -u)/dev.agent-company.workspace"
+   ```
+
+4. Publish `/agent-company` over tailnet-only HTTPS and verify both loopback and Tailscale Serve:
+
+   ```sh
+   tailscale serve --bg --set-path /agent-company http://127.0.0.1:4817/agent-company
+   tailscale serve status
+   curl -sI http://127.0.0.1:4817/agent-company/
+   ```
+
+   To restart after updating settings or rebuilding `ac`, reload with `launchctl bootout "gui/$(id -u)/dev.agent-company.workspace"` followed by `launchctl bootstrap` (or `launchctl kickstart -k "gui/$(id -u)/dev.agent-company.workspace"` for a binary-only update).
 
 ### Add your repository
 
@@ -386,7 +419,7 @@ ac slot release TOKEN
 First list what this installation created, and remove nothing else.
 
 1. After the session finishes, close its tmux session, release its slot, have main revoke its grant and delete its key on `NEW`.
-2. Stop the Overlord service you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`. Then remove its unit or plist, your drop-in and its executable. On Linux, reload systemd.
+2. Stop the services you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`, and on a macOS `MAIN` `launchctl bootout "gui/$(id -u)/dev.agent-company.workspace"`. Then remove their units or plists, your drop-in and their executables. On Linux, reload systemd.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
 5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`. It leaves trust given by hand: remove only the corresponding checkout's entry from the CLI's configuration after confirming it is the one this installation added.

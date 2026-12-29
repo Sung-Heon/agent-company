@@ -1,8 +1,8 @@
-use crate::memory;
+use crate::{fault, memory};
 use ac_agents::file_lock::FileLock;
 use sha2_10::{Digest, Sha256};
 use std::{
-    env, fs,
+    fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
 };
@@ -13,26 +13,16 @@ fn session_key(session: &str) -> String {
     format!("{:x}", Sha256::digest(session.as_bytes()))
 }
 
-fn fault_path(
-    runtime: &std::ffi::OsStr,
-    provider: &str,
-    session: &str,
-    cwd: &Path,
-    kind: &str,
-) -> PathBuf {
+fn fault_path(root: &Path, provider: &str, session: &str, cwd: &Path, kind: &str) -> PathBuf {
     let place = format!(
         "{:x}",
         Sha256::digest(format!("{provider}\n{kind}\n{}", cwd.display()))
     );
-    PathBuf::from(runtime)
-        .join("agent-company/context-fault")
-        .join(session_key(session))
-        .join(place)
+    root.join(session_key(session)).join(place)
 }
 
 pub(super) fn receipt() -> Option<tempfile::NamedTempFile> {
-    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
-    let dir = PathBuf::from(runtime).join("agent-company/receipts");
+    let dir = fault::folder("receipts")?;
     fs::create_dir_all(&dir).ok()?;
     for left in fs::read_dir(&dir).into_iter().flatten().flatten() {
         let age = left.metadata().and_then(|file| file.modified());
@@ -52,8 +42,12 @@ fn memory(
     create: bool,
 ) -> Option<(FileLock, String)> {
     let session = session.filter(|s| !s.is_empty())?;
-    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
-    let path = fault_path(&runtime, provider, session, checkout, kind);
+    let root = if create {
+        fault::folder("context-fault")?
+    } else {
+        fault::existing_folder("context-fault")?
+    };
+    let path = fault_path(&root, provider, session, checkout, kind);
     if create {
         fs::create_dir_all(path.parent()?).ok()?;
     }
@@ -110,11 +104,9 @@ pub(super) fn told(place: Place, session: Option<&str>, kind: &str, message: &st
 }
 
 pub fn retire_session_state(session: &str) {
-    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
+    let Some(root) = fault::existing_folder("context-fault") else {
         return;
     };
-    let dir = PathBuf::from(runtime)
-        .join("agent-company/context-fault")
-        .join(session_key(session));
+    let dir = root.join(session_key(session));
     let _ = fs::remove_dir_all(dir);
 }

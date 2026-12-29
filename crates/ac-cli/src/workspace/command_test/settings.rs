@@ -160,4 +160,22 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
         stdout.contains("MISSING FILE"),
         "check names the missing file: {stdout}"
     );
+
+    let launchd = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env_clear()
+        .env("HOME", directory.path())
+        .env("PATH", "/opt/homebrew/bin:/usr/bin")
+        .args(["workspace", "init", &file, "--launchd"])
+        .output()
+        .unwrap();
+    let plist = String::from_utf8_lossy(&launchd.stdout);
+    assert!(
+        launchd.status.success(),
+        "init --launchd renders plist: {}",
+        String::from_utf8_lossy(&launchd.stderr)
+    );
+    assert!(plist.contains("<string>dev.agent-company.workspace</string>"));
+    assert!(plist.contains("<string>/opt/homebrew/bin:/usr/bin</string>"));
+    assert!(plist.contains("<string>127.0.0.1:4817</string>"));
+    assert!(plist.contains("<key>AC_ORIGIN</key>"));
 }

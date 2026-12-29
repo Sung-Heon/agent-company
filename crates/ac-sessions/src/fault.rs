@@ -11,9 +11,80 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(any(target_os = "macos", test))]
+fn private_runtime_dir(path: &std::path::Path, expected_uid: u32, create: bool) -> Option<PathBuf> {
+    use rustix::fs::{Mode, OFlags};
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+
+    if let Some(parent) = path.parent() {
+        if parent
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.file_type().is_symlink())
+        {
+            return None;
+        }
+        if create && !parent.exists() {
+            storage::create_directory(parent).ok()?;
+        }
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => return None,
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if !create {
+                return None;
+            }
+            let mut builder = fs::DirBuilder::new();
+            builder.mode(0o700);
+            match builder.create(path) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => return None,
+            }
+        }
+        Err(_) => return None,
+    }
+    let fd = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok()?;
+    let meta = fs::File::from(fd).metadata().ok()?;
+    if !meta.is_dir() || meta.uid() != expected_uid || (meta.mode() & 0o7777) != 0o700 {
+        return None;
+    }
+    Some(path.to_path_buf())
+}
+
+fn runtime_base(create: bool) -> Option<PathBuf> {
+    if let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|folder| !folder.is_empty()) {
+        return Some(PathBuf::from(runtime).join("agent-company"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = env::var_os("HOME").filter(|dir| !dir.is_empty())?;
+        let home = PathBuf::from(home);
+        if !home.is_absolute() {
+            return None;
+        }
+        let path = home.join(".local/state/agent-company/run");
+        let uid = rustix::process::getuid().as_raw();
+        private_runtime_dir(&path, uid, create)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = create;
+        None
+    }
+}
+
 pub fn folder(name: &str) -> Option<PathBuf> {
-    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|folder| !folder.is_empty())?;
-    Some(PathBuf::from(runtime).join("agent-company").join(name))
+    Some(runtime_base(true)?.join(name))
+}
+
+pub fn existing_folder(name: &str) -> Option<PathBuf> {
+    Some(runtime_base(false)?.join(name))
 }
 
 pub fn try_reply_file(directory: &str, session: &str) -> Option<FileLock> {
@@ -348,3 +419,7 @@ pub fn with_notice(output: &str, notice: &str) -> String {
     }
     format!("{value}\n")
 }
+
+#[cfg(test)]
+#[path = "fault_tests.rs"]
+mod tests;

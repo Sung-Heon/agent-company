@@ -367,6 +367,8 @@ test.describe('access key form', () => {
       const asked = await answers(page, '**/api/identity', [route => route.fulfill({ status, json: { error: 'No.' } })]);
       await page.goto(`${f.origin}/agent-company/`);
       await expect(key(page)).toBeVisible();
+      await expect(page.getByText('ac workspace key ~/.local/share/agent-company')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
       await page.clock.runFor(10000);
       await expect(key(page)).toBeVisible();
       expect(asked.count).toBe(1);

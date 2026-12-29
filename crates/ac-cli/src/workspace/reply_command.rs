@@ -399,3 +399,7 @@ fn ask_without_manage_is_refused_identically_to_a_direct_question() {
     assert!(!denied.status.success(), "ask inherits the question guards");
     assert!(w.show()["questions"].as_array().unwrap().is_empty());
 }
+
+#[cfg(target_os = "macos")]
+#[path = "command_test/macos_runtime.rs"]
+mod macos_runtime;

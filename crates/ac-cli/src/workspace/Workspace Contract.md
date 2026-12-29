@@ -70,6 +70,7 @@ A supplied browser Origin must equal the configured origin; non-browser clients 
 
 With `AC_COMMANDER_LOGIN`, `GET /api/identity` returns the commander credential and is the only route needing no credential.
 It answers only a loopback IPv4 connection attributed by the kernel table to proxy user `AC_IDENTITY_PROXY_UID` or root, with exactly one matching `Tailscale-User-Login` and exactly one `X-Forwarded-For` address.
+On Linux the attribution comes from `/proc/net/tcp`; on macOS it comes from `sysctlbyname("net.inet.tcp.pcblist_n")` plus `proc_pidpath` confirming the connecting process is Tailscale's system extension, App Store extension or a root `tailscaled` binary.
 That address is not this machine's own and lies in `100.64.0.0/10` or `fd7a:115c:a1e0::/48`.
 Tailscale Serve sets the header and removes a client copy.
 Tagged devices, public Funnel and other tailnets or shared users carry no matching value.
@@ -78,7 +79,8 @@ Every other local client, including the controller user's own and a page rebound
 A foreign Origin or `Sec-Fetch-Site` other than `same-origin` is refused too.
 Serve's behaviour rests on its documentation.
 
-If the socket table cannot be read or shows no single owner, the answer is 503 rather than refusal.
+If the socket table cannot be read or shows more than one owner, the answer is 503 rather than refusal.
+On Linux an unreadable table or missing matching row also answers 503; on macOS a well-formed table that reaches its trailer with no matching client socket (for example when the kernel masks another user's sockets) fails closed with 404 so the browser shows the key form immediately instead of retrying.
 It is unauthenticated and identical whatever login is sent, so the page retries and learns nothing.
 The proxy's own connection with the configured login gets it when this machine cannot be asked whether the source is its own.
 Another user's connection, this machine's own or out-of-range source, and a foreign page stay refused.

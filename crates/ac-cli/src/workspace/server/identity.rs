@@ -6,12 +6,16 @@ use axum::{
     http::{HeaderValue, StatusCode},
 };
 use serde_json::json;
+#[cfg(not(target_os = "macos"))]
+use std::fs;
 use std::{
-    fs,
     io::ErrorKind,
     net::{IpAddr, SocketAddr, UdpSocket},
     sync::Arc,
 };
+
+#[cfg(any(target_os = "macos", test))]
+mod macos;
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
     !headers.contains_key("origin") || super::headers::text(headers, "origin") == Some(origin)
@@ -23,8 +27,13 @@ pub(super) async fn identity(
     headers: axum::http::HeaderMap,
 ) -> ApiResult {
     let refused = |status, text| Err(refused(status, text));
-    let table = fs::read_to_string("/proc/net/tcp");
-    let (looked, proxied) = proxy(table, peer, app.address, app.proxy_uid);
+    #[cfg(target_os = "macos")]
+    let (looked, proxied) = macos::proxy(peer, app.address, app.proxy_uid);
+    #[cfg(not(target_os = "macos"))]
+    let (looked, proxied) = {
+        let table = fs::read_to_string("/proc/net/tcp");
+        proxy(table, peer, app.address, app.proxy_uid)
+    };
     let sent = |name| {
         let values = headers.get_all(name).iter();
         let texts = values.map(|value| value.to_str().ok().map(str::to_owned));
@@ -64,6 +73,7 @@ pub(super) async fn identity(
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub fn proxy(
     table: std::io::Result<String>,
     peer: SocketAddr,
@@ -98,6 +108,7 @@ pub fn source(sent: &[String], bind: impl FnOnce(IpAddr) -> std::io::Result<()>)
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub fn owner(table: &str, client: SocketAddr, server: SocketAddr) -> Option<u32> {
     let cell = |address: SocketAddr| match address {
         SocketAddr::V4(v4) => Some(format!(

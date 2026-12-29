@@ -13,6 +13,7 @@
   import Zoom from '../board/Zoom.svelte';
   import { restoreMenuFocus } from '../page/menu-focus.ts';
   import Notice from '../shared/Notice.svelte';
+  import ConnectHelp from '../page/ConnectHelp.svelte';
   import Sidebar from '../page/Sidebar.svelte';
   import RailPanel from '../worker/RailPanel.svelte';
   import { again, firstRead, recover, takes } from '../threads/compose.generated.ts';
@@ -352,7 +353,7 @@
 <div class="shell" class:withPanel={inlinePanel}>
   <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !keying && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !keying}<RailPanel data={shown} full={data?.scope ? undefined : data ?? undefined} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
   {#if keying}
-    <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">{needsLogin ? 'Enter your access key to open the shared workspace.' : 'The workspace has not answered yet. It still opens by itself once it recognizes you.'}</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
+    <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">{needsLogin ? 'Enter your access key to open the shared workspace.' : 'The workspace has not answered yet. It still opens by itself once it recognizes you.'}</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form><ConnectHelp /></main>
   {/if}
   {#snippet alerts(list: Listing, pending: boolean)}{#if connected && !showCompany && list.actor === 'commander'}<DecisionPush {endpoint} {token} {root} data={list} {pending} />{/if}{/snippet}
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} disabled={blocked} choose={body => answerHere({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body })} visit={visitThere} {loadImage} {loadEvidence} answer={() => { openThere(question.thread, question.id); if (queued) queued.from = question.id; }} />{/snippet}

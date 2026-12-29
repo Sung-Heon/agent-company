@@ -53,6 +53,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hkdf 0.12.4",
  "http-body",
+ "libc",
  "p256",
  "png",
  "ra-ap-rustc_lexer",

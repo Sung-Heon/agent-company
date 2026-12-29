@@ -1,7 +1,7 @@
 use super::{Result, credentials};
 use crate::{journal::store::validate_key, storage};
 use ac_agents::file_lock::FileLock;
-use ac_sessions::fault::folder;
+use ac_sessions::fault::{existing_folder, folder};
 use rusqlite::Connection;
 use std::{collections::BTreeMap, env, fs, io::Write, path::Path};
 
@@ -29,7 +29,7 @@ pub fn read(thread: &str) -> Result<(String, String)> {
     }
     validate_key(thread)?;
     let missing = "No reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL";
-    let dir = folder("replies").ok_or(missing)?.join(thread);
+    let dir = existing_folder("replies").ok_or(missing)?.join(thread);
     let _guard = FileLock::attempt_shared(open_directory(&dir).map_err(|_| missing)?)?;
     let mut entries = fs::read_dir(dir)?;
     let path = entries.next().transpose()?.ok_or(missing)?.path();
