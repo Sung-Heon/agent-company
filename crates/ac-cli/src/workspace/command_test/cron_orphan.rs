@@ -327,4 +327,30 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     assert!(now < again && again <= now + 3600, "{woke}");
     let skipped = machine.wake(&w);
     assert_eq!(skipped["act"], "no_cli", "{skipped}");
+    crate::fixture::executable::script(&root.join("bin/codex"), "#!/bin/sh\nexit 0\n");
+    fs::write(root.join("state/cron-cursor"), "0").unwrap();
+    let fallback = w
+        .wake_command(
+            &machine.stand,
+            &w.endpoint,
+            &root.join("state"),
+            "worker-a",
+            &repo,
+            "claude,codex",
+            &root.join("bin"),
+        )
+        .env("AC_SLOT_COUNT", "3")
+        .output()
+        .unwrap();
+    assert!(
+        fallback.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fallback.stderr)
+    );
+    let fallback: Value = serde_json::from_slice(&fallback.stdout).unwrap();
+    assert_eq!(
+        (&fallback["act"], &fallback["cli"]),
+        (&json!("ran"), &json!("codex")),
+        "{fallback}"
+    );
 }
