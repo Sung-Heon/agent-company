@@ -1,0 +1,130 @@
+use super::{Workspace, forget_recorded_route, task_thread};
+use serde_json::json;
+
+#[test]
+fn a_take_of_a_waiting_main_task_changes_the_legacy_route() {
+    let w = Workspace::new();
+    let main_thread = crate::conversation::start(&w);
+    w.apply(
+        "legacy-before-waiting-take",
+        "worker-a",
+        json!({"operation":"comment","thread":main_thread,"body":"Legacy handover before waiting take."}),
+    );
+    forget_recorded_route(&w, "legacy-before-waiting-take");
+    let prerequisite = w.apply(
+        "prerequisite-task",
+        "commander",
+        json!({"operation":"open","title":"Prerequisite task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prereq_take = w.apply(
+        "take-prerequisite",
+        "worker-a",
+        json!({"operation":"take","task":prerequisite,"expected":w.basis_for(&prerequisite)}),
+    );
+    let prereq_sortie = prereq_take["result"]["key"].as_str().unwrap().to_owned();
+    w.apply(
+        "report-prerequisite",
+        "worker-a",
+        json!({"operation":"report","task":prerequisite,"expected":w.basis_for(&prerequisite),"sortie":prereq_sortie,"summary":"Prerequisite done.","evidence":[{"reference":"fixture","observation":"Prerequisite work observed."}]}),
+    );
+    w.apply(
+        "accept-prerequisite",
+        "commander",
+        json!({"operation":"assess","task":prerequisite,"expected":w.basis_for(&prerequisite),"report":"ws-report-prerequisite","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: Prerequisite remains unaccepted.\nRuled out by the accepted prerequisite report."}]}),
+    );
+    let task = w.apply(
+        "waiting-main-task",
+        "commander",
+        json!({"operation":"open","title":"Waiting main task","body":"Work.","requirements":"None.","session":null,"consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(&w, &task);
+    let taken = w.apply(
+        "take-ready-main",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
+    w.apply(
+        "wait-main",
+        "worker-a",
+        json!({"operation":"wait","task":task,"expected":w.basis_for(&task),"sortie":sortie,"after":[prerequisite],"reason":"Wait for prerequisite.","resume_when":"Prerequisite accepted.","uncertain":false}),
+    );
+    w.apply(
+        "take-waiting-main",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    w.apply(
+        "legacy-after-waiting-take",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Post-take main comment must not be the handover."}),
+    );
+    forget_recorded_route(&w, "legacy-after-waiting-take");
+    w.apply(
+        "bind-b-after-waiting-take",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-before-waiting-take");
+    assert_eq!(handover[0]["origin"], "last");
+}
+
+#[test]
+fn a_legacy_comment_after_a_recovered_return_is_main_routed() {
+    let w = Workspace::new();
+    let _main_thread = crate::conversation::start(&w);
+    let task = w.apply(
+        "recovered-task",
+        "commander",
+        json!({"operation":"open","title":"Recovered task","body":"Work.","requirements":"None.","session":"worker-b","consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(&w, &task);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let through: i64 = db
+        .query_row(
+            "SELECT COALESCE(MAX(sequence),0) FROM workspace_comments WHERE thread=?1",
+            [&thread],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "INSERT OR IGNORE INTO workspace_returns(thread,session,through_sequence) VALUES (?1,'worker-b',?2)",
+        rusqlite::params![thread, through],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_threads SET session='worker-a',route_role='main' WHERE id=?1",
+        [&thread],
+    )
+    .unwrap();
+    drop(db);
+    w.apply(
+        "legacy-after-recovery",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Legacy note after recovered return."}),
+    );
+    forget_recorded_route(&w, "legacy-after-recovery");
+    w.apply(
+        "bind-b-after-recovery",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-after-recovery");
+    assert_eq!(handover[0]["origin"], "last");
+}

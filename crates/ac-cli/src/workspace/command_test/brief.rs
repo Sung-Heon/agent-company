@@ -154,5 +154,8 @@ fn task_thread(w: &Workspace, task: &str) -> String {
 #[path = "handover.rs"]
 mod handover_tests;
 
+#[path = "handover_legacy.rs"]
+mod handover_legacy_tests;
+
 #[path = "officer.rs"]
 mod officer_tests;

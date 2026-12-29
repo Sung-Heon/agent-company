@@ -68,7 +68,7 @@ pub(super) fn project(
     }
     let mut stmt = db.prepare(
         "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at),
-                json_extract(c.source,'$.record.main_route'),w.sequence
+                json_extract(c.source,'$.record.main_route'),w.sequence,c.sequence
          FROM workspace_comments c
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
          LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
@@ -94,14 +94,26 @@ pub(super) fn project(
             r.get::<_, String>(4)?,
             r.get::<_, Option<i64>>(5)?,
             r.get::<_, i64>(6)?,
+            r.get::<_, i64>(7)?,
         ))
     })?;
     for row in rows {
-        let (id, thread, body, digest, recorded_at, recorded_route, request_sequence) = row?;
+        let (
+            id,
+            thread,
+            body,
+            digest,
+            recorded_at,
+            recorded_route,
+            request_sequence,
+            comment_sequence,
+        ) = row?;
         if recorded_route == Some(0) {
             continue;
         }
-        if recorded_route.is_none() && !legacy_main_route(db, &thread, request_sequence)? {
+        if recorded_route.is_none()
+            && !legacy_main_route(db, &thread, comment_sequence, request_sequence)?
+        {
             continue;
         }
         return Ok(vec![Handover {
@@ -116,7 +128,12 @@ pub(super) fn project(
     Ok(Vec::new())
 }
 
-fn legacy_main_route(db: &Connection, thread: &str, before: i64) -> Result<bool> {
+fn legacy_main_route(
+    db: &Connection,
+    thread: &str,
+    comment_sequence: i64,
+    before: i64,
+) -> Result<bool> {
     let target_kind: Option<String> = db
         .query_row(
             "SELECT json_extract(target,'$.kind') FROM workspace_threads WHERE id=?1",
@@ -154,12 +171,40 @@ fn legacy_main_route(db: &Connection, thread: &str, before: i64) -> Result<bool>
                 AND json_extract(request,'$.command.task')=?3)
          ) ORDER BY sequence",
     )?;
-    let events = stmt
+    let mut events: Vec<(i64, Option<String>)> = stmt
         .query_map(params![from, before, thread], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            Ok((r.get::<_, i64>(0)?, Some(r.get::<_, String>(1)?)))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<rusqlite::Result<_>>()?;
+    let normal_returns: i64 = db.query_row(
+        "SELECT count(*) FROM workspace_requests
+         WHERE sequence<?2 AND json_extract(request,'$.command.operation')='return_thread'
+           AND json_extract(request,'$.command.thread')=?1",
+        params![thread, before],
+        |r| r.get(0),
+    )?;
+    let returned: Vec<(i64, i64)> = db
+        .prepare(
+            "SELECT r.through_sequence,COALESCE((SELECT MAX(w.sequence)
+               FROM workspace_comments c JOIN workspace_requests w ON w.key=c.id
+               WHERE c.thread=r.thread AND c.sequence<=r.through_sequence),0)
+             FROM workspace_returns r WHERE r.thread=?1 AND r.through_sequence<?2
+             ORDER BY r.through_sequence",
+        )?
+        .query_map(params![thread, comment_sequence], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let extra = i64::try_from(returned.len()).unwrap_or(0) - normal_returns;
+    for (_, sequence) in returned.into_iter().take(usize::try_from(extra.max(0))?) {
+        events.push((sequence, None));
+    }
+    events.sort_by_key(|(sequence, _)| *sequence);
     for (sequence, encoded) in events {
+        let Some(encoded) = encoded else {
+            main = true;
+            continue;
+        };
         let value: Value = serde_json::from_str(&encoded)?;
         match value["command"]["operation"].as_str() {
             Some("return_thread") => main = true,
@@ -177,10 +222,28 @@ fn legacy_main_route(db: &Connection, thread: &str, before: i64) -> Result<bool>
                         |r| r.get(0),
                     )
                     .optional()?;
-                main = current.as_deref() == Some(actor);
+                main =
+                    current.as_deref() == Some(actor) && !task_was_waiting(db, thread, sequence)?;
             }
             _ => (),
         }
     }
     Ok(main)
+}
+
+fn task_was_waiting(db: &Connection, task: &str, before: i64) -> Result<bool> {
+    let last: Option<String> = db
+        .query_row(
+            "SELECT json_extract(request,'$.command.operation') FROM workspace_requests
+             WHERE sequence<?2 AND (
+                 (json_extract(request,'$.command.operation') IN ('take','report','wait','assess','cancel')
+                    AND json_extract(request,'$.command.task')=?1)
+                 OR (json_extract(request,'$.command.operation')='open' AND 'ws-'||key||'-task'=?1)
+                 OR (json_extract(request,'$.command.operation')='work' AND 'ws-'||key=?1)
+             ) ORDER BY sequence DESC LIMIT 1",
+            params![task, before],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(last.as_deref() == Some("wait"))
 }
