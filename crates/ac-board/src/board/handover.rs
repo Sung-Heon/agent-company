@@ -358,16 +358,26 @@ fn return_row_matched(
 }
 
 fn task_was_waiting(db: &Connection, task: &str, take_key: &str, before: i64) -> Result<bool> {
+    let mission: Option<String> = db
+        .query_row("SELECT mission FROM tasks WHERE id=?1", [task], |r| {
+            r.get(0)
+        })
+        .optional()?;
     if let Some(phase) = db
         .query_row(
-            "SELECT json_extract(prev.receipt,'$.state.phase')
+            "SELECT CASE
+                 WHEN prev.object=cur.object THEN json_extract(prev.receipt,'$.state.phase')
+                 ELSE 'ready' END
              FROM journal cur
-             JOIN journal prev ON prev.object=cur.object AND prev.sequence<cur.sequence
+             JOIN journal prev ON prev.sequence<cur.sequence AND (
+                 (prev.object=cur.object AND json_type(prev.receipt,'$.state.phase') IS NOT NULL)
+                 OR (prev.object=?3
+                     AND json_extract(prev.request,'$.command.operation')='revise_mission')
+             )
              WHERE cur.key='ws-' || ?1
                AND cur.object=?2
-               AND json_type(prev.receipt,'$.state.phase') IS NOT NULL
              ORDER BY prev.sequence DESC LIMIT 1",
-            params![take_key, task],
+            params![take_key, task, mission],
             |r| r.get::<_, Option<String>>(0),
         )
         .optional()?
@@ -381,6 +391,7 @@ fn task_was_waiting(db: &Connection, task: &str, take_key: &str, before: i64) ->
                  WHEN json_type(receipt,'$.result.state.phase') IS NOT NULL
                    THEN json_extract(receipt,'$.result.state.phase')
                  WHEN json_extract(request,'$.command.operation')='assign' THEN 'ready'
+                 WHEN json_extract(request,'$.command.operation')='interpret' THEN 'ready'
                  ELSE NULL END
              FROM workspace_requests
              WHERE sequence<?2 AND (
@@ -388,12 +399,14 @@ fn task_was_waiting(db: &Connection, task: &str, take_key: &str, before: i64) ->
                     AND json_extract(request,'$.command.task')=?1)
                  OR (json_extract(request,'$.command.operation')='assign'
                     AND json_extract(request,'$.command.thread')=?1)
+                 OR (json_extract(request,'$.command.operation')='interpret'
+                    AND json_extract(request,'$.command.mission')=?3)
                  OR (json_extract(request,'$.command.operation')='open'
                     AND 'ws-'||key||'-task'=?1)
                  OR (json_extract(request,'$.command.operation')='work'
                     AND 'ws-'||key=?1)
              ) ORDER BY sequence DESC LIMIT 1",
-            params![task, before],
+            params![task, before, mission],
             |r| r.get(0),
         )
         .optional()?

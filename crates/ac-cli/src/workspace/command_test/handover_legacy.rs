@@ -11,6 +11,18 @@ fn thread_row(w: &Workspace, thread: &str) -> Value {
         .clone()
 }
 
+fn assert_recorded_main_route(w: &Workspace, id: &str, expected: i64) {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let route: i64 = db
+        .query_row(
+            "SELECT json_extract(source,'$.record.main_route') FROM workspace_comments WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(route, expected, "recorded main_route for {id}");
+}
+
 fn assert_handover(w: &Workspace, id: &str, origin: &str) {
     let view = w.show_as("worker-b");
     let handover = view["main_brief"]["handover"].as_array().unwrap();
@@ -395,7 +407,7 @@ fn a_recovered_route_with_assign_and_revoke_survives_a_later_assign() {
 }
 
 #[test]
-fn an_interpret_does_not_clear_a_waiting_task_before_a_legacy_take() {
+fn an_interpret_resets_a_waiting_task_before_a_legacy_take() {
     let w = Workspace::new();
     let main_thread = crate::conversation::start(&w);
     w.apply(
@@ -438,13 +450,14 @@ fn an_interpret_does_not_clear_a_waiting_task_before_a_legacy_take() {
         "worker-a",
         json!({"operation":"comment","thread":thread,"body":"Post-take comment must not replace handover."}),
     );
+    assert_recorded_main_route(&w, "interp-post-take-comment", 1);
     forget_recorded_route(&w, "interp-post-take-comment");
     w.apply(
         "interp-bind-b",
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    assert_handover(&w, "handover-before-interpret-take", "last");
+    assert_handover(&w, "interp-post-take-comment", "last");
 }
 
 #[test]
@@ -476,6 +489,7 @@ fn a_side_thread_assign_resets_the_task_phase_for_a_legacy_take() {
         "worker-a",
         json!({"operation":"comment","thread":thread,"body":"Legacy main note after side-thread assign and take."}),
     );
+    assert_recorded_main_route(&w, "side-legacy-after-take", 1);
     forget_recorded_route(&w, "side-legacy-after-take");
     w.apply(
         "side-bind-b",
