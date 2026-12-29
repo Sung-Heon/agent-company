@@ -305,31 +305,24 @@ fn a_recovered_legacy_route_is_stable_across_a_later_assignment() {
 }
 
 #[test]
-fn a_recovered_legacy_route_survives_an_earlier_and_later_assignment() {
+fn a_recovered_route_assigned_away_before_comment_does_not_surface() {
     let w = Workspace::new();
-    let _main_thread = crate::conversation::start(&w);
+    let main_thread = crate::conversation::start(&w);
+    w.apply(
+        "recovered-assigned-main-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":main_thread,"body":"Real legacy handover on the main route."}),
+    );
+    forget_recorded_route(&w, "recovered-assigned-main-handover");
     let task = w.apply(
-        "recovered-combined-task",
+        "recovered-assigned-task",
         "commander",
-        json!({"operation":"open","title":"Recovered combined task","body":"Work.","requirements":"None.","session":"worker-b","consumer":"commander"}),
+        json!({"operation":"open","title":"Recovered assigned task","body":"Work.","requirements":"None.","session":"worker-b","consumer":"commander"}),
     )["result"]["object"]
         .as_str()
         .unwrap()
         .to_owned();
     let thread = task_thread(&w, &task);
-    let current = w.show();
-    let row = current["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
-    w.apply(
-        "assign-before-combined-recovery",
-        "commander",
-        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Assign before recovery"}),
-    );
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
     let through: i64 = db
@@ -350,14 +343,7 @@ fn a_recovered_legacy_route_survives_an_earlier_and_later_assignment() {
     )
     .unwrap();
     drop(db);
-    w.apply(
-        "legacy-after-combined-recovery",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"Legacy main note between assignments."}),
-    );
-    forget_recorded_route(&w, "legacy-after-combined-recovery");
-    let current = w.show();
-    let row = current["threads"]
+    let row = w.show()["threads"]
         .as_array()
         .unwrap()
         .iter()
@@ -365,91 +351,36 @@ fn a_recovered_legacy_route_survives_an_earlier_and_later_assignment() {
         .unwrap()
         .clone();
     w.apply(
-        "assign-after-combined-recovery",
+        "assign-away-after-recovery",
         "commander",
-        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Assign after recovered note"}),
+        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker route after recovery"}),
     );
     w.apply(
-        "bind-b-after-combined",
+        "worker-route-comment-after-recovery",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Worker-route comment must not surface after later return."}),
+    );
+    forget_recorded_route(&w, "worker-route-comment-after-recovery");
+    let row = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread.as_str())
+        .unwrap()
+        .clone();
+    w.apply(
+        "return-later-after-recovery-comment",
+        "commander",
+        json!({"operation":"return_thread","thread":thread,"session":"worker-b","generation":row["generation"]}),
+    );
+    w.apply(
+        "bind-b-after-recovered-assigned",
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
     let view = w.show_as("worker-b");
     let handover = view["main_brief"]["handover"].as_array().unwrap();
     assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "legacy-after-combined-recovery");
-    assert_eq!(handover[0]["origin"], "last");
-}
-
-#[test]
-fn a_normal_return_does_not_make_a_later_worker_comment_a_handover() {
-    let w = Workspace::new();
-    let main_thread = crate::conversation::start(&w);
-    w.apply(
-        "normal-return-legacy-handover",
-        "worker-a",
-        json!({"operation":"comment","thread":main_thread,"body":"Legacy handover before worker return."}),
-    );
-    forget_recorded_route(&w, "normal-return-legacy-handover");
-    let task = w.apply(
-        "normal-return-task",
-        "commander",
-        json!({"operation":"open","title":"Returned task","body":"Work.","requirements":"None.","session":"worker-b","consumer":"commander"}),
-    )["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let thread = task_thread(&w, &task);
-    let row = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
-    w.apply(
-        "return-to-main-normal",
-        "commander",
-        json!({"operation":"return_thread","thread":thread,"session":"worker-b","generation":row["generation"]}),
-    );
-    let row = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
-    w.apply(
-        "assign-away-normal",
-        "commander",
-        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Back to worker"}),
-    );
-    w.apply(
-        "worker-route-legacy-comment",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"Instruction on a worker route must not replace handover."}),
-    );
-    forget_recorded_route(&w, "worker-route-legacy-comment");
-    let row = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
-    w.apply(
-        "return-later-normal",
-        "commander",
-        json!({"operation":"return_thread","thread":thread,"session":"worker-b","generation":row["generation"]}),
-    );
-    w.apply(
-        "bind-b-normal-return",
-        "worker-b",
-        crate::conversation::binding(1, "worker-b"),
-    );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "normal-return-legacy-handover");
+    assert_eq!(handover[0]["id"], "recovered-assigned-main-handover");
     assert_eq!(handover[0]["origin"], "last");
 }

@@ -2,7 +2,6 @@ use super::{Result, main_history};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashSet;
 
 #[derive(Serialize)]
 pub struct Handover {
@@ -230,7 +229,6 @@ fn legacy_main_route(
             _ => (),
         }
     }
-    let matched = requested_returns(db, thread, before)?;
     let returned: Vec<(String, i64)> = db
         .prepare(
             "SELECT session,through_sequence FROM workspace_returns
@@ -240,11 +238,14 @@ fn legacy_main_route(
             Ok((r.get(0)?, r.get(1)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let returned = returned
-        .into_iter()
-        .find(|(session, through)| !matched.contains(&(session.clone(), *through)))
-        .map(|(_, through)| through);
-    if let Some(through) = returned {
+    let mut recovered = None;
+    for (session, through) in returned {
+        if !return_row_matched(db, thread, before, &session, through)? {
+            recovered = Some(through);
+            break;
+        }
+    }
+    if let Some(through) = recovered {
         let anchor: i64 = db.query_row(
             "SELECT COALESCE(MAX(w.sequence),0) FROM workspace_comments c
              JOIN workspace_requests w ON w.key=c.id
@@ -263,8 +264,6 @@ fn legacy_main_route(
                 )
                 .optional()?
                 .unwrap_or(false);
-        } else {
-            main = true;
         }
     }
     Ok(main)
@@ -294,35 +293,33 @@ fn route_request_after(db: &Connection, thread: &str, after: i64) -> Result<bool
     )?)
 }
 
-fn requested_returns(db: &Connection, thread: &str, before: i64) -> Result<HashSet<(String, i64)>> {
-    let mut stmt = db.prepare(
-        "SELECT sequence,json_extract(request,'$.command.session'),json_extract(receipt,'$.recorded_at')
-         FROM workspace_requests WHERE sequence<?2
-           AND json_extract(request,'$.command.operation')='return_thread'
-           AND json_extract(request,'$.command.thread')=?1",
-    )?;
-    let rows: Vec<(i64, Option<String>, Option<String>)> = stmt
-        .query_map(params![thread, before], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut matched = HashSet::new();
-    for (sequence, session, at) in rows {
-        let (Some(session), Some(at)) = (session, at) else {
-            continue;
-        };
-        let through: i64 = db.query_row(
-            "SELECT COALESCE(MAX(c.sequence),0) FROM workspace_comments c
-             WHERE c.thread=?1 AND c.recorded_at<=?2
-               AND (c.id NOT GLOB 'auto-close-*' OR c.recorded_at<?2)
-               AND NOT EXISTS(SELECT 1 FROM workspace_requests w
-                   WHERE w.key=c.id AND w.sequence>?3)",
-            params![thread, at, sequence],
-            |r| r.get(0),
-        )?;
-        matched.insert((session, through));
-    }
-    Ok(matched)
+fn return_row_matched(
+    db: &Connection,
+    thread: &str,
+    before: i64,
+    session: &str,
+    through: i64,
+) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(
+           SELECT 1 FROM workspace_requests r
+           WHERE json_extract(r.request,'$.command.operation')='return_thread'
+             AND json_extract(r.request,'$.command.thread')=?1
+             AND json_extract(r.request,'$.command.session')=?2
+             AND r.sequence<?3
+             AND ?4 = (
+               SELECT COALESCE(MAX(c.sequence),0) FROM workspace_comments c
+               WHERE c.thread=?1 AND c.recorded_at<=json_extract(r.receipt,'$.recorded_at')
+                 AND NOT EXISTS(SELECT 1 FROM workspace_requests w
+                     WHERE w.key=c.id AND w.sequence>r.sequence)
+                 AND (c.id NOT GLOB 'auto-close-*'
+                      OR c.recorded_at<json_extract(r.receipt,'$.recorded_at')
+                      OR c.sequence<=?4)
+             )
+         )",
+        params![thread, session, before, through],
+        |r| r.get(0),
+    )?)
 }
 
 fn task_was_waiting(db: &Connection, task: &str, before: i64) -> Result<bool> {
