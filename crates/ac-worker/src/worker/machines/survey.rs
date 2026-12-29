@@ -65,9 +65,14 @@ fn local_store() -> Option<PathBuf> {
     Some(Path::new(&home).join(".local/share/agent-company"))
 }
 
+pub fn binary_overlord_source() -> Option<&'static str> {
+    let value = env!("AC_OVERLORD_SOURCE_HASH");
+    (!value.is_empty()).then_some(value)
+}
+
 pub(in crate::worker) fn installed_source(root: &Path) -> Option<String> {
     if matches!(root.join("runtime").try_exists(), Ok(false)) {
-        return super::binary_overlord_source().map(str::to_owned);
+        return binary_overlord_source().map(str::to_owned);
     }
     let text = fs::read_to_string(root.join("runtime/current/overlord-source")).ok()?;
     let value = text.trim();
