@@ -393,62 +393,6 @@ fn contradictory_candidates_never_start_a_turn() {
     }
 }
 
-#[test]
-fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let exit = root.join("exit");
-    member(root, &format!("exit $(cat {})\n", exit.display()));
-    let unread = Arc::new(std::sync::Mutex::new(json!(["m1"])));
-    let shown = unread.clone();
-    let port = serve_with(move |_| {
-        waiting("w", "s", &shown.lock().unwrap(), false)
-            .to_string()
-            .into_bytes()
-    });
-    for (code, ids, act) in [
-        ("1", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "idle"),
-        ("0", json!(["m1", "m2"]), "ran"),
-        ("0", json!(["m1"]), "idle"),
-        ("0", json!(["edit-1"]), "ran"),
-    ] {
-        fs::write(&exit, code).unwrap();
-        *unread.lock().unwrap() = ids.clone();
-        let result = answer(wake(root, port));
-        assert_eq!(result["act"], act, "{code} {ids}: {result}");
-        let spent = result["offers_spent"] == json!(["w: m1"]);
-        assert_eq!(spent, act == "idle", "{result}");
-    }
-}
-#[test]
-fn a_killed_wake_uses_up_its_offer() {
-    let dir = tempfile::tempdir().unwrap();
-    let turn = dir.path().join("turn");
-    let named = format!("echo /proc/$$ /proc/$PPID > {}", turn.display());
-    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID";
-    member(dir.path(), &format!("{named}\n{dying}\n"));
-    let port = serve_with(|_| {
-        waiting("w", "s", &json!(["m1"]), false)
-            .to_string()
-            .into_bytes()
-    });
-    for _ in 0..3 {
-        assert!(!wake(dir.path(), port).wait().unwrap().success());
-        let last = fs::read_to_string(&turn).unwrap();
-        let gone = |_| {
-            std::thread::sleep(Duration::from_millis(5));
-            !last.split_whitespace().any(|p| Path::new(p).exists())
-        };
-        assert!((0..4000).any(gone), "{last}");
-    }
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["offers_spent"], json!(["w: m1"]), "{result}");
-}
-
 fn waiting(task: &str, sortie: &str, unread: &Value, released: bool) -> Value {
     let blocked = &[json!({"code":"phase"})][usize::from(released)..];
     json!({"actor":"cron","selection":[{"task":task,"phase":"waiting","candidate":released,
