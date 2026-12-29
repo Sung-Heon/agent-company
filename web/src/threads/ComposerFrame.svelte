@@ -85,7 +85,6 @@
     .composer.compact > .dock > .row { justify-self: end; }
   }
   @media (max-width: 650px) {
-    .composer:not(.compact) > .dock { flex-wrap: wrap; }
     .composer:not(.compact) > .dock > :global(.text) { flex: 1 0 100%; }
     .composer:not(.compact) > .dock > .row { flex: 1 0 100%; }
   }

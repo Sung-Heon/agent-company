@@ -46,8 +46,10 @@
 {#snippet line(goal: Card, row: Row, single: boolean)}
   {@const link = go(goal, row.thread)}
   {@const repo = row.repository === goal.repository ? '' : ` in ${row.repository}`}
-  {@const repeated = single && row.thread !== null && row.title === oneLine(goal.title)}
-  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span>{#if repeated}<a class="task-open" href={link.href} aria-label={`Open task: ${row.title}${repo}`} title={`${row.title}${repo}`} onclick={e => inside(e, link.run)}>Open task{repo} ↗</a>{:else}<a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a>{/if}<span class="why" title={row.reason}>{row.reason}</span><span title={row.who}>{row.who}</span><span class="since">{row.since ? `${row.dated}${elapsed(row.since, clock)}` : ''}</span></li>
+  {@const same = single && row.title === oneLine(goal.title)}
+  {@const repeated = same && row.thread === row.task}
+  {@const question = same && row.state === 'undecided' && row.thread !== null && row.thread !== row.task}
+  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span>{#if repeated}<a class="task-open" href={link.href} aria-label={`Open task: ${row.title}${repo}`} title={`${row.title}${repo}`} onclick={e => inside(e, link.run)}>Open task{repo} ↗</a>{:else if question}<a href={link.href} aria-label={`Open question: ${row.title}${repo}`} title={`${row.title}${repo}`} onclick={e => inside(e, link.run)}>Open question{repo} ↗</a>{:else}<a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a>{/if}<span class="why" title={row.reason}>{row.reason}</span><span title={row.who}>{row.who}</span><span class="since">{row.since ? `${row.dated}${elapsed(row.since, clock)}` : ''}</span></li>
 {/snippet}
 
 {#if cards.length}

@@ -983,4 +983,48 @@ test('a same-title row without a task thread keeps its title instead of a false 
     await expect(card.getByRole('link', { name: /^Open task/ })).toHaveCount(0);
   } finally { await f.close(); }
 });
+
+test('a same-title task whose question is on another conversation shows the question destination, not Open task', async ({ page }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const { thread, mission, task } = await goalWithOneSameTitleTask(f, 'Phone layout fits', 'Phone layout fits', 'overlord');
+    const first = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which part should go first?', options: ['Yes'], respondent: 'commander', affects: [{ kind: 'task', id: task }], supersedes: null });
+    await openHome(page, f);
+    const card = page.locator(`main [data-goal="${mission}"]`);
+    await expect(card).toBeVisible();
+    const row = card.locator(`[data-turn="${task}"]`);
+    await expect(row).toHaveAttribute('data-state', 'undecided');
+    const question = row.getByRole('link', { name: 'Open question: Phone layout fits in overlord', exact: true });
+    await expect(question).toBeVisible();
+    await expect(question).toHaveText('Open question in overlord ↗');
+    await expect(row.getByRole('link', { name: /^Open task/ })).toHaveCount(0);
+    await expect(row).not.toContainText('Phone layout fits');
+    await expect(card.locator('.title')).toHaveText('Phone layout fits');
+    await expect(question).toHaveAttribute('href', new RegExp(`/${thread}$`));
+    await expect(question).not.toHaveAttribute('href', new RegExp(`/${task}$`));
+    await question.click();
+    await expect(page).toHaveURL(new RegExp(`/${thread}$`));
+    await expect(page).not.toHaveURL(new RegExp(`/${task}$`));
+    await expect(pane(page)).toContainText('Which part should go first?');
+
+    await f.apply('commander', { operation: 'answer', thread, question: first.key, basis: first.result.response_basis, body: 'Yes' });
+    await f.apply('fixture-codex', { operation: 'question', thread: task, basis: (await f.thread(task)).basis, body: 'Keep this task?', options: ['Yes'], respondent: 'commander', affects: [{ kind: 'task', id: task }], supersedes: null });
+    await page.goto(`${f.origin}/agent-company/`);
+    await f.whole(page);
+    const second = page.locator(`main [data-goal="${mission}"]`);
+    await expect(second).toBeVisible();
+    const own = second.locator(`[data-turn="${task}"]`);
+    await expect(own).toHaveAttribute('data-state', 'undecided');
+    const openTask = own.getByRole('link', { name: 'Open task: Phone layout fits in overlord', exact: true });
+    await expect(openTask).toBeVisible();
+    await expect(openTask).toHaveText('Open task in overlord ↗');
+    await expect(own.getByRole('link', { name: /^Open question/ })).toHaveCount(0);
+    await expect(openTask).toHaveAttribute('href', new RegExp(`/${task}$`));
+    await openTask.click();
+    await expect(page).toHaveURL(new RegExp(`/${task}$`));
+    await expect(pane(page)).toBeVisible();
+  } finally { await f.close(); }
+});
 });
