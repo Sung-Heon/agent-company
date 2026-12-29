@@ -86,7 +86,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     Ok(())
 }
 
-pub(in crate::worker) fn confirm_wait(
+pub(in crate::worker) fn confirm_recovery(
     endpoint: &str,
     key: &Path,
     task: &Value,
@@ -100,7 +100,7 @@ pub(in crate::worker) fn confirm_wait(
         || current["provider_session"] != provider
         || current["resume"] != *wait
     {
-        return Err("the worker's assigned wait is no longer eligible for recovery".into());
+        return Err("the worker's assigned report is no longer eligible for recovery".into());
     }
     Ok(())
 }

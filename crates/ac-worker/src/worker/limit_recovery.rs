@@ -253,7 +253,7 @@ fn ready(
     let snapshot = super::overlord::quotas(ctx.base).ok();
     let task = record["task"].as_str().ok_or("the worker has no task")?;
     if record["peer"] == true && sortie["id"].is_null() && sortie["resume_report"].is_string() {
-        super::machines::peer::confirm_wait(
+        super::machines::peer::confirm_recovery(
             ctx.endpoint,
             ctx.key,
             &record["task"],

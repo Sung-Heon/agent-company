@@ -51,10 +51,21 @@ fn open_code_can_recover_before_taking_only_its_still_released_wait() {
         "expected":w.basis_for(SECOND),"report":format!("ws-{MAIN}-report"),"verdict":"accept",
         "summary":"Passed","evidence":[{"reference":"fixture",
         "observation":"Counterexample: The check failed.\nRuled out by running it."}]}));
-    let peer = Peer::new(&w);
-    let name = start_opencode(&w, &peer);
+    check_recovery(&w, SECOND);
+}
+
+#[test]
+fn a_paid_repair_continues_only_while_its_assignment_is_current() {
+    let w = controller(&["fixture"], &[]);
+    resume::repair(&w, MAIN);
+    check_recovery(&w, TASK);
+}
+
+fn check_recovery(w: &Workspace, changed: &str) {
+    let peer = Peer::new(w);
+    let name = start_opencode(w, &peer);
     let tick = || {
-        let tick: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+        let tick: Value = serde_json::from_slice(&peer.tick(w).stdout).unwrap();
         let entry = peer_entry(&tick, &name);
         assert_eq!(entry["act"], "look", "{entry}");
         assert_eq!(entry["taken"], false, "{entry}");
@@ -65,19 +76,19 @@ fn open_code_can_recover_before_taking_only_its_still_released_wait() {
     go_left(&peer, 70);
     w.apply("hold", MAIN, hold(600));
     let blocked = tick();
-    assert!(blocked.contains("wait is no longer eligible"), "{blocked}");
+    assert!(blocked.contains("no longer eligible"), "{blocked}");
     assert_eq!(switched(), 0);
     w.apply("release", MAIN, hold(0));
     let recovered = tick();
     assert!(recovered.contains("switched to opencode-go/custom"), "{recovered}");
     tick();
     assert_eq!(switched(), 1);
-    w.apply("revise", "commander", json!({"operation":"revise","task":SECOND,
-        "expected":w.basis_for(SECOND),"title":"Check","requirements":"Check again.",
+    w.apply("revise", "commander", json!({"operation":"revise","task":changed,
+        "expected":w.basis_for(changed),"title":"Check","requirements":"Check again.",
         "consumer":"commander","reason":"Changed the target"}));
     limited(&peer, 1);
     let stale = tick();
-    assert!(stale.contains("wait is no longer eligible"), "{stale}");
+    assert!(stale.contains("no longer eligible"), "{stale}");
     assert_eq!(switched(), 1);
     assert!(!peer.stand.posts(200).iter().any(|p| p["text"] == "exit"));
 }

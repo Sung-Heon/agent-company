@@ -101,9 +101,9 @@ pub fn waiting(
 }
 
 impl super::GoalWork {
-    /// A recorded wait on a report, or a thread hold on ready work as the pool reads it.
+    /// A recorded wait on a report, or a thread hold on ready or released work.
     pub(crate) fn apply_hold(&mut self, paused: bool) {
-        if matches!(self.phase, Phase::Reported | Phase::Ready) && !self.undecided && paused {
+        if !self.undecided && paused {
             self.held = true;
             self.standing = crate::board::schedule::generated::follow_up(true, false, false, "");
         }
@@ -133,7 +133,7 @@ impl super::GoalWork {
     pub fn step(&self) -> Option<&str> {
         let released = self.resumes_by == Some(crate::journal::prerequisites::By::Member);
         let offered = self.resumes_by.is_some() && !(released && self.start.is_some());
-        if (self.held && self.phase == Phase::Ready) || offered {
+        if (self.held && matches!(self.phase, Phase::Ready | Phase::Waiting)) || offered {
             return Some(&self.standing);
         }
         if !self.undecided
