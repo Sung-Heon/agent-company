@@ -157,5 +157,8 @@ mod handover_tests;
 #[path = "handover_legacy.rs"]
 mod handover_legacy_tests;
 
+#[path = "handover_landing.rs"]
+mod handover_landing_tests;
+
 #[path = "officer.rs"]
 mod officer_tests;

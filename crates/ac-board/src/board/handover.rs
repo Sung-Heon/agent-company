@@ -102,6 +102,7 @@ pub(super) fn project(
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='message'
            AND c.main_author=1
            AND json_extract(w.request,'$.command.operation')='comment'
+           AND COALESCE(json_extract(w.receipt,'$.origin'),'')!='landing'
            AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
            AND json_extract(w.request,'$.command.in_reply_to') IS NULL
            AND json_extract(w.request,'$.command.outcome') IS NULL
