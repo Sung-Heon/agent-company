@@ -6,7 +6,12 @@ use crate::board::{
     task_time::timestamp,
     types::{Target, Thread},
 };
-use crate::journal::{Journal, generated::Phase, types::Verdict};
+use crate::journal::{
+    Journal,
+    generated::Phase,
+    prerequisites::{self, By},
+    types::Verdict,
+};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
@@ -101,7 +106,25 @@ pub fn waiting(
 }
 
 impl super::GoalWork {
-    /// A recorded wait on a report, or a thread hold on ready or released work.
+    pub(crate) fn with_wait_step<C>(
+        mut self,
+        task: &Task,
+        journal: &Journal,
+        threads: &[Thread<C>],
+    ) -> Self {
+        if !self.undecided
+            && let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
+        {
+            if step.by == By::Member && super::threads::task_held(threads, &task.id) {
+                self.apply_hold(true);
+            } else {
+                self.standing = step.text;
+                self.resumes_by = Some(step.by);
+            }
+        }
+        self
+    }
+
     pub(crate) fn apply_hold(&mut self, paused: bool) {
         if !self.undecided && paused {
             self.held = true;
@@ -131,7 +154,7 @@ impl super::GoalWork {
 
     /// A recorded hold on ready work comes before an earlier start, as the pool lists it.
     pub fn step(&self) -> Option<&str> {
-        let released = self.resumes_by == Some(crate::journal::prerequisites::By::Member);
+        let released = self.resumes_by == Some(By::Member);
         let offered = self.resumes_by.is_some() && !(released && self.start.is_some());
         if (self.held && matches!(self.phase, Phase::Ready | Phase::Waiting)) || offered {
             return Some(&self.standing);
@@ -280,7 +303,7 @@ pub fn pulse<C>(
                     let awaits = (next == generated::Next::Assess).then_some(&*work.standing);
                     work.step().filter(|_| !prose).or(awaits).map(str::to_owned)
                 },
-                pickup: work.resumes_by == Some(crate::journal::prerequisites::By::Member),
+                pickup: work.resumes_by == Some(By::Member),
                 why: work.why.clone(),
                 since: work.since.clone(),
                 dated_by,

@@ -16,7 +16,7 @@ use std::{fs, path::Path};
 
 mod facts;
 mod key;
-mod transport;
+pub(in crate::worker) mod transport;
 pub use facts::served;
 use key::{keep, key_path};
 use transport::ask;
@@ -82,25 +82,6 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     }
     if !token.is_empty() {
         slots::release(token, false)?;
-    }
-    Ok(())
-}
-
-pub(in crate::worker) fn confirm_recovery(
-    endpoint: &str,
-    key: &Path,
-    task: &Value,
-    name: &str,
-    provider: &str,
-    wait: &Value,
-) -> Result<()> {
-    let current = transport::facts(endpoint, key, task, false)?;
-    if wait["session"] != name
-        || wait["eligible"] != true
-        || current["provider_session"] != provider
-        || current["resume"] != *wait
-    {
-        return Err("the worker's assigned report is no longer eligible for recovery".into());
     }
     Ok(())
 }

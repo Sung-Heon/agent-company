@@ -13,25 +13,6 @@ use crate::journal::{
 use std::collections::{HashMap, HashSet};
 
 impl super::GoalWork {
-    pub(crate) fn with_wait_step<C>(
-        mut self,
-        task: &Task,
-        journal: &Journal,
-        threads: &[Thread<C>],
-    ) -> Self {
-        if !self.undecided
-            && let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
-        {
-            if step.by == By::Member && super::threads::task_held(threads, &task.id) {
-                self.apply_hold(true);
-            } else {
-                self.standing = step.text;
-                self.resumes_by = Some(step.by);
-            }
-        }
-        self
-    }
-
     pub(super) fn resumer_or(&self, session: Option<String>) -> Option<String> {
         match &self.resumer {
             Some(None) if self.resumes_by == Some(By::Main) => session,
