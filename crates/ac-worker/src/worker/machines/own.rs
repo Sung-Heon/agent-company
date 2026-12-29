@@ -27,12 +27,12 @@ pub fn start(root: &Path, base: Option<&str>) {
             let failed = due && fresh.is_none();
             let after =
                 step(&mut last, fresh, |host| facts::observe(host, now_ms())).unwrap_or(300);
-            if due
-                && let Some(host) = last
+            if due {
+                let host = last
                     .as_ref()
                     .map(|((survey, _), _)| survey.host.clone())
                     .or_else(|| known_host(&root))
-            {
+                    .unwrap_or_else(|| "This machine".into());
                 let reading = status(&root, (!failed).then_some(base.as_str()));
                 let _ = write_local_server(&root, &host, &reading);
             }
