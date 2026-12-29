@@ -629,30 +629,31 @@ Older peers omit `machine`; an older controller refuses a survey that carries it
 
 ### Terminal server source
 
-Overlord reports an optional top-level `source` on `/api/sessions?watcher=1` when its embedded
-assets match the fixed vendor source and the dashboard stamp it was built from; older servers omit
-it, a stale or missing dashboard stamp or a dirty build leaves it absent, and readers keep the
-ordinary `sessions` list when an optional `source` is missing or not a string.
-`ac workspace upgrade` writes the installed binary's vendor source hash into
-`runtime/releases/REVISION/overlord-source` only when it stages that release executable, reached
-through `runtime/current`, so the installed baseline belongs to the binary actually placed on that
-machine; an older reused release without its own stamp reads unknown and is never overwritten from
-another executable.
-The controller's local loop writes `worker-local-overlord.json` with `{host, installed, running, checked_at}`
-on every survey attempt, including the first attempt after a restart and a failed refresh, which
-clears `running` and records a fresh time; a record whose host no longer matches the local survey is
-ignored, while a readable local record still names its host when the survey file is absent.
-The five-minute peer-survey refresh below uses the same SSH cycle to run `ac worker server-source`
-under the peer's home and `AC_OVERLORD` (or `AC_STORE` when the store is not the default), and pipes
-its `{installed, running, checked_at}` output into `ac worker peer-source STORE HOST`; that command
-merges it into `worker-peers-overlord.json` keyed by the roster name with the newer-reading rule,
-records a fresh null reading for empty or malformed input (a failed SSH or old peer command), and
-ignores keys outside the current roster. The remote command exits zero with `running: null` when
-Overlord is unreachable or old.
-A missing field, old server, refresh failure, invalid identity, future-skewed time or sample older
-than the twenty-minute survey rule is unknown; when every machine's fresh installed and running
-sources match, no standing condition is shown. Neither file changes the `Survey` shape, so
-Discover, Reserve and older controllers keep their existing JSON.
+Overlord reports an optional top-level `source` on `/api/sessions?watcher=1` when its [build inputs and embedded dashboard match their stamp](../../../../vendor/overlord/build-provenance.rs#verified_source).
+The hash covers the build inputs on disk, including uncommitted edits.
+Older servers and builds with a missing or stale stamp omit the field.
+Readers keep the ordinary `sessions` list if `source` is missing or has the wrong type.
+
+`ac workspace upgrade` writes the installed executable's vendor source hash into `runtime/releases/REVISION/overlord-source` only when staging that executable.
+A reused release keeps its own stamp and reads unknown if the stamp is absent.
+On every survey attempt, the [local loop](machines/own.rs#start) writes `{host, installed, running, checked_at}` to `worker-local-overlord.json` when it knows its host.
+A failed attempt clears `running` and records a fresh time, including on restart.
+The [controller](machines/survey.rs#terminal_readings) checks the host against the local survey and the installed hash against `runtime/current/overlord-source`.
+A change to either invalidates the sample until the next refresh.
+If the survey file is absent, a readable local source record still names its host.
+
+The [peer refresh](#peer-readings) runs `ac worker server-source` with the peer's home and `AC_OVERLORD`.
+Set `AC_STORE` there for a non-default store.
+An old or unreachable Overlord yields a successful command with `running: null`.
+The controller's [`ac worker peer-source STORE HOST`](machines/survey.rs#peer_source) merges `{installed, running, checked_at}` into `worker-peers-overlord.json` under the roster name.
+It rejects a host outside a known roster and reports write errors.
+It keeps the newer of two readings and records an unknown at controller time for empty or malformed input or a timestamp more than two minutes ahead.
+Such a timestamp cannot block a later valid reading.
+
+Every roster host with a missing, invalid, failed or expired source reading shows unknown, including peers without a successful survey.
+The twenty-minute survey freshness rule applies.
+Fresh matching sources show no standing condition.
+The source files leave the `Survey` shape unchanged for Discover, Reserve and older controllers.
 
 ### Peer readings
 
@@ -679,13 +680,20 @@ file="$STORE/worker-peers.json"
 previous="$file"
 if ! test -e "$file"; then previous=/dev/null; fi
 next=$(mktemp "$STORE/worker-peers.XXXXXX")
-reading=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker survey')
-jq -se --arg name "$PEER" --argjson survey "$reading" '
-  if $survey.host != $name then error("Unexpected peer")
-  elif ((.[0] // {})[$name].checked_at // 0) >= $survey.checked_at then .[0]
-  else (.[0] // {}) + {($name): $survey} end' "$previous" > "$next"
-mv "$next" "$file"
-ssh -o BatchMode=yes "$REMOTE" 'ac worker server-source' | ac worker peer-source "$STORE" "$PEER"
+if reading=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker survey') &&
+   jq -se --arg name "$PEER" --argjson survey "$reading" '
+     if $survey.host != $name then error("Unexpected peer")
+     elif ((.[0] // {})[$name].checked_at // 0) >= $survey.checked_at then .[0]
+     else (.[0] // {}) + {($name): $survey} end' "$previous" > "$next" &&
+   mv "$next" "$file" &&
+   source_json=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker server-source')
+then
+  printf '%s\n' "$source_json" | ac worker peer-source "$STORE" "$PEER"
+else
+  rm -f "$next"
+  ac worker peer-source "$STORE" "$PEER" </dev/null
+  exit 1
+fi
 ```
 
 A delayed older reading never replaces a newer one, so a released claim cannot reappear.

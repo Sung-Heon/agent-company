@@ -142,7 +142,17 @@ mod terminal_tests {
         assert!(terminal_conditions(dir.path())[0].stale);
         write("worker-peers-overlord.json", "{}".into());
         write("worker-local-overlord.json", json!({"host":"local","installed":a,"running":b,"checked_at":at}).to_string());
+        std::fs::create_dir_all(dir.path().join("runtime/current")).unwrap();
+        let stamp = "runtime/current/overlord-source";
+        write(stamp, a.clone());
         let local = terminal_conditions(dir.path());
         assert_eq!((local.len(), local[0].subject.as_str(), local[0].level), (1, "Terminal server on local", Level::Attention));
+        write(stamp, b.clone());
+        assert_eq!(terminal_conditions(dir.path())[0].level, Level::Unknown);
+        write("worker-local.json", json!([{"host":"local","checked_at":at,"agents":{}},["v","u"]]).to_string());
+        write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":a,"checked_at":at},"removed":{},"u":false}).to_string());
+        assert_eq!(terminal_conditions(dir.path()).iter().map(|r| r.subject.as_str()).collect::<Vec<_>>(), ["Terminal server on local", "Terminal server on u"]);
+        write("worker-peers-overlord.json", "{}".into());
+        assert_eq!(terminal_conditions(dir.path()).len(), 3);
     }
 }

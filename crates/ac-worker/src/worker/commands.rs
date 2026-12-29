@@ -66,7 +66,7 @@ pub fn run(args: &[&str], landing: seat::LandingLoad) -> Result<()> {
         ["peer-source", store, host] => {
             let mut input = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
-            serde_json::to_value(machines::peer_source(Path::new(store), host, &input))?
+            serde_json::to_value(machines::peer_source(Path::new(store), host, &input)?)?
         }
         ["--help" | "-h"] => {
             println!("{HELP}");

@@ -198,8 +198,13 @@ fn worker_server_source_reports_installed_and_running_sources_or_unknown() {
         serde_json::from_str::<Value>(&fs::read_to_string(w.store.join("worker-peers-overlord.json")).unwrap()).unwrap()[name].clone()
     };
     assert_eq!(stored("p")["running"], a);
-    std::thread::sleep(std::time::Duration::from_millis(2));
+    let future = json!({"installed":a,"running":b,"checked_at":now()+600_000});
+    fs::write(root.join("future.json"), future.to_string()).unwrap();
+    merge("p", "future.json");
+    assert!(stored("p")["running"].is_null());
     fs::write(root.join("empty.json"), "").unwrap();
+    merge("p", "fresh.json");
+    assert!(stored("p")["running"].is_null());
     merge("p", "empty.json");
     assert!(stored("p")["running"].is_null());
     stand.source(json!(b));

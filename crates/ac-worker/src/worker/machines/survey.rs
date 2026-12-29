@@ -25,7 +25,7 @@ pub(in crate::worker) const LOCAL_OVERLORD: &str = "worker-local-overlord.json";
 
 pub(in crate::worker) const PEER_OVERLORD: &str = "worker-peers-overlord.json";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ServerReading {
     #[serde(default)]
     pub installed: Option<String>,
@@ -112,35 +112,47 @@ pub(in crate::worker) fn write_local_server(
     Some(())
 }
 
-pub fn peer_source(root: &Path, name: &str, input: &str) -> ServerReading {
-    let reading = serde_json::from_str::<ServerReading>(input)
+fn peer_readings(root: &Path) -> BTreeMap<String, ServerReading> {
+    let rows: BTreeMap<String, serde_json::Value> = load(root, PEER_OVERLORD).unwrap_or_default();
+    rows.into_iter()
+        .map(|(name, row)| (name, serde_json::from_value(row).unwrap_or_default()))
+        .collect()
+}
+
+pub fn peer_source(root: &Path, name: &str, input: &str) -> Result<ServerReading> {
+    let now = now_ms();
+    let sample = serde_json::from_str::<ServerReading>(input)
         .ok()
+        .filter(|row| row.checked_at <= now || rules::reading_fresh(row.checked_at, now, None))
         .map(|mut reading| {
             reading.installed = reading.installed.filter(|value| valid_identity(value));
             reading.running = reading.running.filter(|value| valid_identity(value));
             reading
-        })
-        .unwrap_or(ServerReading {
-            installed: None,
-            running: None,
-            checked_at: now_ms(),
         });
-    if name.is_empty() {
-        return reading;
-    }
-    let mut peers: BTreeMap<String, ServerReading> = load(root, PEER_OVERLORD).unwrap_or_default();
-    if peers
-        .get(name)
-        .is_none_or(|known| known.checked_at < reading.checked_at)
+    if name.is_empty()
+        || load::<(Survey, Vec<String>)>(root, LOCAL).is_some_and(|(here, peers)| {
+            here.host == name || !peers.iter().any(|peer| peer == name)
+        })
     {
-        peers.insert(name.to_owned(), reading.clone());
-        if let Ok(mut tmp) = tempfile::NamedTempFile::new_in(root)
-            && serde_json::to_writer(&mut tmp, &peers).is_ok()
-        {
-            let _ = tmp.persist(root.join(PEER_OVERLORD));
-        }
+        return Err("Peer absent from the controller roster".into());
     }
-    reading
+    let mut peers = peer_readings(root);
+    if let Some(known) = peers.get(name)
+        && let Some(reading) = &sample
+        && known.checked_at >= reading.checked_at
+        && (known.checked_at <= now || rules::reading_fresh(known.checked_at, now, None))
+    {
+        return Ok(known.clone());
+    }
+    let reading = sample.unwrap_or(ServerReading {
+        checked_at: now,
+        ..ServerReading::default()
+    });
+    peers.insert(name.to_owned(), reading.clone());
+    let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+    serde_json::to_writer(&mut tmp, &peers)?;
+    tmp.persist(root.join(PEER_OVERLORD))?;
+    Ok(reading)
 }
 
 /// Whether AGENT starts only on a configured route: OpenCode runs the installation's free-first
@@ -352,70 +364,46 @@ pub(in crate::worker) fn readings(
     (local.map(|v| v.0), remote)
 }
 
-fn terminal(
-    host: String,
-    now: u64,
-    installed: Option<String>,
-    running: Option<String>,
-    checked_at: u64,
-) -> TerminalReading {
-    let fresh = rules::reading_fresh(checked_at, now, None);
+fn terminal(host: String, now: u64, reading: ServerReading) -> TerminalReading {
     TerminalReading {
         host,
-        fresh,
-        installed: installed.filter(|value| valid_identity(value)),
-        running: running.filter(|value| valid_identity(value)),
-        checked_at,
+        fresh: rules::reading_fresh(reading.checked_at, now, None),
+        installed: reading.installed.filter(|value| valid_identity(value)),
+        running: reading.running.filter(|value| valid_identity(value)),
+        checked_at: reading.checked_at,
     }
 }
 
 pub fn terminal_readings(root: &Path, now: u64) -> Vec<TerminalReading> {
     let local = load::<LocalServer>(root, LOCAL_OVERLORD);
-    let peers: BTreeMap<String, ServerReading> = load(root, PEER_OVERLORD).unwrap_or_default();
-    let roster: Option<BTreeSet<String>> =
-        load::<(Survey, Vec<String>)>(root, LOCAL).map(|(_, peers)| peers.into_iter().collect());
-    let (local_survey, remote_surveys) = readings(root);
-    let local_host = local_survey
-        .as_ref()
-        .map(|survey| survey.host.clone())
-        .or_else(|| local.as_ref().map(|entry| entry.host.clone()));
-    let mut rows = Vec::new();
-    if let Some(host) = local_host.clone() {
-        let current = local
-            .as_ref()
-            .filter(|entry| entry.host == host)
-            .map(|entry| &entry.reading);
-        let (installed, running, checked_at) = current.map_or((None, None, 0), |entry| {
+    let mut peers = peer_readings(root);
+    let (host, mut names): (_, BTreeSet<String>) = match load::<(Survey, Vec<String>)>(root, LOCAL)
+    {
+        Some((survey, roster)) => (Some(survey.host), roster.into_iter().collect()),
+        None => {
+            let imported: BTreeMap<String, serde_json::Value> =
+                load(root, PEERS).unwrap_or_default();
             (
-                entry.installed.clone(),
-                entry.running.clone(),
-                entry.checked_at,
+                local.as_ref().map(|entry| entry.host.clone()),
+                imported.into_keys().chain(peers.keys().cloned()).collect(),
             )
-        });
-        rows.push(terminal(host, now, installed, running, checked_at));
-    }
-    let mut names: Vec<String> = remote_surveys
-        .keys()
-        .filter(|name| roster.as_ref().is_none_or(|known| known.contains(*name)))
-        .cloned()
-        .collect();
-    if roster.is_none() {
-        names.extend(peers.keys().cloned());
-    }
-    names.sort();
-    names.dedup();
-    for name in names {
-        if local_host.as_deref() == Some(name.as_str()) {
-            continue;
         }
-        let (installed, running, checked_at) = peers.get(&name).map_or((None, None, 0), |entry| {
-            (
-                entry.installed.clone(),
-                entry.running.clone(),
-                entry.checked_at,
-            )
-        });
-        rows.push(terminal(name, now, installed, running, checked_at));
+    };
+    let mut rows = Vec::new();
+    if let Some(host) = host {
+        names.remove(&host);
+        let mut reading = local
+            .filter(|entry| entry.host == host)
+            .map(|entry| entry.reading)
+            .unwrap_or_default();
+        if reading.installed != installed_source(root) {
+            reading.installed = None;
+        }
+        rows.push(terminal(host, now, reading));
+    }
+    for name in names.into_iter().filter(|name| !name.is_empty()) {
+        let reading = peers.remove(&name).unwrap_or_default();
+        rows.push(terminal(name, now, reading));
     }
     rows
 }

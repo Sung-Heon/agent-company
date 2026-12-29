@@ -226,7 +226,10 @@ pub fn run(args: &[&str]) -> Result<()> {
         format!("{}\n", before.as_deref().unwrap_or("")),
     )?;
     fs::copy(settings, backup.join("workspace.env"))?;
-    if let Some(path) = path_ac {
+    // A PATH through runtime/current follows the switch. Replacing it would alter the old release.
+    if let Some(path) = path_ac
+        && !path.starts_with(releases.canonicalize()?)
+    {
         install_path_ac(&path, &release.join("ac"), &backup)?;
     }
     let assets_dir = release.join("workspace").display().to_string();
