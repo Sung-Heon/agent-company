@@ -24,6 +24,28 @@ pub(super) struct Hold {
     place: Place,
 }
 
+fn pid_live(pid: i32) -> bool {
+    let Some(pid) = rustix::process::Pid::from_raw(pid) else {
+        return false;
+    };
+    match rustix::process::test_kill_process(pid) {
+        Ok(()) => true,
+        Err(rustix::io::Errno::SRCH) => false,
+        Err(_) => true,
+    }
+}
+
+fn pane_live(files: &Path, record: Option<&Value>) -> bool {
+    let recorded = record
+        .and_then(|r| r["pid"].as_i64())
+        .and_then(|pid| i32::try_from(pid).ok());
+    let agent = fs::read_to_string(files.join("agent"))
+        .ok()
+        .and_then(|text| text.trim().parse().ok());
+    let mut pids = recorded.into_iter().chain(agent).peekable();
+    pids.peek().is_none() || pids.any(pid_live)
+}
+
 pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
     let mut found = Vec::new();
     for slot in list["slots"].as_array().into_iter().flatten() {
@@ -33,10 +55,23 @@ pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
         let record = fs::read(slot_files::control(Path::new(tree))?.join("worker.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        let window = record.as_ref().and_then(|r| r["task"].as_str());
-        let mut tasks: Vec<_> = cron_recovery::holding(slot).into_iter().map(Some).collect();
+        let cron = owner.starts_with("cron2-");
+        let files = slot_files::control(Path::new(tree))?;
+        let live = cron || pane_live(&files, record.as_ref());
+        let mut tasks: Vec<Option<String>> = if cron {
+            cron_recovery::holding(slot).into_iter().map(Some).collect()
+        } else {
+            Vec::new()
+        };
         if tasks.is_empty() {
-            tasks.push(window.map(str::to_owned));
+            let task = if live {
+                record
+                    .as_ref()
+                    .and_then(|r| r["task"].as_str().map(str::to_owned))
+            } else {
+                None
+            };
+            tasks.push(task);
         }
         found.extend(tasks.into_iter().map(|task| Hold {
             owner: owner.to_owned(),

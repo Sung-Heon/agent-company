@@ -84,12 +84,7 @@ fn describe<'a>(
         let launcher = fs::read_to_string(wake_files::group_file(tree).ok()?)
             .ok()
             .and_then(|t| pid(&t));
-        let bound = fs::read(wake_files::member_file(tree).ok()?)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .filter(|b| b["claim"] == token)
-            .unwrap_or_default();
-        let sortie = text(&bound["sortie"]);
+        let sortie = text(&marker["sortie"]);
         return Some(Described {
             claim: Claim {
                 token,
@@ -103,7 +98,7 @@ fn describe<'a>(
                 sortie: sortie.clone(),
             },
             agent: Some(cli.to_owned()),
-            task: text(&bound["task"]),
+            task: text(&marker["handed"]),
             sortie,
         });
     }

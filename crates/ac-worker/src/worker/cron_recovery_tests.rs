@@ -10,7 +10,7 @@ fn begin(root: &Path, marked: bool) -> (std::path::PathBuf, String) {
     let tree = std::path::PathBuf::from(claim["tree"].as_str().unwrap());
     let token = claim["token"].as_str().unwrap().to_owned();
     if marked {
-        starting(&tree, &token, &owner, None, &[], Path::new("/dev/null")).unwrap();
+        starting(&tree, &token, &owner, None, Path::new("/dev/null")).unwrap();
     }
     (tree, token)
 }
@@ -59,15 +59,7 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting_with(
-            tree,
-            token,
-            &owner,
-            (None, &[]),
-            Path::new("/dev/null"),
-            &Fixed,
-        )
-        .unwrap();
+        starting_with(tree, token, &owner, None, Path::new("/dev/null"), &Fixed).unwrap();
         let mut child = Command::new("sleep")
             .arg("60")
             .current_dir("/")
@@ -120,7 +112,7 @@ fn subprocess_helper() {
             (0, 1, 0)
         );
         assert!(
-            !recovery.quiet(&stopped("any", "sortie", false)),
+            !recovery.quiet(&stopped("any", "sortie")),
             "an unknown slot let the wake continue stopped sorties"
         );
         assert_eq!(recovery.held.len(), 1, "{:?}", recovery.held);
@@ -161,16 +153,53 @@ fn subprocess_helper() {
         let (tree, token) = begin(&root, true);
         spawned(&tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("uncommitted"), "keep me").unwrap();
-        let held = recover().unwrap().held;
-        assert_eq!(held.len(), 1, "{held:?}");
-        assert!(held[0]["reason"].as_str().unwrap().contains("uncommitted"));
-        assert!(tree.join("uncommitted").exists());
-        let Disposition::Kept(reason) = settle(&token).unwrap() else {
-            panic!("a slot with the turn's own edit was reported released");
+        fs::write(tree.join("untracked"), "new file").unwrap();
+        fs::create_dir_all(tree.join(".worker")).unwrap();
+        fs::write(tree.join(".worker/secret"), "not work").unwrap();
+        let Disposition::Released {
+            saved: Some(branch),
+        } = settle(&token).unwrap()
+        else {
+            panic!("a slot with the turn's own edit was not preserved and released");
         };
-        assert!(reason.contains("uncommitted"), "{reason}");
-        fs::remove_file(tree.join("uncommitted")).unwrap();
-        assert_eq!(settle(&token).unwrap(), Disposition::Released);
+        assert!(branch.starts_with("saved/"), "{branch}");
+        let kept = slots::line(&tree, &["show", &format!("{branch}:uncommitted")]).unwrap();
+        assert_eq!(kept, "keep me");
+        let added = slots::line(&tree, &["show", &format!("{branch}:untracked")]).unwrap();
+        assert_eq!(added, "new file");
+        assert!(
+            slots::line(
+                &tree,
+                &["cat-file", "-e", &format!("{branch}:.worker/secret")]
+            )
+            .is_err()
+        );
+        assert!(
+            slots::line(&tree, &["branch", "-r", "--contains", &branch])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
+        assert!(recover().unwrap().released.is_empty());
+        let (tree, token) = begin(&root, true);
+        spawned(&tree, i32::MAX as u32).unwrap();
+        fs::write(tree.join("uncommitted"), "keep me").unwrap();
+        let git_dir = slots::line(&tree, &["rev-parse", "--absolute-git-dir"]).unwrap();
+        let lock = Path::new(&git_dir).join("index.lock");
+        fs::write(&lock, "").unwrap();
+        assert!(matches!(settle(&token).unwrap(), Disposition::Kept(_)));
+        assert!(
+            slots::list().unwrap()["slots"][0]["owner"]
+                .as_str()
+                .unwrap()
+                .starts_with("cron2-")
+        );
+        assert!(tree.join("uncommitted").exists());
+        fs::remove_file(lock).unwrap();
+        assert!(matches!(
+            settle(&token).unwrap(),
+            Disposition::Released { saved: Some(_) }
+        ));
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         return;
     }
@@ -337,61 +366,48 @@ fn exercise(start_mode: &str, active_mode: &str) {
 fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
     let dir = fixture();
     let tree = dir.path().join("repo");
+    let owner = "cron2-fixture:1:claude";
+    let slot = json!({"tree": tree, "owner": owner, "token": "1.1"});
     let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
-    let cover = || Cover::read(&json!({"tree": tree}));
-    let covers = |task: &str, sortie: &str, fresh| cover().covers(&stopped(task, sortie, fresh));
-    let covered = || {
-        ["handed", "taken", "newer", "older"].map(|task| {
-            let sortie = if task == "newer" { "s-new" } else { "s-old" };
-            covers(task, sortie, true)
-        })
+    let marker = |value: Value| {
+        let mut value = value;
+        value["owner"] = json!(owner);
+        value["token"] = json!("1.1");
+        write("cron-wake.json", &value.to_string());
     };
-    write("cron-wake.json", &json!({"phase":"starting"}).to_string());
-    assert_eq!(covered(), [true; 4]);
-    write(
-        "cron-wake.json",
-        &json!({"handed":"handed","before":["s-old"]}).to_string(),
+    let cover = || Cover::read(&slot);
+    marker(json!({"handed":"handed","sortie":"s-handed","actor":"cron"}));
+    let covered = cover();
+    assert!(covered.covers(&stopped("handed", "s-handed")));
+    assert!(!covered.covers(&stopped("other", "s-other")));
+    let prefix = wake_files::prefix(owner);
+    let mut observed = cover();
+    observed.observe(&json!({"journal":{"tasks":[
+        {"id":"taken","current_sortie":format!("ws-{prefix}take"),
+         "sorties":[{"id":format!("ws-{prefix}take")}]},
+        {"id":"older","current_sortie":"s-other",
+         "sorties":[{"id":format!("ws-{prefix}old")}]}
+    ]}}));
+    assert!(observed.named.contains("taken"));
+    assert!(!observed.named.contains("older"));
+    marker(json!({"phase":"starting"}));
+    let old = cover();
+    assert!(
+        old.covers(&stopped("new", "s-new")),
+        "a marker with no journal pointer covers every task until its process ends"
     );
-    assert_eq!(covered(), [true, false, true, false]);
-    assert!(!covers("newer", "s-new", false));
-    slots::line(&tree, &["switch", "-q", "-c", "h-newer"]).unwrap();
-    assert!(covers("newer", "s-new", false));
-    let git = |args: &[&str]| {
-        let user = ["-c", "user.name=T", "-c", "user.email=fixture"];
-        slots::line(&tree, &[&user[..], args].concat())
-    };
-    git(&["commit", "-q", "--allow-empty", "-m", "work"]).unwrap();
-    git(&[
-        "rebase",
-        "-q",
-        "--force-rebase",
-        "--exec",
-        "false",
-        "HEAD~1",
-    ])
-    .unwrap_err();
-    assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(), "HEAD");
-    assert!(covers("newer", "s-new", false));
-    let paused = tree.join(".git/rebase-merge/head-name");
-    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    let paused = fs::File::options().write(true).open(paused).unwrap();
-    paused.set_modified(earlier).unwrap();
-    assert!(!covers("newer", "s-new", false));
-    git(&["rebase", "--abort"]).unwrap();
-    git(&["switch", "-q", "--detach"]).unwrap();
-    write("cron-wake.tasks", "-\n-taken\n-older\n+older\n");
-    assert_eq!(covered(), [true, true, false, false]);
-    fs::remove_dir_all(tree.join(".git")).unwrap();
-    assert_eq!(covered(), [true; 4]);
+    fs::remove_file(wake_files::marker(&tree).unwrap()).unwrap();
+    let unknown = cover();
+    assert!(!unknown.tracked);
+    assert!(unknown.covers(&stopped("handed", "s-handed")));
 }
-fn stopped(task: &str, sortie: &str, fresh: bool) -> Stopped {
+
+fn stopped(task: &str, sortie: &str) -> Stopped {
     Stopped {
-        report: None,
         continues: None,
         task: task.to_owned(),
         sortie: sortie.to_owned(),
         handoff: format!("h-{task}"),
-        fresh,
         unread: vec![],
     }
 }

@@ -53,51 +53,6 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
 }
 
 #[test]
-fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
-    let tasks = ["ready-one (goal, ac)".to_owned()];
-    let not_now = ["held-one (thread_held)".to_owned()];
-    let stopped = ["a", "b"].map(|id| Stopped {
-        task: id.to_owned(),
-        sortie: format!("s-{id}"),
-        handoff: format!("h-{id}"),
-        fresh: false,
-        unread: vec![],
-        report: None,
-        continues: Some("c1".to_owned()),
-    });
-    let turn = |stopped| {
-        prompt(&Turn {
-            ac: Path::new("/bin/ac"),
-            endpoint: "http://endpoint",
-            key: Path::new("/key"),
-            scratch: "/scratch",
-            stopped,
-            tasks: &tasks,
-            not_now: &not_now,
-        })
-    };
-    let handed = turn(stopped.first());
-    assert!(handed.contains("continue the stopped task a with its existing sortie s-a"));
-    assert!(!handed.contains("s-b"));
-    assert!(handed.contains("from its saved commit c1: git fetch, then use the tip of its handoff branch h-a only if `git merge-base --is-ancestor c1 origin/h-a` succeeds, else check out c1"));
-    let none = turn(None);
-    assert!(none.contains("Take only a ready task."));
-    assert!(!none.contains("continue one that stopped"));
-    assert!(none.contains("acknowledge each incoming current digest before"));
-    for said in [handed, none] {
-        assert!(said.contains("Leave every other running or waiting task alone"));
-        assert!(said.contains("ready-one (goal, ac)"));
-        assert!(said.contains("do not take: held-one (thread_held)"));
-        assert!(said.contains("/bin/ac workspace select http://endpoint /key"));
-    }
-    let next = |last| next_stopped(&stopped, last).map(|s| s.task.as_str());
-    assert_eq!(next(""), Some("a"));
-    assert_eq!(next("a"), Some("b"));
-    assert_eq!(next("b"), Some("a"));
-    assert_eq!(next_stopped(&[], "a"), None);
-}
-
-#[test]
 fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
     let (first, second) = (
         ac_agents::worker::TURNS[0].name,
@@ -276,58 +231,29 @@ fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
 }
 
 #[test]
-fn agy_cron_limit_pauses_only_the_refused_allowance_group() {
+fn a_typed_limit_pauses_only_its_own_allowance_group() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("turn.log");
     let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
     fs::write(&log, format!("{refused}\n")).unwrap();
     let until =
-        super::super::cron_limit::record(dir.path(), "agy", Some("claude-sonnet-5-5-high"), &log)
-            .unwrap();
-    let now = until - 1;
+        super::super::cron_limit::record(dir.path(), "agy", Some("claude-x"), &log).unwrap();
     assert!(super::super::cron_limit::limited(
         dir.path(),
         "agy",
-        Some("claude-opus-5-5-high"),
-        now
+        Some("claude-x"),
+        until - 1
     ));
     assert!(!super::super::cron_limit::limited(
         dir.path(),
         "agy",
-        Some("gemini-helium-high"),
-        now
+        Some("gemini-x"),
+        until - 1
     ));
     assert!(!super::super::cron_limit::limited(
         dir.path(),
         "agy",
-        Some("claude-sonnet-5-5-high"),
+        Some("claude-x"),
         until
     ));
-    let claude =
-        super::super::cron_limit::record(dir.path(), "claude", Some("sonnet"), &log).unwrap();
-    assert!(super::super::cron_limit::limited(
-        dir.path(),
-        "claude",
-        Some("opus"),
-        claude - 1
-    ));
-    let paused =
-        |model: Option<&str>| super::super::cron_limit::limited(dir.path(), "agy", model, now);
-    let mut allowances = vec![
-        crate::worker::rotation_generated::Allowance::Left,
-        crate::worker::rotation_generated::Allowance::Left,
-    ];
-    let models = vec![
-        "claude-sonnet-5-5-high".to_owned(),
-        "gemini-helium-high".to_owned(),
-    ];
-    crate::worker::admission::apply_pauses(&models, &mut allowances, paused);
-    let admitted = crate::worker::admission::admit(
-        "agy",
-        crate::worker::rotation_generated::Switch::On,
-        &models,
-        &allowances,
-    )
-    .unwrap();
-    assert_eq!(admitted.model(), Some("gemini-helium-high"));
 }

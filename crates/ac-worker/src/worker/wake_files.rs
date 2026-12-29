@@ -1,15 +1,13 @@
 use super::Result;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-pub(super) const TASKS_ENV: &str = "AC_CRON_TASKS";
-pub(super) const MEMBER_ENV: &str = "AC_CRON_MEMBER";
+pub(super) const OWNER_ENV: &str = "AC_CRON_OWNER";
 const MARKER: &str = "cron-wake.json";
-const MEMBER: &str = "cron-member.json";
 
 fn beside(tree: &Path, name: &str) -> Result<PathBuf> {
     Ok(tree.parent().ok_or("Slot tree has no parent")?.join(name))
@@ -23,20 +21,12 @@ pub(super) fn group_file(tree: &Path) -> Result<PathBuf> {
     beside(tree, "cron-wake.group")
 }
 
-pub(super) fn tasks_file(tree: &Path) -> Result<PathBuf> {
-    beside(tree, "cron-wake.tasks")
-}
-
-pub(super) fn member_file(tree: &Path) -> Result<PathBuf> {
-    beside(tree, MEMBER)
-}
-
 pub(super) fn progress_file(tree: &Path) -> Result<PathBuf> {
     beside(tree, "cron-progress.json")
 }
 
 pub(super) fn remove_all(tree: &Path) -> Result<()> {
-    for file in [member_file, progress_file, tasks_file, marker, group_file] {
+    for file in [progress_file, marker, group_file] {
         remove(&file(tree)?)?;
     }
     Ok(())
@@ -63,13 +53,23 @@ pub(super) fn replace(path: &Path, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn bind(path: &Path, task: &str, sortie: &str) -> Result<()> {
-    if path.file_name().and_then(|n| n.to_str()) != Some(MEMBER) {
-        return Err("Not a cron turn binding".into());
+pub(super) fn prefix(owner: &str) -> String {
+    format!("c{}.", &crate::storage::digest(owner.as_bytes())[..16])
+}
+
+fn prefixed(owner: Option<&str>, request: &Value) -> Value {
+    let mut request = request.clone();
+    if let Some(owner) = owner {
+        let key = request["key"].as_str().unwrap_or_default();
+        let prefix = prefix(owner);
+        let joined = format!("{prefix}{key}");
+        request["key"] = if joined.len() <= 96 {
+            joined.into()
+        } else {
+            format!("{prefix}{}", &crate::storage::digest(key.as_bytes())[..32]).into()
+        };
     }
-    let marker: Value = serde_json::from_slice(&fs::read(path.with_file_name(MARKER))?)?;
-    let claim = marker["token"].as_str().ok_or("Cron marker has no claim")?;
-    replace(path, &json!({"claim":claim,"task":task,"sortie":sortie}))
+    request
 }
 
 pub fn apply(
@@ -78,87 +78,34 @@ pub fn apply(
     acting: Option<&Path>,
     request: &Value,
 ) -> Result<Value> {
-    mark('-', request)?;
+    let owner = std::env::var(OWNER_ENV).ok();
+    apply_as(owner.as_deref(), endpoint, credential, acting, request)
+}
+
+pub(super) fn apply_as(
+    owner: Option<&str>,
+    endpoint: &str,
+    credential: &str,
+    acting: Option<&Path>,
+    request: &Value,
+) -> Result<Value> {
+    let request = prefixed(owner, request);
     let credential = Path::new(credential);
-    let receipt =
-        crate::client::acting_call(endpoint, credential, acting, "commands", Some(request));
-    if receipt
-        .as_ref()
-        .is_err_and(|e| e.is::<crate::client::Refused>())
-    {
-        let _ = mark('+', request);
-    }
-    let receipt = receipt?;
-    bind_turn(request, &receipt);
-    Ok(receipt)
-}
-
-fn mark(sign: char, request: &Value) -> Result<()> {
-    use std::io::Write;
-    let Some(path) = std::env::var_os(TASKS_ENV) else {
-        return Ok(());
-    };
-    let task = request["command"]["task"].as_str().unwrap_or_default();
-    fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(path)?
-        .write_all(format!("{sign}{task}\n").as_bytes())?;
-    Ok(())
-}
-
-fn bind_turn(request: &Value, receipt: &Value) {
-    let Some(path) = std::env::var_os(MEMBER_ENV).map(PathBuf::from) else {
-        return;
-    };
-    let command = &request["command"];
-    let sortie = match command["operation"].as_str() {
-        Some("take") => receipt["result"]["key"].as_str(),
-        Some("report" | "wait") => command["sortie"].as_str(),
-        _ => None,
-    };
-    let (Some(task), Some(sortie)) = (command["task"].as_str(), sortie) else {
-        return;
-    };
-    let _ = bind(&path, task, sortie);
+    crate::client::acting_call(endpoint, credential, acting, "commands", Some(&request))
 }
 
 #[test]
-fn a_turn_binding_is_written_only_beside_a_cron_marker_for_its_claim() {
-    let dir = tempfile::tempdir().unwrap();
-    let binding = dir.path().join(MEMBER);
-    assert!(bind(&binding, "task", "sortie").is_err(), "no marker");
-    fs::write(dir.path().join("cron-wake.json"), r#"{"token":"3.7"}"#).unwrap();
-    assert!(bind(&dir.path().join("elsewhere.json"), "task", "sortie").is_err());
-    bind(&binding, "task", "sortie").unwrap();
-    let written: Value = serde_json::from_slice(&fs::read(&binding).unwrap()).unwrap();
-    assert_eq!(
-        written,
-        json!({"claim":"3.7","task":"task","sortie":"sortie"})
-    );
-}
-
-#[test]
-fn a_refused_change_is_unmarked_and_an_accepted_take_binds_the_turn() {
-    crate::test_child::in_a_child(|root| {
-        let file = |name| PathBuf::from(std::env::var_os(name).unwrap());
-        let (tasks, binding) = (file(TASKS_ENV), file(MEMBER_ENV));
-        fs::write(binding.with_file_name(MARKER), r#"{"token":"3.7"}"#).unwrap();
-        let key = root.join("w.key");
-        fs::write(&key, "w:secret").unwrap();
-        let taken = json!({"result":{"key":"sortie"}}).to_string();
-        let (base, _) = crate::test_http::serve(vec![(422, "no".into()), (200, taken)]);
-        let endpoint = format!("{base}/agent-company");
-        let take = || {
-            let request = json!({"key":"k","command":{"operation":"take","task":"task"}});
-            apply(&endpoint, key.to_str().unwrap(), None, &request)
-        };
-        assert!(take().is_err());
-        assert_eq!(fs::read_to_string(&tasks).unwrap(), "-task\n+task\n");
-        assert!(!binding.exists(), "a refused take binds nothing");
-        take().unwrap();
-        assert_eq!(fs::read_to_string(&tasks).unwrap(), "-task\n+task\n-task\n");
-        let written: Value = serde_json::from_slice(&fs::read(&binding).unwrap()).unwrap();
-        assert_eq!(written["sortie"], "sortie");
-    });
+fn a_turn_prefix_is_stable_and_keeps_keys_within_the_workspace_limit() {
+    use serde_json::json;
+    let cli = ac_agents::worker::TURNS[0].name;
+    let owner = format!("cron2-boot:1:{cli}");
+    let other = format!("cron2-other:1:{cli}");
+    let request = json!({"key":"take-task","command":{"operation":"take","task":"t"}});
+    let first = prefixed(Some(&owner), &request);
+    assert_eq!(first, prefixed(Some(&owner), &request));
+    assert!(first["key"].as_str().unwrap().starts_with(&prefix(&owner)));
+    assert_ne!(first["key"], prefixed(Some(&other), &request)["key"]);
+    let long = json!({"key":"k".repeat(96)});
+    assert!(prefixed(Some(&owner), &long)["key"].as_str().unwrap().len() <= 96);
+    assert_eq!(prefixed(None, &request), request);
 }

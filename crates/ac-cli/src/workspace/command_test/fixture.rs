@@ -68,6 +68,9 @@ impl Workspace {
             .arg(repository)
             .arg(cli)
             .env("AC_OVERLORD", stand.base())
+            .env_remove("AC_CRON_OWNER")
+            .env_remove("AC_CRON_TASKS")
+            .env_remove("AC_CRON_MEMBER")
             .env("AC_SLOTS", state.parent().unwrap().join("slots"))
             .env("AC_SLOT_COUNT", "2")
             .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
@@ -86,7 +89,10 @@ impl Workspace {
             .args(["workspace", "apply"])
             .arg(&self.endpoint)
             .arg(self.credential(actor))
-            .arg(path);
+            .arg(path)
+            .env_remove("AC_CRON_OWNER")
+            .env_remove("AC_CRON_TASKS")
+            .env_remove("AC_CRON_MEMBER");
         process
     }
     pub(super) fn authorization(&self, actor: &str) -> String {

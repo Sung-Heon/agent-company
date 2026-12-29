@@ -17,6 +17,7 @@ fn board(ready: usize) -> Vec<u8> {
     let selection: Vec<Value> = (0..ready)
         .map(|n| {
             json!({"task": format!("t{n}"), "candidate": true, "phase": "ready",
+            "expected": {"mission_revision":1,"revision":1,"generation":1},
             "ground": "goal", "repository": "ac", "route":"open", "blocked":[], "rank":2,
             "goal":{"mission":"m","remaining":1}})
         })
@@ -31,7 +32,19 @@ fn serve(ready: Arc<AtomicUsize>) -> u16 {
 }
 
 fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
-    listen(move |n, _| as_wake(&body(n)))
+    listen(move |n, request| {
+        if request.contains("\"operation\":\"take\"") {
+            let sent = request.split("\r\n\r\n").nth(1).unwrap_or_default();
+            let key = serde_json::from_str::<Value>(sent)
+                .ok()
+                .and_then(|request| request["key"].as_str().map(str::to_owned))
+                .unwrap_or_default();
+            return json!({"result":{"key":format!("ws-{key}")}})
+                .to_string()
+                .into_bytes();
+        }
+        as_wake(&body(n))
+    })
 }
 
 fn serve_overlord() -> u16 {
@@ -58,7 +71,20 @@ fn listen(body: impl Fn(usize, &str) -> Vec<u8> + Send + 'static) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
                 seen.push(byte[0]);
             }
-            let body = body(n, &String::from_utf8_lossy(&seen).to_ascii_lowercase());
+            let head = String::from_utf8_lossy(&seen).to_ascii_lowercase();
+            let length = head
+                .split("content-length:")
+                .nth(1)
+                .and_then(|rest| rest.split("\r\n").next())
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            let mut sent = vec![0; length];
+            let _ = stream.read_exact(&mut sent);
+            let request = format!(
+                "{head}{}",
+                String::from_utf8_lossy(&sent).to_ascii_lowercase()
+            );
+            let body = body(n, &request);
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -113,6 +139,7 @@ fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
         .arg(clis)
         .env("PATH", path)
         .env("AC_SLOTS", root.join("slots"))
+        .env_remove("AC_CRON_OWNER")
         .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
         .env("AC_OVERLORD", format!("http://127.0.0.1:{overlord}"))
         .env("HOME", root)
@@ -341,32 +368,17 @@ fn contradictory_candidates_never_start_a_turn() {
     }
 }
 
-#[test]
-fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let exit = root.join("exit");
-    member(root, &format!("exit $(cat {})\n", exit.display()));
-    let unread = Arc::new(std::sync::Mutex::new(json!(["m1"])));
-    let shown = unread.clone();
-    let port = serve_with(move |_| waiting(&shown.lock().unwrap(), false));
-    for (code, ids, act) in [
-        ("1", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "idle"),
-        ("0", json!(["m1", "m2"]), "ran"),
-        ("0", json!(["m1"]), "idle"),
-        ("0", json!(["edit-1"]), "ran"),
-    ] {
-        fs::write(&exit, code).unwrap();
-        *unread.lock().unwrap() = ids.clone();
-        let result = answer(wake(root, port));
-        assert_eq!(result["act"], act, "{code} {ids}: {result}");
-        let spent = result["offers_spent"] == json!(["w: m1"]);
-        assert_eq!(spent, act == "idle", "{result}");
-    }
+fn waiting(unread: &Value, released: bool) -> Vec<u8> {
+    let blocked = &[json!({"code":"phase"})][usize::from(released)..];
+    json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":released,
+        "expected":{"mission_revision":1,"revision":1,"generation":1},
+        "ground":"recovery","repository":"ac","rank":1,"goal":{"mission":"m","remaining":1},
+        "route":"mine","blocked":blocked}],
+        "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s",
+            "sorties":[{"id":"s","owner":"cron"}],"unread":unread}]},
+        "threads":[{"id":"w","target":{"kind":"task","id":"w"},"generation":1,"session":"cron"}]})
+    .to_string()
+    .into_bytes()
 }
 
 fn waiting(unread: &Value, released: bool) -> Vec<u8> {
@@ -382,49 +394,19 @@ fn waiting(unread: &Value, released: bool) -> Vec<u8> {
 }
 
 #[test]
-fn a_killed_wake_uses_up_its_offer() {
-    let dir = tempfile::tempdir().unwrap();
-    let turn = dir.path().join("turn");
-    let named = format!("echo /proc/$$ /proc/$PPID > {}", turn.display());
-    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID";
-    member(dir.path(), &format!("{named}\n{dying}\n"));
-    let port = serve_with(|_| waiting(&json!(["m1"]), false));
-    for _ in 0..3 {
-        assert!(!wake(dir.path(), port).wait().unwrap().success());
-        let last = fs::read_to_string(&turn).unwrap();
-        let gone = |_| {
-            std::thread::sleep(Duration::from_millis(5));
-            !last.split_whitespace().any(|p| Path::new(p).exists())
-        };
-        assert!((0..4000).any(gone), "{last}");
-    }
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["offers_spent"], json!(["w: m1"]), "{result}");
-}
-
-#[test]
 fn work_takeable_again_waits_for_the_live_turn_that_had_it() {
     let dir = tempfile::tempdir().unwrap();
     let (root, events) = (dir.path(), dir.path().join("events"));
     let path = events.display();
-    let named = "(echo -w; echo -t0) > $AC_CRON_TASKS";
-    let lives = format!("until [ -e {path}.go -o $(wc -l < {path}) -gt 1 ]; do sleep 0.1; done");
-    member(root, &format!("{named}\necho >> {path}\n{lives}\n"));
-    let asked = Arc::new(AtomicUsize::new(0));
-    let phase = asked.clone();
-    let port = serve_with(move |_| match phase.load(Ordering::SeqCst) {
-        0 => waiting(&json!([]), true),
-        _ => board(1),
-    });
+    let lives = format!("until [ -e {path}.go ]; do sleep 0.1; done");
+    member(root, &format!("echo start >> {path}\n{lives}\n"));
+    let port = serve_with(|_| waiting(&json!([]), true));
     let first = wake(root, port);
     await_starts(&events, 1, "the first turn");
     let marker = fs::File::open(root.join("slots/1/cron-wake.json")).unwrap();
     marker.set_modified(std::time::UNIX_EPOCH).unwrap();
-    for held in ["w (start_held)", "t0 (start_held)"] {
-        let result = answer(wake(root, port));
-        assert_eq!(result["not_now"], json!([held]), "{result}");
-        asked.store(1, Ordering::SeqCst);
-    }
+    let result = answer(wake(root, port));
+    assert_eq!(result["not_now"], json!(["w (start_held)"]), "{result}");
     fs::write(format!("{path}.go"), "").unwrap();
     assert_eq!(answer(first)["act"], "ran");
 }

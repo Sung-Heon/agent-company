@@ -12,13 +12,20 @@ mod cache;
 pub mod generated;
 pub mod git;
 mod moved;
+mod preserve;
 mod settings;
 mod trust;
 
 use git::git;
-pub use git::line;
 pub(crate) use git::shared;
+pub(crate) use git::unreferenced;
+pub use git::{line, uncommitted};
 pub use moved::{moved, wait_moved};
+pub use preserve::preserve;
+
+pub fn uncommitted_count(tree: &Path) -> Result<usize> {
+    Ok(uncommitted(tree)?.lines().count())
+}
 use settings::count;
 pub use settings::root;
 
@@ -117,18 +124,6 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     result
 }
 
-pub fn uncommitted(tree: &Path) -> Result<String> {
-    let status = line(tree, &["status", "--porcelain", "--untracked-files=normal"])?;
-    let kept: Vec<_> = status.lines().filter(|c| *c != "?? .worker/").collect();
-    Ok(kept.join("\n"))
-}
-pub fn uncommitted_count(tree: &Path) -> Result<usize> {
-    Ok(uncommitted(tree)?.lines().count())
-}
-
-pub(crate) fn unreferenced(tree: &Path) -> Result<bool> {
-    Ok(git(tree, &["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty())
-}
 const UNFINISHED: [&str; 6] = [
     "rebase-merge",
     "rebase-apply",

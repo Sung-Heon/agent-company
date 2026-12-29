@@ -8,6 +8,16 @@ pub(super) fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
 pub fn line(directory: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(git(directory, args)?)?.trim().to_owned())
 }
+pub fn uncommitted(tree: &Path) -> Result<String> {
+    let status = line(tree, &["status", "--porcelain", "--untracked-files=normal"])?;
+    let kept: Vec<_> = status.lines().filter(|c| *c != "?? .worker/").collect();
+    Ok(kept.join("\n"))
+}
+
+pub(crate) fn unreferenced(tree: &Path) -> Result<bool> {
+    Ok(git(tree, &["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty())
+}
+
 pub(crate) fn shared(directory: &Path) -> Result<String> {
     line(
         directory,

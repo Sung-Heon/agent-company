@@ -113,16 +113,6 @@ pub(super) fn continuable(
         .collect()
 }
 
-fn handed_path(state: &Path) -> std::path::PathBuf {
-    state.join("cron-handed")
-}
-
-fn next_stopped<'a>(stopped: &'a [Stopped], last: &str) -> Option<&'a Stopped> {
-    let after = stopped.iter().position(|s| s.task == last);
-    let index = after.map_or(0, |index| index + 1);
-    stopped.get(index).or_else(|| stopped.first())
-}
-
 fn cursor_path(state: &Path) -> std::path::PathBuf {
     state.join("cron-cursor")
 }
@@ -161,6 +151,8 @@ pub(super) fn tick(
         }
     };
     let current = reread.as_ref().unwrap_or(&board);
+    let mut recovery = recovery;
+    recovery.observe(current);
     let parse_starts = |board: Result<&Value>| {
         board.and_then(|board| {
             serde_json::from_value(board["starts"].clone())
@@ -171,10 +163,7 @@ pub(super) fn tick(
     let admission = judged(Ok(current));
     let (mut tasks, mut not_now) = super::cron_work::ready(&recovery.free(current));
     let mut rest = current["rest"].clone();
-    let (mut stopped, spent) = super::cron_work::unoffered(state, continuable(&recovery, &board));
-    let spent: Vec<_> = (spent.iter())
-        .map(|s| format!("{}: {}", s.task, s.unread.join(", ")))
-        .collect();
+    let mut stopped = continuable(&recovery, &board);
     let (owned, pending) = (stopped.len() as u64, recovery.pending as u64);
     let admit = |ready: &[String]| generated::cron_admit(owned, ready.len() as u64, pending);
     let mut opened = Value::Null;
@@ -197,7 +186,7 @@ pub(super) fn tick(
             },
             "reason": admission.stop.as_ref().map(Stop::says),
             "ready": tasks.len(),
-            "not_now": not_now, "rest": rest, "offers_spent": spent,
+            "not_now": not_now, "rest": rest,
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
             "route_return": early, "opened": opened,
         }));
@@ -315,10 +304,36 @@ pub(super) fn tick(
         }
     };
     let (tree, scratch) = (field("tree")?, field("scratch")?);
-    let handed = next_stopped(
-        &stopped,
-        &fs::read_to_string(handed_path(state)).unwrap_or_default(),
-    );
+    let continued = if stopped.is_empty() {
+        None
+    } else {
+        stopped.get(cursor % stopped.len())
+    };
+    let actor = now
+        .as_ref()
+        .ok()
+        .and_then(|board| board["actor"].as_str())
+        .or_else(|| current["actor"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    let taken = if continued.is_none() {
+        let free = recovery.free(now.as_ref().unwrap_or(current));
+        let candidate = super::cron_work::candidates(&free).into_iter().next();
+        match super::cron_work::take(&owner, &actor, endpoint, &key, candidate) {
+            Ok(taken) => taken,
+            Err(error) => {
+                let released = slots::release(&token, false).is_ok();
+                return Ok(json!({
+                    "act": "take_failed", "reason": error.to_string(), "ready": tasks.len(),
+                    "released": released, "live": recovery.live, "unknown": recovery.unknown,
+                    "held": recovery.held, "route_return": early, "opened": opened,
+                }));
+            }
+        }
+    } else {
+        None
+    };
+    let handed = taken.as_ref().or(continued);
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
@@ -349,30 +364,25 @@ pub(super) fn tick(
         Path::new(&tree),
         &token,
         &owner,
-        handed.map(|stopped| stopped.task.as_str()),
-        &super::cron_work::sorties(&board),
+        handed.map(|stopped| {
+            (
+                stopped.task.as_str(),
+                stopped.sortie.as_str(),
+                actor.as_str(),
+            )
+        }),
         &log,
     )?;
-    let binding = wake_files::member_file(Path::new(&tree))?;
-    if let Some(Stopped { task, sortie, .. }) = handed {
-        wake_files::bind(&binding, task, sortie)?;
-        let _ = fs::write(handed_path(state), task);
-    }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let group = wake_files::group_file(Path::new(&tree))?;
     command
         .args(["worker", "cron-supervise"])
         .arg(&group)
         .args(&os_argv)
-        .env(wake_files::MEMBER_ENV, &binding)
-        .env(
-            wake_files::TASKS_ENV,
-            wake_files::tasks_file(Path::new(&tree))?,
-        )
+        .env(wake_files::OWNER_ENV, &owner)
         .current_dir(&tree);
     let record = wake_files::progress_file(Path::new(&tree))?;
     let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
-    let counted = super::cron_work::offer(state, handed, |count| count + 1);
     let ended = run_bounded(
         command,
         &log,
@@ -395,10 +405,6 @@ pub(super) fn tick(
     );
     drop(credential);
     guard.take();
-    let finished = matches!(
-        &ended,
-        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled)
-    );
     let limit = match &ended {
         Ok(Ended::Exit(Some(0))) => None,
         _ => super::cron_limit::record(state, cli, admitted.model(), &log),
@@ -409,7 +415,6 @@ pub(super) fn tick(
         Err(error) => Err(error.to_string().into()),
     };
     let after = crate::next_work::cron_call(endpoint, &key);
-    let offered = super::cron_work::offered(state, handed, finished, after.as_ref().ok());
     let returned = after.and_then(|board| {
         let routes = super::cron_work::returnable(&board);
         super::cron_work::give_back(endpoint, &key, &board, &routes)
@@ -419,13 +424,16 @@ pub(super) fn tick(
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
-        "offers_spent": spent, "offer_unsaved": counted.and(offered).err().map(|error| error.to_string()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
-        "released": matches!(disposition, Ok(Disposition::Released)),
-        "release": match disposition {
-            Ok(Disposition::Released) => None,
+        "released": matches!(&disposition, Ok(Disposition::Released { .. })),
+        "saved": match &disposition {
+            Ok(Disposition::Released { saved }) => json!(saved),
+            _ => Value::Null,
+        },
+        "release": match &disposition {
+            Ok(Disposition::Released { .. }) => None,
             Ok(Disposition::Live { .. }) => Some("the turn's slot still has a live process".to_owned()),
-            Ok(Disposition::Kept(reason)) => Some(reason),
+            Ok(Disposition::Kept(reason)) => Some(reason.clone()),
             Ok(Disposition::Unknown(reason)) => Some(format!("the turn's slot state is unknown: {reason}")),
             Err(error) => Some(error.to_string()),
         },

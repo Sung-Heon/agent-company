@@ -88,6 +88,9 @@ impl Machine {
         command
             .args(args)
             .env("AC_SLOTS", self.root.join("slots"))
+            .env_remove("AC_CRON_OWNER")
+            .env_remove("AC_CRON_TASKS")
+            .env_remove("AC_CRON_MEMBER")
             .env_remove("AC_OVERLORD")
             .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
             .env("HOME", "/nonexistent")
@@ -184,7 +187,8 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     fs::write(
         slot.join("cron-wake.json"),
         json!({"token":token,"owner":owner,"boot":machine.boot,"start":999999999999u64,
-            "phase":"starting","handed":null,"before":[]})
+            "phase":"starting","handed":"ws-request-task","sortie":"ws-held",
+            "actor":"worker-a"})
         .to_string(),
     )
     .unwrap();
@@ -219,16 +223,14 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     let said = fs::read_to_string(root.join("slots/1/tree/seen")).unwrap();
     assert!(
-        said.contains(
-            "continue the stopped task ws-second-task with its existing sortie ws-orphan"
-        ),
+        said.contains("work on task ws-second-task with its existing sortie ws-orphan"),
         "{said}"
     );
     assert!(!said.contains("ws-request-task"), "{said}");
     assert!(said.contains("worker-a@ws-second-task"), "{said}");
     let environment = fs::read_to_string(&started).unwrap();
     assert!(
-        environment.lines().any(|name| name == "AC_CRON_TASKS"),
+        environment.lines().any(|name| name == "AC_CRON_OWNER"),
         "{environment}"
     );
 
@@ -240,12 +242,14 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         .to_string(),
     )
     .unwrap();
-    let record = root.join("slots/1/cron-wake.tasks");
+    let marker: Value =
+        serde_json::from_slice(&fs::read(root.join("slots/1/cron-wake.json")).unwrap()).unwrap();
+    let turn_owner = marker["owner"].as_str().unwrap();
     let applied = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "apply", &w.endpoint])
         .arg(w.credential("worker-a"))
         .arg(&request)
-        .env("AC_CRON_TASKS", &record)
+        .env("AC_CRON_OWNER", turn_owner)
         .output()
         .unwrap();
     assert!(
@@ -253,7 +257,16 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         "{}",
         String::from_utf8_lossy(&applied.stderr)
     );
-    assert_eq!(fs::read_to_string(&record).unwrap(), "-ws-third-task\n");
+    let taken = w.show();
+    let current = taken["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["id"] == "ws-third-task")
+        .unwrap()["current_sortie"]
+        .as_str()
+        .unwrap();
+    assert!(current.starts_with("ws-c"), "{current}");
     age_take(&w, "ws-third-task");
     let beside = machine.wake(&w);
     assert_eq!(beside["act"], "idle", "{beside}");
