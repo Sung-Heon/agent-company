@@ -11,14 +11,23 @@ fn service_path(root: &Path, os: &str) -> String {
         root.display()
     );
     let path = format!("{}:/usr/bin:/bin:{dirs}", bin.display());
-    let output = Command::new(installer)
+    let mut install = Command::new(installer);
+    install
         .arg("--no-statusline")
         .env_clear()
         .env("HOME", root)
         .env("PATH", format!("{path}::relative"))
         .env("OVERLORD_HOSTS", "build test")
         .env("OVERLORD_ALLOWED_LOGINS", "demo")
-        .env("FIXTURE_OS", os)
+        .env("FIXTURE_OS", os);
+    let invalid = install
+        .env("OVERLORD_FILE_ROOTS", "/cli & tools%v\n")
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("line break"));
+    let output = install
+        .env("OVERLORD_FILE_ROOTS", "/cli & tools%v")
         .output()
         .unwrap();
     assert!(
@@ -32,6 +41,7 @@ fn service_path(root: &Path, os: &str) -> String {
                 .unwrap();
         assert!(unit.contains("Environment=\"OVERLORD_ALLOWED_LOGINS=demo\""));
         assert!(unit.contains("daemon --name test --listen"));
+        assert!(unit.contains("Environment=\"OVERLORD_FILE_ROOTS=/cli & tools%%v\""));
         unit.split_once("Environment=\"PATH=")
             .unwrap()
             .1
@@ -44,6 +54,9 @@ fn service_path(root: &Path, os: &str) -> String {
             .unwrap();
         assert!(plist.contains("<key>OVERLORD_ALLOWED_LOGINS</key><string>demo</string>"));
         assert!(plist.contains("<string>--name</string><string>test</string>"));
+        assert!(
+            plist.contains("<key>OVERLORD_FILE_ROOTS</key><string>/cli &amp; tools%v</string>")
+        );
         let path = plist
             .split_once("<key>PATH</key><string>")
             .unwrap()
@@ -105,6 +118,7 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
         "bin/systemctl",
         "bin/loginctl",
         "bin/launchctl",
+        "bin/plutil",
         "runtime/fixture-runtime",
     ] {
         crate::process_support::fixture(&root.join(program), "unit-ok");

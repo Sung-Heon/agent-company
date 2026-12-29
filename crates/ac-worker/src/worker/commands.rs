@@ -62,6 +62,12 @@ pub fn run(args: &[&str], landing: seat::LandingLoad) -> Result<()> {
             machines::peer::tick(Path::new(store), endpoint, target, command)?
         }
         ["survey"] => serde_json::to_value(machines::reported(&base()?)?)?,
+        ["server-source"] => serde_json::to_value(machines::server_source(base().ok().as_deref()))?,
+        ["peer-source", store, host] => {
+            let mut input = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
+            serde_json::to_value(machines::peer_source(Path::new(store), host, &input)?)?
+        }
         ["--help" | "-h"] => {
             println!("{HELP}");
             return Ok(());

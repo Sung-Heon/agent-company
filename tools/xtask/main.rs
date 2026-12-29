@@ -20,6 +20,9 @@ mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
 mod process;
+#[allow(dead_code)]
+#[path = "../../vendor/overlord/build-provenance.rs"]
+mod provenance;
 mod reuse;
 mod rust_parts;
 mod scope;

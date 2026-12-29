@@ -31,7 +31,10 @@ fn install(release: &Path, prefix: &Path) -> io::Result<()> {
 
 pub fn dashboard() -> Result {
     prepare::packages(&[SOURCE])?;
-    let dir = env::current_dir()?.join(SOURCE);
+    let repo = env::current_dir()?;
+    let dir = repo.join(SOURCE);
+    let before = super::provenance::source_hash(&repo).ok_or("No vendor source inputs")?;
+    super::provenance::clear_stamp(&repo);
     for (tool, args) in [
         (
             "svelte-check",
@@ -45,7 +48,10 @@ pub fn dashboard() -> Result {
             .current_dir(&dir)
             .args(args))?;
     }
-    check_bundle(&dir.join("web/dist/assets"))
+    check_bundle(&dir.join("web/dist/assets"))?;
+    super::provenance::write_stamp_unchanged(&repo, &before)
+        .ok_or("Dashboard inputs changed while building")?;
+    Ok(())
 }
 
 pub fn check_bundle(assets: &Path) -> Result {
