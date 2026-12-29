@@ -304,6 +304,7 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
             "title": revision.map_or("", |r| r.title.as_str()),
             "repository": repository,
             "phase": task.state.phase,
+            "expected": revision.map(|r| task.basis(r.mission_revision)),
             "candidate": candidate,
             "rank": rank,
             "ground": GROUNDS[rank.min(3) as usize],

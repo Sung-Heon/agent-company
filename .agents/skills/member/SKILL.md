@@ -3,7 +3,7 @@ name: member
 description: Carry out one task as a member, from reading what was asked to a report or a wait.
 ---
 
-The start text gives you `AC`, `ENDPOINT`, `KEY` and the tasks you may take.
+The start text gives you `AC`, `ENDPOINT`, `KEY` and either an existing sortie or the tasks you may take.
 [AGENTS.md](../../../AGENTS.md) says how to work here. [Standing decisions](<../../../docs/Standing Decisions.md>) answers questions that were already settled.
 `AC workspace describe take comment acknowledge wait report` shows the fields of each request.
 
@@ -16,7 +16,9 @@ AC workspace task-sources ENDPOINT KEY TASK | jq .origin
 
 1. Read the task, its whole conversation and the images (`AC workspace image ENDPOINT KEY DIGEST NEW_FILE` saves one to look at). The numbered requirements are what the consumer will judge. After a rejection, its summary says what is still missing.
 2. Read the commander's own words in `origin`. When it cannot verify them, say in your plan which source you used instead.
-3. `take` the task. When the receipt has `continues`, start from that commit.
+3. If the wake supplied a sortie, confirm it is still current and work only on that sortie without another `take`.
+   Otherwise `take` the task.
+   Follow the saved-commit instructions in the start text or take receipt.
 
 ## Plan before you build
 
@@ -47,7 +49,7 @@ Size, time and a slow check are no reason to wait.
 
 ## Finish
 
-1. Commit to the branch that your take receipt names.
+1. Use the handoff branch named in the start text or take receipt.
 2. Let two fresh read-only [critique](../critique/SKILL.md) reviewers judge the result against the commander's words, and record their verdicts as [review records](<../../../crates/ac-threads/src/threads/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>). Repair what blocks, have the repair read once more, and list the rest in the report.
 3. Publish and deliver by the route that [Landing](../../../docs/Landing.md) gives for this task. Push only where that route says so, and only that branch.
 4. `report` the commit, what you observed for each requirement, the gate as it really ended, and anything unmet.

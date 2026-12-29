@@ -3,7 +3,7 @@ use super::*;
 
 fn hold_slot(peer: &Peer, slots: &Path) {
     let claim = success(Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["slot", "claim"]).arg(peer.root.join("project")).arg("local-worker")
+        .args(["slot", "claim"]).arg(peer.root.join("project")).arg("cron2-alice")
         .env("AC_SLOTS", slots).env("AC_SLOT_COUNT","5").output().unwrap());
     let record = Path::new(claim["tree"].as_str().unwrap()).join(".worker");
     fs::create_dir_all(&record).unwrap();
@@ -35,13 +35,17 @@ fn stale_claims_never_substitute_a_task_even_on_the_same_host() {
     let held = answer(&w,"other",discover("other"));
     assert_eq!(held["reason"],"held");
     let holdings = |phase: &str| json!([
-        {"task":TASK,"owner":"local-worker","phase":phase,"host":"local"},
+        {"task":TASK,"owner":"cron2-alice","phase":phase,"host":"local"},
         {"task":SECOND,"owner":reserved["name"],"phase":"reserved","host":"fixture"}
     ]);
     assert_eq!(held["held"], holdings("held"));
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    db.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('local-worker',?1,1,'confirmed')",[TASK]).unwrap();
+    db.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('cron2-alice',?1,1,'confirmed')",[TASK]).unwrap();
     assert_eq!(answer(&w,"other",discover("other"))["held"], holdings("started"));
+    fs::write(w.directory.path().join("slots/1/tree/.worker/worker.json"),json!({"task":TASK,"pid":i32::MAX}).to_string()).unwrap();
+    let open=answer(&w,"other",discover("other"));
+    assert_eq!(open["offers"][0]["task"],TASK,"{open}");
+    assert_eq!(open["held"],json!([holdings("started")[1]]));
     assert_eq!(ledger(&w).len(),1);
 }
 

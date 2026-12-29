@@ -26,11 +26,12 @@ pub(super) fn tick(
     let db = storage::read_database(&store.join("journal.sqlite3"))?;
     let view = client::json_call(endpoint, key, client::RESUME, None)?;
     let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;
-    let active = holdings::held()?;
+    let active = holdings::held(&[])?;
+    let mut gone = std::collections::HashSet::new();
     let mut problems = Vec::new();
     let mut attempted_pass = false;
     // Follow resumed workers at every phase, and finish the waiting worker before replacement.
-    for hold in &active {
+    for hold in active.iter().filter(|h| h.turn.is_none()) {
         let (owner, Some(task)) = (&hold.owner, &hold.task) else {
             continue;
         };
@@ -47,6 +48,12 @@ pub(super) fn tick(
                 key.to_str().ok_or("Invalid credential path")?,
                 owner,
             );
+            if outcome
+                .as_ref()
+                .is_ok_and(|s| s["gone"] == true && s["status"].is_string())
+            {
+                gone.insert(owner.as_str());
+            }
             match outcome {
                 Ok(standing) if standing["act"] == "look" => problems.push(format!(
                     "{owner}: {}",
@@ -79,8 +86,10 @@ pub(super) fn tick(
         }
         rest = TICK;
         let active = holdings::held_all(store)?;
-        let any_held = holdings::already_held(&active, id, true)
-            || active.iter().any(|hold| hold.owner == owner);
+        let any_held = holdings::already_held(&active, id, task["current_sortie"].as_str())
+            || active
+                .iter()
+                .any(|hold| hold.owner == owner && !gone.contains(owner));
         if generated::resume(true, true, any_held, false)
             && let Err(error) = return_answered(&db, endpoint, key, id, &work)
         {
