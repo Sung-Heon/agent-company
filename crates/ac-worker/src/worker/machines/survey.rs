@@ -112,8 +112,6 @@ pub(in crate::worker) fn write_local_server(
     Some(())
 }
 
-/// Merge one peer's `server-source` reading from the five-minute refresh stream. Empty or
-/// malformed input records a fresh unknown reading so a failed SSH refresh clears a past match.
 pub fn peer_source(root: &Path, name: &str, input: &str) -> ServerReading {
     let reading = serde_json::from_str::<ServerReading>(input)
         .ok()
