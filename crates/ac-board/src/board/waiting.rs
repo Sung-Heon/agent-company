@@ -10,7 +10,7 @@ use crate::journal::{
     Journal,
     generated::Phase,
     prerequisites::{self, By},
-    types::Verdict,
+    types::{Task, Verdict},
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};

@@ -5,7 +5,6 @@ use crate::board::{
     types::{Target, Thread},
 };
 use crate::journal::{
-    Journal,
     generated::Phase,
     prerequisites::{self, By},
     types::{Outcome, Task},
