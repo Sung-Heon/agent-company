@@ -67,13 +67,14 @@ fn answer_attachment_ignores_an_amended_utterance_and_a_reply_outside_the_tenure
     assert_eq!(reply.answers, [("terminal-b".into(), 0), ("terminal-c".into(), 0)]);
     main_history::ensure_binds(&f.db).unwrap();
     for event in &events { write(&f.db, &tenure, event).unwrap(); }
-    let linked: Vec<String> = f.db.prepare("SELECT source FROM workspace_message_outcomes WHERE kind='answered'").unwrap()
+    let linked: Vec<String> = f.db.prepare("SELECT source FROM workspace_message_outcomes WHERE kind='answered' ORDER BY source").unwrap()
         .query_map([], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
     assert_eq!(linked, ["terminal-b", "terminal-c"]);
 
-    for (since, until, answer_at) in [
-        ("2026-12-08T00:00:02.250Z", None, "2026-12-08T00:00:02.000Z"),
-        ("2026-12-08T00:00:00.000Z", Some("2026-12-08T00:00:03.000Z"), "2026-12-08T00:00:04.000Z"),
+    for (since, until, answer_at, keep_question) in [
+        ("2026-12-08T00:00:02.250Z", None, "2026-12-08T00:00:02.000Z", true),
+        ("2026-12-08T00:00:03.000Z", None, "2026-12-08T00:00:04.000Z", false),
+        ("2026-12-08T00:00:00.000Z", Some("2026-12-08T00:00:03.000Z"), "2026-12-08T00:00:04.000Z", true),
     ] {
         let f = Fixture::new();
         f.log("question", answer_at);
@@ -82,7 +83,7 @@ fn answer_attachment_ignores_an_amended_utterance_and_a_reply_outside_the_tenure
         let mut boundary = asked();
         boundary.comments = vec![("terminal-q".into(), 0)];
         let events = unheld(f.root.path(), &f.db, &tenure, vec![boundary]).unwrap();
-        assert!(events.iter().any(|event| event.body == "Question"));
+        assert_eq!(events.iter().any(|event| event.body == "Question"), keep_question);
         assert!(!events.iter().any(|event| event.id.starts_with("terminal-reply-")));
     }
 }

@@ -37,4 +37,6 @@ fn an_answer_belongs_to_its_linked_utterance_not_another_one() {
     main_history::ensure(&db).unwrap();
     assert!(answer(&db, "commander", &said("terminal-a"), (0, i64::MAX)).unwrap().is_none());
     assert_eq!(answer(&db, "commander", &said("terminal-b"), (0, i64::MAX)).unwrap().unwrap().id, "terminal-reply-1");
+    let amended_version = db.query_row("SELECT max(sequence)+1 FROM workspace_requests", [], |row| row.get(0)).unwrap();
+    assert!(answer(&db, "commander", &said("terminal-b"), (amended_version, i64::MAX)).unwrap().is_none());
 }

@@ -40,6 +40,13 @@ fn copied(w: &Workspace, thread: &str, last: &str) {
     until(last, || bodies(w, thread).contains(&last.to_owned()).then_some(()));
 }
 
+fn restart_with_log(w: &mut Workspace, log: &[Value], thread: &str, last: &str) {
+    w.stop();
+    import(w, log);
+    w.start();
+    copied(w, thread, last);
+}
+
 fn page(w: &Workspace, thread: &str, body: &str) {
     w.apply(&body.replace(' ', "-"), "commander", json!({"operation":"comment","thread":thread,"body":body}));
 }
@@ -87,21 +94,22 @@ fn pending_for(w: &Workspace, thread: &str) -> Value {
 #[test]
 fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_its_conversation() {
     let (mut w, stand) = hand_opened();
+    let answer = |view: &Value, thread: &str, text: &str| view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == thread && row["text"] == text).unwrap()["answer"].clone();
     let first = talk(&w, "First talk");
     w.read_message("main", "First-talk", "First talk");
     w.apply("old", "main", json!({"operation":"comment","thread":first,"body":"Old answer"}));
     let mut log = vec![typed("Before"), answered("Before answer"), typed("Asked before")];
+    let before_connect = answered("Before connection");
     assert_eq!(connect(&w, "one", &first, HAND).0, 200);
     log.push(answered("Answer to words from before"));
     page(&w, &first, "From the page");
     let text = sent(&stand, "From the page");
     assert!(text.contains("Answer here") && !text.contains("ac workspace reply"), "{text}");
     assert!(!text.contains("First talk") && !text.contains("Old answer") && stand.posts(200).len() == 1, "main handled these");
-    w.stop();
-    log.extend([typed(&text), answered("Page answer"), typed("Asked at the end")]);
-    import(&w, &log);
-    w.start();
-    copied(&w, &first, "Asked at the end");
+    log.extend([queued("After connection"), before_connect, typed(&text), answered("Page answer"), typed("Asked at the end")]);
+    restart_with_log(&mut w, &log, &first, "Asked at the end");
+    assert_eq!(answer(&w.show_in_view("commander", "first"), &first, "After connection"), Value::Null);
     assert!(!w.show()["owed_replies"].to_string().contains(&first));
     let session = route(&w, &first)["session"].as_str().unwrap().to_owned();
     leave(&w, "leave-one", &first);
@@ -118,15 +126,9 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert_eq!(connect(&w, "five", &legacy, HAND).0, 200);
     page(&w, &legacy, "Page P");
     let envelope = sent(&stand, "Page P");
-    w.stop();
     log.extend([typed(&envelope), queued("Queued B"), answered("Shared R")]);
-    import(&w, &log);
-    w.start();
-    copied(&w, &legacy, "Shared R");
-    let first_bodies = bodies(&w, &first);
-    for outside in ["Answered after leaving", "In the gap", "Gap answer", "While only assigned", "Queued B", "Shared R"] {
-        assert!(!first_bodies.iter().any(|body| body == outside), "{first_bodies:?}");
-    }
+    restart_with_log(&mut w, &log, &legacy, "Shared R");
+    assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "After connection", "Page answer", "Asked at the end"]);
     let view = w.show();
     let said_id = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
     let (page_p, legacy_b, legacy_r) = (said_id("Page P"), said_id("Queued B"), said_id("Shared R"));
@@ -141,8 +143,6 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source') IN (?1,?2))", [&page_p, &legacy_b]).unwrap();
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)", rusqlite::params![&legacy_r, &legacy, &legacy_b]).unwrap();
     drop(db);
-    let answer = |view: &Value, thread: &str, text: &str| view["recent"]["said"].as_array().unwrap().iter()
-        .find(|row| row["thread"] == thread && row["text"] == text).unwrap()["answer"].clone();
     for _ in 0..2 {
         w.stop();
         w.start();
@@ -195,12 +195,11 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     w.apply("control-before-before", "commander", amend(&control, "Control-page", "Control page amended"));
     assert_eq!(connect(&w, "six", &control, HAND).0, 200);
     let envelope = sent(&stand, "Control page amended");
-    w.stop();
-    log.extend([typed(&envelope), queued("Control B"), answered("Control answer")]);
-    import(&w, &log);
-    w.start();
-    copied(&w, &control, "Control answer");
+    let (heard, early_reply) = (typed(&envelope), answered("Control answer"));
+    log.extend([heard, queued("Control B"), early_reply]);
+    restart_with_log(&mut w, &log, &control, "Control answer");
     let view = w.show_in_view("commander", "first");
+    assert_eq!(bodies(&w, &control), ["Control talk", "Control page amended", "Control B", "Control answer"]);
     let control_r = found(&w.show(), "comments", "body", "Control answer")["id"].as_str().unwrap().to_owned();
     assert_eq!(answer(&view, &control, "Control page amended")["id"], control_r);
     assert_eq!(answer(&view, &control, "Control B")["id"], control_r);
@@ -211,9 +210,7 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     sent(&stand, "Control page redelivered");
     leave(&w, "leave-control-again", &control);
     let waiting = pending_for(&w, &control);
-    let rows = waiting.as_array().unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["body"], json!("Control page redelivered"));
+    assert!(matches!(waiting.as_array().unwrap().as_slice(), [row] if row["body"] == "Control page redelivered"), "{waiting}");
     let view = w.show_in_view("commander", "first");
     assert_eq!(answer(&view, &control, "Control page redelivered"), Value::Null);
 }
