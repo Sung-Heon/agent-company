@@ -631,7 +631,7 @@ Older peers omit `machine`; an older controller refuses a survey that carries it
 
 Overlord reports an optional top-level `source` on `/api/sessions?watcher=1` when its [build inputs and embedded dashboard match their stamp](../../../../vendor/overlord/build-provenance.rs#verified_source).
 The hash covers the build inputs on disk, including uncommitted edits.
-Older servers and builds with a missing or stale stamp omit the field.
+Older servers omit the field. Builds with a missing or stale stamp return `null`.
 Readers keep the ordinary `sessions` list if `source` is missing or has the wrong type.
 
 `ac workspace upgrade` writes the installed executable's vendor source hash into `runtime/releases/REVISION/overlord-source` only when staging that executable.

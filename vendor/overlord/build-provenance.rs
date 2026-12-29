@@ -180,14 +180,6 @@ pub fn clear_stamp(repo_root: &Path) {
     let _ = fs::remove_file(stamp_path(repo_root));
 }
 
-/// Written only after the real dashboard build and check succeed.
-pub fn write_stamp(repo_root: &Path) -> Option<(String, String)> {
-    let source = source_hash(repo_root)?;
-    let dashboard = dist_hash(repo_root)?;
-    write_stamp_parts(repo_root, &source, &dashboard)?;
-    Some((source, dashboard))
-}
-
 /// Stamp the dashboard only when its source inputs did not change while it was generated.
 pub fn write_stamp_unchanged(repo_root: &Path, before: &str) -> Option<(String, String)> {
     let source = source_hash(repo_root)?;
@@ -250,11 +242,4 @@ pub fn emit_dashboard(repo_root: &Path) {
     ] {
         println!("cargo:rerun-if-changed=../../{path}");
     }
-}
-
-pub fn valid_identity(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

@@ -308,7 +308,7 @@ pub fn cases() -> Result {
     fs::write(dist.join("index.html"), "html")?;
     fs::write(dist.join("assets/a.js"), "one")?;
     let source = provenance::source_hash(dir).ok_or("No provenance source hash")?;
-    provenance::write_stamp(dir).ok_or("Could not stamp provenance")?;
+    provenance::write_stamp_unchanged(dir, &source).ok_or("Could not stamp provenance")?;
     assert_eq!(provenance::verified_source(dir), Some(source.clone()));
     fs::write(vendor.join("lib.rs"), "two")?;
     assert_eq!(provenance::verified_source(dir), None);
