@@ -60,18 +60,27 @@ pub(super) fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
     let Some(base) = base else {
         return vec![];
     };
-    match overlord::hosts(base) {
-        Ok(listed) => listed
-            .into_iter()
-            .map(|(name, url)| read_host(url, name))
-            .collect(),
-        Err(error) => vec![HostRead {
+    let (listed, problem) = match overlord::hosts(base) {
+        Ok((listed, false)) => (listed, String::new()),
+        Ok((listed, true)) => (listed, "overlord roster: incomplete peer list".into()),
+        Err(error) => (
+            vec![(String::new(), base.to_owned())],
+            format!("overlord roster: {}", overlord::problem(error.as_ref())),
+        ),
+    };
+    let mut hosts: Vec<HostRead> = listed
+        .into_iter()
+        .map(|(name, url)| read_host(url, name))
+        .collect();
+    if !problem.is_empty() {
+        hosts.push(HostRead {
             name: String::new(),
-            base: base.to_owned(),
+            base: String::new(),
             panes: None,
-            problem: format!("overlord roster: {}", overlord::problem(error.as_ref())),
-        }],
+            problem,
+        });
     }
+    hosts
 }
 
 pub(super) fn observe(db: &Connection, hosts: &[HostRead], open: Vec<Delivery>) -> Result<()> {
