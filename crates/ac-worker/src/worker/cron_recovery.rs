@@ -38,6 +38,7 @@ pub(super) struct Cover {
     pub unknown: bool,
     pub(super) tracked: bool,
     pub(super) named: BTreeSet<String>,
+    pub(super) before: BTreeSet<String>,
     pub(super) owner: String,
     pub(super) handed: Option<String>,
     pub(super) actor: Option<String>,
@@ -49,9 +50,9 @@ impl Cover {
             false,
             self.tracked,
             self.named.contains(&stopped.task),
-            true,
-            true,
             false,
+            !self.before.contains(&stopped.sortie),
+            stopped.fresh,
         )
     }
 
@@ -64,6 +65,12 @@ impl Cover {
             return cover;
         };
         cover.tracked = record["sortie"].is_string();
+        cover.before = record["before"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|sortie| sortie.as_str().map(str::to_owned))
+            .collect();
         cover.handed = record["handed"].as_str().map(str::to_owned);
         cover.actor = record["actor"].as_str().map(str::to_owned);
         cover.named = cover.handed.clone().into_iter().collect();
@@ -142,9 +149,10 @@ pub(super) fn owner(cli: &str) -> Result<String> {
 
 fn owner_with(cli: &str, observe: &dyn Observe) -> Result<String> {
     Ok(format!(
-        "cron2-{}:{}:{cli}",
+        "cron2-{}:{}:{cli}:{pid}",
         observe.boot()?,
-        observe.start()?
+        observe.start()?,
+        pid = std::process::id()
     ))
 }
 
@@ -153,16 +161,17 @@ pub(super) fn starting(
     token: &str,
     owner: &str,
     handed: Option<(&str, &str, &str)>,
+    before: &[String],
     log: &Path,
 ) -> Result<()> {
-    starting_with(tree, token, owner, handed, log, &Host)
+    starting_with(tree, token, owner, (handed, before), log, &Host)
 }
 
 fn starting_with(
     tree: &Path,
     token: &str,
     owner: &str,
-    handed: Option<(&str, &str, &str)>,
+    (handed, before): (Option<(&str, &str, &str)>, &[String]),
     log: &Path,
     observe: &dyn Observe,
 ) -> Result<()> {
@@ -187,7 +196,7 @@ fn starting_with(
         file,
         "{}",
         json!({"token":token,"owner":owner,"boot":boot,"start":start,"phase":"starting",
-            "handed":task,"sortie":sortie,"actor":actor,"log":log})
+            "handed":task,"sortie":sortie,"actor":actor,"before":before,"log":log})
     )?;
     file.sync_all()?;
     fs::rename(staged, path)?;
@@ -202,6 +211,7 @@ pub(super) fn spawned(tree: &Path, pid: u32) -> Result<()> {
 
 pub(super) struct Recovery {
     pub released: Vec<String>,
+    pub saved: Vec<Value>,
     pub held: Vec<Value>,
     pub live: usize,
     pub unknown: usize,
@@ -229,11 +239,10 @@ impl Recovery {
         let mut free = board.clone();
         for row in free["selection"].as_array_mut().into_iter().flatten() {
             let task = row["task"].as_str().unwrap_or_default();
-            let waits = row["phase"] == "waiting" && row["route"] == "mine";
-            let held = self.covers.iter().any(|c| match c.tracked {
-                true => c.named.contains(task),
-                false => waits,
-            });
+            let held = self
+                .covers
+                .iter()
+                .any(|c| !c.tracked || c.named.contains(task));
             if held && row["candidate"] == true {
                 row["candidate"] = false.into();
                 row["blocked"] = json!([{"code": "start_held"}]);
@@ -287,6 +296,7 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
     let inventory = slots::list()?;
     let mut recovery = Recovery {
         released: Vec::new(),
+        saved: Vec::new(),
         held: Vec::new(),
         live: 0,
         unknown: 0,
@@ -302,7 +312,14 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
         }
         let token = slot["token"].as_str().unwrap_or("unknown");
         match dispose(slot, observe) {
-            Disposition::Released { .. } => recovery.released.push(token.to_owned()),
+            Disposition::Released { saved } => {
+                recovery.released.push(token.to_owned());
+                if let Some(branch) = saved {
+                    recovery
+                        .saved
+                        .push(json!({"token": token, "branch": branch}));
+                }
+            }
             Disposition::Live { pending, gone } => {
                 recovery.live += 1;
                 recovery.pending += usize::from(pending && !gone);
@@ -364,7 +381,9 @@ fn turn(slot: &Value) -> Result<(String, u64, Option<i32>)> {
         .next()
         .ok_or("Cron owner has no start time")?
         .parse()?;
-    let named_cli = parts.next().is_some() && parts.next().is_none();
+    let cli = parts.next().filter(|part| !part.is_empty());
+    let _nonce = parts.next();
+    let named_cli = cli.is_some() && parts.next().is_none();
     let record: Option<Value> = match fs::read(&path) {
         Ok(bytes) => Some(serde_json::from_slice(&bytes)?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -407,11 +426,15 @@ fn recover_slot(slot: &Value, observe: &dyn Observe) -> Result<Disposition> {
     let path = wake_files::marker(tree)?;
     let (held, gone) = busy(observe, tree, &boot, start, process_group)?;
     if held {
-        let pending = fs::metadata(&path)
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|written| written.elapsed().ok())
-            .is_some_and(|age| age < PENDING);
+        let taken = wake_files::record(slot)
+            .and_then(|record| record["sortie"].as_str().map(str::to_owned))
+            .is_some();
+        let pending = !taken
+            && fs::metadata(&path)
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|written| written.elapsed().ok())
+                .is_some_and(|age| age < PENDING);
         return Ok(Disposition::Live { pending, gone });
     }
     let name = wake_files::record(slot)

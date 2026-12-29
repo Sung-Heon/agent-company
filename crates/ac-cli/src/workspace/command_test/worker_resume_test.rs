@@ -135,13 +135,6 @@ impl Machine {
         (tree, read)
     }
 
-    fn take(&self, w: &Workspace, key: &str) -> Command {
-        let take = json!({"operation":"take","task":TASK,"expected":w.basis()});
-        let mut take = w.command(&format!("{}-{key}", self.name), self.name, take);
-        take.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        take
-    }
-
     fn report(&self, w: &Workspace, commit: &str) -> String {
         let _ = std::fs::remove_file(w.store.join("report-commit-fixture"));
         let branch = format!("{commit}:refs/heads/worker/{}@{TASK}", self.name);
@@ -223,26 +216,21 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
         }
         return;
     }
-    let members = machines.each_ref().map(|machine| machine.member(&w));
-    assert!(members.iter().all(|(_, read)| read.to_string().contains("Use the blue one")));
-    let kept = |read: &Value| read["journal"]["tasks"][0]["continues"] == *saved;
-    assert!(members.iter().all(|(_, read)| kept(read)), "{members:?}");
-    let overlapping = answered(machines[0].wake(&w, &stand, &root));
-    assert_eq!(overlapping["act"], "covered", "{overlapping}");
-    let retry = json!({"operation":"take","task":TASK,"expected":w.basis()});
-    let takes = machines.each_ref().map(|machine| machine.take(&w, "take").spawn().unwrap());
-    let takes = takes.map(|take| take.wait_with_output().unwrap());
-    let won = takes.each_ref().map(|take| take.status.success());
-    assert!(won[0] != won[1], "exactly one take wins: {takes:?}");
-    let winner = usize::from(won[1]);
-    let receipt: Value = serde_json::from_slice(&takes[winner].stdout).unwrap();
-    let said = format!("Continue from {saved}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to.");
-    assert_eq!(receipt["result"]["continues"], said, "{receipt}");
+    let winner = until("one member", || {
+        (0..machines.len()).find(|index| {
+            machines[*index]
+                .root
+                .join("slots/1/tree/seen")
+                .exists()
+        })
+    });
     let machine = &machines[winner];
-    let mut retried = w.command(&format!("{}-take", machine.name), machine.name, retry);
-    let retried = retried.output().unwrap();
-    assert_eq!(retried.stdout, takes[winner].stdout, "a lost reply is read again");
-    let tree = &members[winner].0;
+    let member = machine.member(&w);
+    assert!(member.1.to_string().contains("Use the blue one"));
+    assert_eq!(member.1["journal"]["tasks"][0]["continues"], *saved);
+    let overlapping = answered(machine.wake(&w, &stand, &root));
+    assert_ne!(overlapping["act"], "ran", "{overlapping}");
+    let tree = &member.0;
     git(tree, &["fetch", "--quiet"]);
     git(tree, &["checkout", "--quiet", "--detach", &saved]);
     assert_eq!(std::fs::read_to_string(tree.join("draft")).unwrap(), "half done");
@@ -250,10 +238,15 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     let generation = w.basis()["generation"].clone();
     assert_eq!((phase(&w), generation), (json!("running"), json!(2)));
     assert_eq!(machine.report(&w, &head(tree)), "Delivered");
-    for (wake, (tree, _)) in wakes.into_iter().zip(&members) {
-        std::fs::write(tree.join("go"), "").unwrap();
-        let wake = answered(wake);
-        assert_eq!(wake["act"], "ran", "{wake}");
+    for (index, wake) in wakes.into_iter().enumerate() {
+        let tree = machines[index].root.join("slots/1/tree");
+        let _ = std::fs::write(tree.join("go"), "");
+        let result = answered(wake);
+        if index == winner {
+            assert_eq!(result["act"], "ran", "{result}");
+        } else {
+            assert_eq!(result["act"], "take_failed", "{result}");
+        }
     }
     let view = w.show();
     assert_eq!(view["journal"]["tasks"][0]["sorties"][1]["owner"], machines[winner].name);
@@ -309,9 +302,8 @@ fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
     }
     let (tree, _) = machine.member(&w);
     git(&tree, &["fetch", "--quiet"]);
-    let taken = machine.take(&w, "take").output().unwrap();
-    let taken: Value = serde_json::from_slice(&taken.stdout).unwrap();
-    assert!(taken["result"]["continues"].as_str().unwrap().contains(&commit), "{taken}");
+    let taken = w.show()["journal"]["tasks"][0].clone();
+    assert!(taken["continues"].as_str().unwrap().contains(&commit), "{taken}");
     git(&tree, &["checkout", "--quiet", "--detach", &format!("{commit}^")]);
     let line = format!("This report does not include saved commit {commit}.");
     assert_eq!(machine.report(&w, &head(&tree)), format!("Delivered\n\n{line}"));

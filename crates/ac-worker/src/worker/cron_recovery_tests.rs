@@ -10,7 +10,7 @@ fn begin(root: &Path, marked: bool) -> (std::path::PathBuf, String) {
     let tree = std::path::PathBuf::from(claim["tree"].as_str().unwrap());
     let token = claim["token"].as_str().unwrap().to_owned();
     if marked {
-        starting(&tree, &token, &owner, None, Path::new("/dev/null")).unwrap();
+        starting(&tree, &token, &owner, None, &[], Path::new("/dev/null")).unwrap();
     }
     (tree, token)
 }
@@ -59,7 +59,15 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting_with(tree, token, &owner, None, Path::new("/dev/null"), &Fixed).unwrap();
+        starting_with(
+            tree,
+            token,
+            &owner,
+            (None, &[]),
+            Path::new("/dev/null"),
+            &Fixed,
+        )
+        .unwrap();
         let mut child = Command::new("sleep")
             .arg("60")
             .current_dir("/")
@@ -390,6 +398,16 @@ fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
     ]}}));
     assert!(observed.named.contains("taken"));
     assert!(!observed.named.contains("older"));
+    let mut lost = observed;
+    lost.observe(&json!({"journal":{"tasks":[
+        {"id":"lost","current_sortie":"ws-unprefixed",
+         "sorties":[{"id":"ws-unprefixed","owner":"cron"}]}
+    ]}}));
+    let mut recent = stopped("lost", "ws-unprefixed");
+    recent.fresh = true;
+    assert!(lost.covers(&recent), "a fresh unprefixed take is covered");
+    recent.fresh = false;
+    assert!(!lost.covers(&recent), "the fresh bound ends");
     marker(json!({"phase":"starting"}));
     let old = cover();
     assert!(
@@ -408,6 +426,7 @@ fn stopped(task: &str, sortie: &str) -> Stopped {
         task: task.to_owned(),
         sortie: sortie.to_owned(),
         handoff: format!("h-{task}"),
+        fresh: false,
         unread: vec![],
     }
 }

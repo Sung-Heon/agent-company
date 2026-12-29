@@ -9,6 +9,7 @@ pub fn preserve(tree: &Path, name: &str) -> Result<Option<String>> {
     let branch = format!("saved/{name}-{stamp}");
     git(tree, &["checkout", "--quiet", "-B", &branch])?;
     git(tree, &["add", "-A", "--", ".", ":(exclude).worker"])?;
+    let message = format!("Preserve unsaved work of {name}");
     git(
         tree,
         &[
@@ -21,7 +22,7 @@ pub fn preserve(tree: &Path, name: &str) -> Result<Option<String>> {
             "--no-verify",
             "--allow-empty",
             "-m",
-            &format!("Preserve unsaved work of {name}"),
+            &message,
         ],
     )?;
     Ok(Some(branch))

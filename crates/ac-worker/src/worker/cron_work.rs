@@ -178,13 +178,33 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     }
 }
 
+pub(super) fn sorties(board: &Value) -> Vec<String> {
+    board["journal"]["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|task| task["state"]["phase"] == "running" || task["state"]["phase"] == "waiting")
+        .filter_map(|task| task["current_sortie"].as_str().map(str::to_owned))
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Stopped {
     pub(super) task: String,
     pub(super) sortie: String,
     pub(super) handoff: String,
+    pub(super) fresh: bool,
     pub(super) unread: Vec<String>,
     pub(super) continues: Option<String>,
+}
+
+const PLACED: time::Duration = time::Duration::minutes(20);
+
+fn fresh(taken: &Value, now: time::OffsetDateTime) -> bool {
+    taken
+        .as_str()
+        .and_then(super::super::task_time::timestamp)
+        .is_none_or(|taken| now - taken < PLACED)
 }
 
 pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
@@ -208,19 +228,17 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
                 .flatten()
                 .filter_map(|id| id.as_str().map(str::to_owned))
                 .collect();
-            if !task["sorties"]
+            let taken = task["sorties"]
                 .as_array()?
                 .iter()
-                .any(|s| s["id"] == sortie && s["owner"] == actor)
-            {
-                return None;
-            }
+                .find(|s| s["id"] == sortie && s["owner"] == actor)?;
             let (running, waiting) = (phase == "running", phase == "waiting");
             let resumes = generated::cron_resume(running, waiting, !unread.is_empty());
             (routed && resumes && task["works"] != false).then(|| Stopped {
                 task: id.to_owned(),
                 sortie: sortie.to_owned(),
                 handoff: super::handoff_branch(actor, id),
+                fresh: fresh(&taken["recorded_at"], time::OffsetDateTime::now_utc()),
                 unread,
                 continues: task["continues"].as_str().map(str::to_owned),
             })
@@ -293,6 +311,7 @@ pub(super) fn take(
         task: task.to_owned(),
         sortie,
         handoff: super::handoff_branch(actor, task),
+        fresh: true,
         unread: Vec::new(),
         continues: row["continues"].as_str().map(str::to_owned),
     }))
@@ -369,6 +388,11 @@ mod tests {
             let endpoint = format!("{base}/agent-company");
             let row = json!({"task":"ws-t","expected":{"mission_revision":1,"revision":1,"generation":1}});
             let owner = "cron2-b:1:test";
+            assert!(
+                take(owner, "cron", &endpoint, &key, None)
+                    .unwrap()
+                    .is_none()
+            );
             assert!(take(owner, "cron", &endpoint, &key, Some(row.clone())).is_err());
             let taken = take(owner, "cron", &endpoint, &key, Some(row))
                 .unwrap()
@@ -387,6 +411,16 @@ mod tests {
             assert_eq!(keys[0], keys[1]);
             assert!(keys[0].starts_with(&super::super::wake_files::prefix(owner)));
         });
+    }
+
+    #[test]
+    fn a_take_is_fresh_for_twenty_minutes_and_while_its_time_is_unknown() {
+        let now = super::super::super::task_time::timestamp("2026-12-22T01:00:00Z").unwrap();
+        let at = |taken: Value| fresh(&taken, now);
+        assert!(at(json!("2026-12-22T00:40:01Z")));
+        assert!(!at(json!("2026-12-22T00:40:00Z")));
+        assert!(at(json!("not a time")));
+        assert!(at(Value::Null));
     }
 
     #[test]

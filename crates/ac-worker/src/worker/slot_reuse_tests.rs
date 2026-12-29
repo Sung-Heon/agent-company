@@ -38,6 +38,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
                 token,
                 &cron,
                 Some((task, sortie, "cron")),
+                &[],
                 Path::new("/dev/null"),
             )
             .unwrap();
@@ -65,6 +66,12 @@ fn a_reused_slot_shows_only_its_present_claim() {
         )
         .unwrap();
         assert_eq!(tasks(), [some("new")], "only the window's task is held");
+        std::fs::write(
+            tree.join(".worker/worker.json"),
+            json!({"task":"new","pid":i32::MAX}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(tasks(), [None], "a dead pane process holds nothing");
         slots::release(&token, true).unwrap();
         let (_, token) = claim(&cron);
         assert_eq!(

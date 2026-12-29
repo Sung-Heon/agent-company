@@ -49,15 +49,11 @@ An untracked `.worker` folder does not keep a release from succeeding, as the [s
 Once the turn's process group is proven empty, a process it left behind still holds the slot but covers no sortie.
 While the group may be alive, the slot covers the task the wake took before launch and every task whose journal sortie carries this turn's request-key prefix (`AC_CRON_OWNER`).
 The wake takes first, so a refusal or a lost reply is resolved by reading the journal again: a committed take is a running sortie, and a refused one is not. No local task list is replayed.
-A marker that names no journal sortie is unknown for coverage: while its process may live, it covers every task, so a turn that lost the variable or runs an older `ac` cannot be overtaken. Once that process is gone, the marker covers nothing.
+A current journal sortie of the same standing session with no turn prefix is covered while it is fresh, for twenty minutes after its take, when it did not exist at launch: a turn that lost the variable or runs an older `ac` has that long to reach its handoff branch. A marker that names no journal sortie at all is unknown for coverage and covers every task until its process ends. Once the process is gone, the marker covers nothing.
 On one machine the first checkout after a first take came after about 16 seconds in the median and 898 seconds at most (2026-12-22).
 A take time that cannot be read counts as recent, and a tree whose branch cannot be read covers everything.
 A marker written by an earlier controller covers everything.
 The wake reads the board before the slot records, because a turn records a task before its take can appear on the board.
-
-A CLI (or for `agy`, its Gemini or Claude/GPT allowance group) whose failed turn reported a usage limit in its own events is skipped for an hour, then tried again.
-The reset it named is not kept, because a changed account or bought credits can end the refusal days earlier.
-Delete `cron-limit-CLI` (or `cron-limit-agy-gemini` / `cron-limit-agy-other` for `agy`) in STATE to try it sooner.
 
 Remaining limits: one wake hands over one stopped task, so several orphans take several wakes, and a turn that writes to the workspace without `ac workspace apply` after its first recorded write is not seen.
 A slot with a process that cannot be read and may be a turn's stays `unknown` and covers everything, even when its turn's group is already gone.
@@ -72,10 +68,9 @@ Dropped because it still starts a window and reads it, which is the cost the com
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Whether slot observations permit continuation (`AcWorker.cron_quiet_exact`) | Lean | `cronQuiet` generates the Rust predicate and the concept map condition | `cron.rs` checks the observation inputs and prompt |
-| Which sorties a live slot covers (`AcWorker.cron_covers_exact`) | Lean | `cronCovers` generates the Rust predicate | `cron_recovery` tests for a journal-named marker, a conservative old marker and an ended process; `command_test::cron_orphan` for the next wake |
+| Which sorties a live slot covers (`AcWorker.cron_covers_exact`) | Lean | `cronCovers` generates the Rust predicate | `cron_recovery` tests for a journal-named marker, a conservative old marker and an ended process; `cron_work` test for the twenty-minute fresh bound; `command_test::cron_orphan` for the next wake |
 | How long admission waits for group registration, when stopped or ready work permits another launch and when an observed slot can be released | Lean | `cron_hold_exact`, `cron_admit_exact` and `cron_release_exact` constrain the generated guards. Rust observes the deadline and processes and performs locking and cleanup. | `wake-command` exercises overlapping launches and `cron_recovery` observes surviving children |
 | Which phases return a route or resume on an answered wait | Lean | `cron_route_partition` covers the phase guards. The server reads messages, acknowledgements and prerequisites and sends `unread`; the wake reads ownership and routes. | `cron_work` tests routes and the `unread` messages; `selection_tests.rs` tests who and what answers a wait |
-| Reading a CLI's limit refusal | Handwritten | Parses another program's event stream | `ac_agents::limit` test for rejected, warning, quoted and unrelated events |
 | Which ready tasks exist and which CLI runs next | Handwritten | Reads the clock, the PATH and child processes | `cron_work` test for ready selection; `cron.rs` unit tests for continuation behind a live or unknown slot, rotation, the wall limit and no surviving child |
 | The stall bound (`turnStop`, theorem `a_stopped_turn_was_a_quiet_stall_candidate`) stops a turn only when its log, own processes' CPU and HEAD stayed the same for 30 minutes and no process of its own besides the agent is alive, confirmed by a fresh sample at the deadline | Lean | Reading the evidence is handwritten ([member progress](<../../crates/ac-worker/src/worker/Worker Contract.md#member-progress>)) | `cron.rs` tests: a silent agent alone is stopped, a busy or waiting child is left to the wall bound |
 | A recorded cron slot not proven idle stays held as `unknown` and is never released or signalled | Handwritten | Its input is an operating-system process observation | `cron_recovery` test with an injected failing, partly failing and corrupt-marker observer, runnable on every host |

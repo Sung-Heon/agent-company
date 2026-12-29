@@ -70,7 +70,6 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         json!({"operation":"report","task":finished,"expected":basis(),"sortie":taken["result"]["key"],"summary":"Finished","evidence":[{"reference":"fixture","observation":"Done."}]}),
     );
     assert_eq!(thread(&w, &finished)["session"], "worker-a");
-    let ready = open("ready");
 
     compare(&w);
     assert_eq!(
@@ -130,25 +129,29 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     );
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["act"], "ran", "{result}");
-    assert_eq!(result["ready"], 1, "{result}");
+    assert_eq!(result["ready"], 0, "{result}");
     assert_eq!(result["ended"]["exit"], 7, "{result}");
     assert_eq!(result["route_return"], json!([]), "{result}");
-    let stopped = "continue the stopped task ws-request-task with its existing sortie ws-pickup";
+    let stopped = "First work on task ws-request-task with its existing sortie ws-pickup";
     assert!(prompt.contains(stopped), "{prompt}");
-    let takeable = format!("(first 1 of 1): {ready} (");
-    assert!(prompt.contains(&takeable), "{prompt}");
+    assert!(prompt.contains("Takeable now, none: the wake already took this turn's task."));
     assert_ne!(thread(&w, &finished)["session"], "worker-a");
     assert!(!reads.lock().unwrap().is_empty());
+    fs::write(&cli, "#!/bin/sh\necho again > seen\nexit 0\n").unwrap();
     let full: Value = serde_json::from_slice(&wake(&endpoint).output().unwrap().stdout).unwrap();
-    assert_eq!(full["act"], "no_slot", "{full}");
-    assert_eq!(full["held"].as_array().unwrap().len(), 1, "{full}");
-    assert_eq!(full["held"][0]["token"], "1.1", "{full}");
+    assert_eq!(full["act"], "ran", "{full}");
+    assert_eq!(full["released"], true, "{full}");
+    assert!(
+        full["saved"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("saved/"))
+    );
+    assert!(tree.join("seen").exists());
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o644)).unwrap();
     let failed = wake(&endpoint).env("AC_SLOT_COUNT", "2").output().unwrap();
     let failed: Value = serde_json::from_slice(&failed.stdout).unwrap();
     assert_eq!(failed["act"], "no_cli", "{failed}");
-    assert_eq!(failed["held"][0]["token"], "1.1", "{failed}");
-    assert!(tree.join("seen").exists());
+    assert!(failed["held"].as_array().unwrap().is_empty(), "{failed}");
 }
 
 pub(in super::super::super) fn compare(w: &Workspace) {

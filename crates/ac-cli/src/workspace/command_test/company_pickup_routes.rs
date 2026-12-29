@@ -239,7 +239,18 @@ fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member(
     assert!(held, "no second member while a late return is in flight");
     assert_eq!(second["act"], "ran", "{second}");
     let take = json!({"operation":"take","task":last,"expected":member.expected(last)});
-    w.apply("again", "worker-b", take);
-    w.apply("again-wait", "worker-b", json!({"operation":"wait","task":last,"expected":member.expected(last),"sortie":"ws-again","reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
+    let refused = w.command("again", "worker-b", take).output().unwrap();
+    assert!(!refused.status.success(), "the wake already took it");
+    let shown = w.show();
+    let sortie = shown["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == last.as_str())
+        .unwrap()["current_sortie"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply("again-wait", "worker-b", json!({"operation":"wait","task":last,"expected":member.expected(last),"sortie":sortie,"reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
     assert_eq!(thread(w, last)["session"], "worker-b", "{second}");
 }

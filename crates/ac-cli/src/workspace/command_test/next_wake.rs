@@ -215,7 +215,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert_eq!(created.len(), 1, "{created:?}");
     let task = created[0]["id"].as_str().unwrap().to_owned();
     assert_eq!(ran["opened"]["task"], task, "{ran}");
-    assert_eq!(created[0]["state"]["phase"], "ready");
+    assert_eq!(created[0]["state"]["phase"], "running");
     assert_eq!(
         created[0]["revisions"][0]["requirements"],
         format!("1. {condition}")
@@ -275,8 +275,16 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     .output()
     .unwrap();
     assert!(String::from_utf8_lossy(&competing.stderr).contains("unfinished work"));
-    let taken = take(&w, "take-cron", "cron-host", &task);
-    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
+    let shown = w.show();
+    let sortie = shown["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == task.as_str())
+        .unwrap()["current_sortie"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     report(&w, "report-cron", "cron-host", &task, &sortie);
     accept(
         &w,

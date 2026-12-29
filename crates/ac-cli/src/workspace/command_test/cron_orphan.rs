@@ -145,7 +145,6 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         root: root.clone(),
         stand,
     };
-    w.apply("third", "commander", json!({"operation":"open","title":"Ready task","body":"A member takes it","requirements":"The member keeps it","session":"worker-a","consumer":"commander"}));
     let repo = root.join("project");
     fs::create_dir_all(root.join("bin")).unwrap();
     fs::create_dir(&repo).unwrap();
@@ -188,7 +187,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         slot.join("cron-wake.json"),
         json!({"token":token,"owner":owner,"boot":machine.boot,"start":999999999999u64,
             "phase":"starting","handed":"ws-request-task","sortie":"ws-held",
-            "actor":"worker-a"})
+            "actor":"worker-a","before":[]})
         .to_string(),
     )
     .unwrap();
@@ -206,7 +205,8 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     crate::fixture::executable::script(&cli, crate::delivery::worker::AGENT);
 
     let early = machine.wake(&w);
-    assert_eq!(early["act"], "covered", "{early}");
+    assert_eq!(early["act"], "idle", "{early}");
+    w.apply("third", "commander", json!({"operation":"open","title":"Ready task","body":"A member takes it","requirements":"The member keeps it","session":"worker-a","consumer":"commander"}));
     age_take(&w, "ws-second-task");
     let turn = machine
         .wake_command(&w)
@@ -319,13 +319,4 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let turns = fs::read_dir(root.join("state")).unwrap();
     let turns = turns.filter(|e| e.as_ref().unwrap().path().extension().is_some());
     assert_eq!(turns.count(), 1, "no refused wake starts a turn");
-
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let again = woke["limited_until"].as_u64().unwrap();
-    assert!(now < again && again <= now + 3600, "{woke}");
-    let skipped = machine.wake(&w);
-    assert_eq!(skipped["act"], "no_cli", "{skipped}");
 }

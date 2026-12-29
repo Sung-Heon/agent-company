@@ -35,6 +35,7 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
     ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
     let recovery = |covers| Recovery {
         released: Vec::new(),
+        saved: Vec::new(),
         held: Vec::new(),
         live: 0,
         unknown: 0,
@@ -50,6 +51,24 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
         };
         assert!(continuable(&recovery(vec![cover]), &board).is_empty());
     }
+}
+
+#[test]
+fn the_cursor_rotates_stopped_work_even_with_one_cli() {
+    let stopped = ["a", "b", "c"];
+    let seen: Vec<_> = (0..6).map(|cursor| at_cursor(&stopped, cursor)).collect();
+    assert_eq!(
+        seen,
+        [
+            Some(&"a"),
+            Some(&"b"),
+            Some(&"c"),
+            Some(&"a"),
+            Some(&"b"),
+            Some(&"c")
+        ]
+    );
+    assert_eq!(at_cursor::<&str>(&[], 3), None);
 }
 
 #[test]
@@ -228,32 +247,4 @@ fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
             "only a readable quiet process sample permits a stall stop"
         );
     });
-}
-
-#[test]
-fn a_typed_limit_pauses_only_its_own_allowance_group() {
-    let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("turn.log");
-    let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
-    fs::write(&log, format!("{refused}\n")).unwrap();
-    let until =
-        super::super::cron_limit::record(dir.path(), "agy", Some("claude-x"), &log).unwrap();
-    assert!(super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("claude-x"),
-        until - 1
-    ));
-    assert!(!super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("gemini-x"),
-        until - 1
-    ));
-    assert!(!super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("claude-x"),
-        until
-    ));
 }

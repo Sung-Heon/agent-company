@@ -124,6 +124,14 @@ fn read_cursor(state: &Path) -> usize {
         .unwrap_or(0)
 }
 
+fn at_cursor<T>(items: &[T], cursor: usize) -> Option<&T> {
+    if items.is_empty() {
+        None
+    } else {
+        items.get(cursor % items.len())
+    }
+}
+
 pub(super) fn tick(
     state: &Path,
     endpoint: &str,
@@ -181,7 +189,11 @@ pub(super) fn tick(
         return Ok(json!({
             "act": match &admission.stop {
                 Some(stop) => stop.act(),
-                None if tasks.is_empty() => "idle",
+                None if tasks.is_empty()
+                    && !not_now.iter().any(|row| row.contains("start_held")) =>
+                {
+                    "idle"
+                }
                 None => "covered",
             },
             "reason": admission.stop.as_ref().map(Stop::says),
@@ -191,11 +203,7 @@ pub(super) fn tick(
             "route_return": early, "opened": opened,
         }));
     }
-    let (base_url, cursor, now) = (
-        this_machine::base().ok(),
-        read_cursor(state),
-        now_ms() / 1000,
-    );
+    let (base_url, cursor) = (this_machine::base().ok(), read_cursor(state));
     let snap = super::admission::quotas(base_url.as_deref());
     let gate = |board: Result<&Value>, cli: &str, snap: &Value| -> Result<_> {
         let settings = parse_starts(board).map_err(|e| e.to_string());
@@ -211,8 +219,7 @@ pub(super) fn tick(
             credits: credits.as_ref(),
             automatic: true,
         };
-        let paused = |model: Option<&str>| super::cron_limit::limited(state, cli, model, now);
-        let admitted = facts.admit_unpaused(cli, Some(&account), paused)?;
+        let admitted = facts.admit(cli, Some(&account))?;
         Ok((admitted, account, secret))
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
@@ -236,7 +243,7 @@ pub(super) fn tick(
             "route_return": early, "opened": opened,
         })
     };
-    let Some((index, cli)) = choose(clis, cursor, &usable) else {
+    let Some((_, cli)) = choose(clis, cursor, &usable) else {
         let reasons = gate_reasons.into_inner();
         return Ok(refused(
             &admission,
@@ -304,11 +311,7 @@ pub(super) fn tick(
         }
     };
     let (tree, scratch) = (field("tree")?, field("scratch")?);
-    let continued = if stopped.is_empty() {
-        None
-    } else {
-        stopped.get(cursor % stopped.len())
-    };
+    let continued = at_cursor(&stopped, cursor);
     let actor = now
         .as_ref()
         .ok()
@@ -333,6 +336,14 @@ pub(super) fn tick(
     } else {
         None
     };
+    if continued.is_none() && taken.is_none() {
+        let released = slots::release(&token, false).is_ok();
+        return Ok(json!({
+            "act": "idle", "reason": "no takeable candidate after the take read",
+            "released": released, "ready": tasks.len(), "live": recovery.live,
+            "unknown": recovery.unknown, "held": recovery.held, "opened": opened,
+        }));
+    }
     let handed = taken.as_ref().or(continued);
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -360,6 +371,10 @@ pub(super) fn tick(
         &mut os_argv,
         &mut command,
     )?;
+    let mut before = super::cron_work::sorties(now.as_ref().unwrap_or(&board));
+    if let Some(taken) = &taken {
+        before.push(taken.sortie.clone());
+    }
     super::cron_recovery::starting(
         Path::new(&tree),
         &token,
@@ -371,9 +386,10 @@ pub(super) fn tick(
                 actor.as_str(),
             )
         }),
+        &before,
         &log,
     )?;
-    let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
+    let _ = fs::write(cursor_path(state), cursor.saturating_add(1).to_string());
     let group = wake_files::group_file(Path::new(&tree))?;
     command
         .args(["worker", "cron-supervise"])
@@ -405,10 +421,6 @@ pub(super) fn tick(
     );
     drop(credential);
     guard.take();
-    let limit = match &ended {
-        Ok(Ended::Exit(Some(0))) => None,
-        _ => super::cron_limit::record(state, cli, admitted.model(), &log),
-    };
     let guard = super::cron_recovery::lock();
     let disposition = match &guard {
         Ok(_) => super::cron_recovery::settle(&token),
@@ -420,7 +432,7 @@ pub(super) fn tick(
         super::cron_work::give_back(endpoint, &key, &board, &routes)
     });
     Ok(json!({
-        "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
+        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
@@ -430,6 +442,7 @@ pub(super) fn tick(
             Ok(Disposition::Released { saved }) => json!(saved),
             _ => Value::Null,
         },
+        "recovered_saved": recovery.saved,
         "release": match &disposition {
             Ok(Disposition::Released { .. }) => None,
             Ok(Disposition::Live { .. }) => Some("the turn's slot still has a live process".to_owned()),

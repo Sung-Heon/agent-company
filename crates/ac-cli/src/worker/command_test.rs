@@ -33,12 +33,13 @@ fn serve(ready: Arc<AtomicUsize>) -> u16 {
 
 fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
     listen(move |n, request| {
-        if request.contains("\"operation\":\"take\"") {
+        if request.starts_with("post ") && request.contains("/commands") {
+            let _ = body(n);
             let sent = request.split("\r\n\r\n").nth(1).unwrap_or_default();
             let key = serde_json::from_str::<Value>(sent)
                 .ok()
                 .and_then(|request| request["key"].as_str().map(str::to_owned))
-                .unwrap_or_default();
+                .unwrap_or_else(|| "fake".into());
             return json!({"result":{"key":format!("ws-{key}")}})
                 .to_string()
                 .into_bytes();
@@ -372,18 +373,6 @@ fn waiting(unread: &Value, released: bool) -> Vec<u8> {
     let blocked = &[json!({"code":"phase"})][usize::from(released)..];
     json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":released,
         "expected":{"mission_revision":1,"revision":1,"generation":1},
-        "ground":"recovery","repository":"ac","rank":1,"goal":{"mission":"m","remaining":1},
-        "route":"mine","blocked":blocked}],
-        "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s",
-            "sorties":[{"id":"s","owner":"cron"}],"unread":unread}]},
-        "threads":[{"id":"w","target":{"kind":"task","id":"w"},"generation":1,"session":"cron"}]})
-    .to_string()
-    .into_bytes()
-}
-
-fn waiting(unread: &Value, released: bool) -> Vec<u8> {
-    let blocked = &[json!({"code":"phase"})][usize::from(released)..];
-    json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":released,
         "ground":"recovery","repository":"ac","rank":1,"goal":{"mission":"m","remaining":1},
         "route":"mine","blocked":blocked}],
         "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s",

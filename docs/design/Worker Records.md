@@ -92,7 +92,7 @@ the product/test files that name the record; they are a blast-radius index, not 
 | `STATE/turn-*.log` | `run_bounded` writes turn output; progress reads it | historical output `N` | Keep. It is evidence for a person, not a task holder. |
 | `STATE/cron-cursor` | cron tick writes the CLI/stopped-work rotation index | scheduling position `N` | Keep. It rotates CLIs and stopped tasks so one does not starve the rest; it never decides task ownership. |
 | `STATE/cron-offered-*` | removed local retry counter | `N` | Delete with its readers: the journal's acknowledgements and `cron-cursor` rotation carry the current state without a second offer ledger. |
-| `STATE/cron-limit-*` | `cron_limit` writes a typed-limit deadline | `N` | Keep. A typed 429 is a machine observation, not task ownership; fresh quota and the deadline gate retry. |
+| `STATE/cron-limit-*` | removed local typed-limit deadline | `N` | Delete with its readers: fresh quota and `cron-cursor` rotation already choose the next CLI without a second limit ledger. |
 | `STORE/worker-resume.sqlite` | `ledger` writes `attempts`, `peer_starts`, `seat_starts`, `seat_state`; holdings/resume/peer/history read them | registered sessions and current takes are `J`; attempt counters and unstarted reservations are `N` | Keep as local start coordination. Reservations are not task holds; the journal decides after a take. |
 | `STORE/worker-rotation.sqlite` | rotation writes its cursor; history writes `worker_runs` | cursor `N`; registered work `J` | Keep. |
 | `STORE/worker-runs.json` | operator writes host/agent/session/task/test annotations; history reads them | automatic sessions `J`; manual test marks `N` | Keep as operator input, never as a holder. |
@@ -111,8 +111,8 @@ remaining operator/test settings stay with their owners; none of them is a secon
 ## First deletion
 
 The first slice removes the two cron ownership copies, `cron-wake.tasks` and `cron-member.json`,
-together with the local offer counter (`cron-offered-*`) and the separate handed pointer, and the
-code and tests that reconciled them. The wake takes the selected task
+together with the local offer counter (`cron-offered-*`), typed-limit deadline (`cron-limit-*`)
+and separate handed pointer, and the code and tests that reconciled them. The wake takes the selected task
 through the ordinary `take` operation before it launches the CLI, records the returned sortie in
 its process marker, and tells the member to continue that sortie. A turn that needs a different
 task is refused by the same journal fence as any other take. Thus a lost reply, a dead process or
@@ -139,8 +139,9 @@ The existing model already proves the ownership rule this design relies on:
 Boundary evidence for this slice:
 
 - `cron_recovery` tests: a live turn covers its recorded sortie, a marker with no journal pointer
-  conservatively covers every task until its process ends, an ended turn covers none, an
-  unreadable marker is `unknown`, and a dirty tree is preserved rather than discarded.
+  covers every task until its process ends, a later unprefixed take stays covered for the
+  twenty-minute fresh bound, an ended turn covers none, an unreadable marker is `unknown`, and a
+  dirty tree is preserved rather than discarded.
 - `cron_orphan` / `slot_reuse` tests: a wake takes before launch, a second wake cannot take the
   same generation, a cut-off turn is continued from its recorded sortie, and a stale marker does
   not hold a ready task.

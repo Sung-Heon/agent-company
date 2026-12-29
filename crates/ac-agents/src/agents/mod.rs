@@ -2,7 +2,6 @@ pub mod account;
 mod adapter;
 mod claude;
 mod codex;
-pub mod limit;
 use codex::codex_state;
 mod trust;
 pub mod usage;
