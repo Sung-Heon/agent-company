@@ -71,27 +71,20 @@ fn answer_attachment_ignores_an_amended_utterance_and_a_reply_outside_the_tenure
         .query_map([], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
     assert_eq!(linked, ["terminal-b", "terminal-c"]);
 
-    let f = Fixture::new();
-    f.comment("terminal-a", "commander", "2026-12-08T00:00:00.000Z", &[]);
-    f.comment("terminal-b", "commander", "2026-12-08T00:00:00.500Z", &[]);
-    f.log("question", "2026-12-08T00:00:02.000Z");
-    let mut boundary = asked();
-    boundary.comments = vec![("terminal-q".into(), 0)];
-    let events = unheld(f.root.path(), &f.db, &f.tenure("2026-12-08T00:00:02.250Z"), vec![boundary]).unwrap();
-    assert!(events.iter().any(|event| event.body == "Question"));
-    assert!(!events.iter().any(|event| event.id.starts_with("terminal-reply-")));
-
-    let f = Fixture::new();
-    f.comment("terminal-a", "commander", "2026-12-08T00:00:00.000Z", &[]);
-    f.comment("terminal-b", "commander", "2026-12-08T00:00:00.500Z", &[]);
-    f.log("question", "2026-12-08T00:00:04.000Z");
-    let mut tenure = f.tenure("2026-12-08T00:00:00.000Z");
-    tenure.until = Some("2026-12-08T00:00:03.000Z".into());
-    let mut boundary = asked();
-    boundary.comments = vec![("terminal-q".into(), 0)];
-    let events = unheld(f.root.path(), &f.db, &tenure, vec![boundary]).unwrap();
-    assert!(events.iter().any(|event| event.body == "Question"));
-    assert!(!events.iter().any(|event| event.id.starts_with("terminal-reply-")));
+    for (since, until, answer_at) in [
+        ("2026-12-08T00:00:02.250Z", None, "2026-12-08T00:00:02.000Z"),
+        ("2026-12-08T00:00:00.000Z", Some("2026-12-08T00:00:03.000Z"), "2026-12-08T00:00:04.000Z"),
+    ] {
+        let f = Fixture::new();
+        f.log("question", answer_at);
+        let mut tenure = f.tenure(since);
+        tenure.until = until.map(str::to_owned);
+        let mut boundary = asked();
+        boundary.comments = vec![("terminal-q".into(), 0)];
+        let events = unheld(f.root.path(), &f.db, &tenure, vec![boundary]).unwrap();
+        assert!(events.iter().any(|event| event.body == "Question"));
+        assert!(!events.iter().any(|event| event.id.starts_with("terminal-reply-")));
+    }
 }
 
 #[rustfmt::skip]

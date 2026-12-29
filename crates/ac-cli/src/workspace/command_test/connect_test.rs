@@ -117,9 +117,15 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     w.start();
     copied(&w, &first, "Asked at the end");
     assert!(!w.show()["owed_replies"].to_string().contains(&first));
+    let session = route(&w, &first)["session"].as_str().unwrap().to_owned();
     leave(&w, "leave-one", &first);
     let waiting = left_for_main(&w, &first);
     assert!(waiting.contains("Asked at the end") && !waiting.contains("From the page"), "{waiting}");
+    log.extend([answered("Answered after leaving"), typed("In the gap"), answered("Gap answer")]);
+    w.apply("ordinary", "commander", assign(&w, &first, &session));
+    sent(&stand, "Old answer");
+    log.push(typed("While only assigned"));
+    leave(&w, "leave-ordinary", &first);
 
     let legacy = talk(&w, "Legacy talk");
     let view = w.show();
@@ -133,6 +139,10 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     import(&w, &log);
     w.start();
     copied(&w, &legacy, "Shared R");
+    let first_bodies = bodies(&w, &first);
+    for outside in ["Answered after leaving", "In the gap", "Gap answer", "While only assigned", "Queued B", "Shared R"] {
+        assert!(!first_bodies.iter().any(|body| body == outside), "{first_bodies:?}");
+    }
     let view = w.show();
     let said_id = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
     let (page_p, legacy_b, legacy_r) = (said_id("Page P"), said_id("Queued B"), said_id("Shared R"));
@@ -174,6 +184,27 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     w.stop();
     w.start();
     assert_eq!(pending_for(&w, &legacy), json!([]));
+
+    assert_eq!(connect(&w, "reconnect-legacy", &legacy, HAND).0, 200);
+    w.apply("amend-recovered-page", "commander", amend(&legacy, &page_p, "Page P amended after answer"));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source=?1 AND kind='answered'", [&page_p]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source')=?1)", [&page_p]).unwrap();
+    drop(db);
+    w.stop();
+    w.start();
+    log.extend([typed("Recovery probe"), answered("Recovery probe answer")]);
+    import(&w, &log);
+    copied(&w, &legacy, "Recovery probe answer");
+    let view = w.show_in_view("commander", "first");
+    let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == legacy && row["text"] == text).unwrap()["answer"]["id"].as_str().map(str::to_owned);
+    assert_eq!((answer("Page P amended after answer"), answer("Queued B")), (None, Some(legacy_r.clone())));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let links: i64 = db.query_row("SELECT COUNT(*) FROM workspace_message_outcomes WHERE source=?1 AND reference=?2", [&page_p, &legacy_r], |r| r.get(0)).unwrap();
+    assert_eq!(links, 0);
+    drop(db);
+    leave(&w, "leave-reconnected-legacy", &legacy);
 
     let control = talk(&w, "Control talk");
     page(&w, &control, "Control page");
