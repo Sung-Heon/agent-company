@@ -1,23 +1,16 @@
 use super::*;
-use crate::{conversation::found, fixture::{amend, claude_answered, import_claude_named, claude_queued, claude_typed}};
+use crate::{conversation::{found, thread as route}, fixture::{amend, claude_answered, import_claude_named, claude_queued, claude_spoken, claude_typed}};
 
 const HAND: &str = "thread-by-hand";
 
-fn call(w: &Workspace, actor: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+fn post(w: &Workspace, actor: &str, path: &str, body: Value) -> (u16, Value) {
     let (url, key) = (format!("{}/api/{path}", w.endpoint), w.authorization(actor));
-    let mut response = match body {
-        Some(body) => w.http.post(url).header("Authorization", key).send_json(body),
-        None => w.http.get(url).header("Authorization", key).call(),
-    }.unwrap();
+    let mut response = w.http.post(url).header("Authorization", key).send_json(body).unwrap();
     (response.status().as_u16(), response.body_mut().read_json().unwrap())
 }
 
 fn connect(w: &Workspace, key: &str, thread: &str, provider: &str) -> (u16, Value) {
-    call(w, "commander", "connect", Some(json!({"key":key,"thread":thread,"pane":"%1","provider_session":provider})))
-}
-
-fn route(w: &Workspace, id: &str) -> Value {
-    found(&w.show(), "threads", "id", id).clone()
+    post(w, "commander", "connect", json!({"key":key,"thread":thread,"pane":"%1","provider_session":provider}))
 }
 
 fn leave(w: &Workspace, key: &str, id: &str) {
@@ -27,8 +20,7 @@ fn leave(w: &Workspace, key: &str, id: &str) {
 
 fn now() -> String {
     std::thread::sleep(Duration::from_millis(5));
-    let db = rusqlite::Connection::open_in_memory().unwrap();
-    let at = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| row.get(0)).unwrap();
+    let at = claude_spoken(0);
     std::thread::sleep(Duration::from_millis(5));
     at
 }
@@ -86,10 +78,6 @@ fn sent(stand: &Overlord, text: &str) -> String {
     post["text"].as_str().unwrap().to_owned()
 }
 
-fn left_for_main(w: &Workspace, thread: &str) -> String {
-    found(&w.show()["delivery"], "pending", "thread", thread)["messages"].to_string()
-}
-
 fn pending_for(w: &Workspace, thread: &str) -> Value {
     w.show()["delivery"]["pending"].as_array().unwrap().iter()
         .find(|row| row["thread"] == thread && row["session"] == "main")
@@ -100,9 +88,7 @@ fn pending_for(w: &Workspace, thread: &str) -> Value {
 fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_its_conversation() {
     let (mut w, stand) = hand_opened();
     let first = talk(&w, "First talk");
-    let view = w.show();
-    let read = found(&view, "comments", "id", "First-talk");
-    w.apply("heard-First-talk", "main", json!({"operation":"acknowledge","thread":first,"comment":"First-talk","digest":read["source"]["snapshot"]}));
+    w.read_message("main", "First-talk", "First talk");
     w.apply("old", "main", json!({"operation":"comment","thread":first,"body":"Old answer"}));
     let mut log = vec![typed("Before"), answered("Before answer"), typed("Asked before")];
     assert_eq!(connect(&w, "one", &first, HAND).0, 200);
@@ -119,7 +105,7 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert!(!w.show()["owed_replies"].to_string().contains(&first));
     let session = route(&w, &first)["session"].as_str().unwrap().to_owned();
     leave(&w, "leave-one", &first);
-    let waiting = left_for_main(&w, &first);
+    let waiting = pending_for(&w, &first).to_string();
     assert!(waiting.contains("Asked at the end") && !waiting.contains("From the page"), "{waiting}");
     log.extend([answered("Answered after leaving"), typed("In the gap"), answered("Gap answer")]);
     w.apply("ordinary", "commander", assign(&w, &first, &session));
@@ -128,9 +114,7 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     leave(&w, "leave-ordinary", &first);
 
     let legacy = talk(&w, "Legacy talk");
-    let view = w.show();
-    let read = found(&view, "comments", "id", "Legacy-talk");
-    w.apply("heard-Legacy-talk", "main", json!({"operation":"acknowledge","thread":legacy,"comment":"Legacy-talk","digest":read["source"]["snapshot"]}));
+    w.read_message("main", "Legacy-talk", "Legacy talk");
     assert_eq!(connect(&w, "five", &legacy, HAND).0, 200);
     page(&w, &legacy, "Page P");
     let envelope = sent(&stand, "Page P");
@@ -157,6 +141,8 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source') IN (?1,?2))", [&page_p, &legacy_b]).unwrap();
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)", rusqlite::params![&legacy_r, &legacy, &legacy_b]).unwrap();
     drop(db);
+    let answer = |view: &Value, thread: &str, text: &str| view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == thread && row["text"] == text).unwrap()["answer"].clone();
     for _ in 0..2 {
         w.stop();
         w.start();
@@ -166,9 +152,8 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
             linked.then_some(())
         });
         let view = w.show_in_view("commander", "first");
-        let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
-            .find(|row| row["thread"] == legacy && row["text"] == text).unwrap()["answer"]["id"].clone();
-        assert_eq!((answer("Page P"), answer("Queued B")), (json!(legacy_r), json!(legacy_r)));
+        assert_eq!(answer(&view, &legacy, "Page P")["id"], legacy_r);
+        assert_eq!(answer(&view, &legacy, "Queued B")["id"], legacy_r);
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         let current: (String, String) = db.query_row("SELECT source,digest FROM workspace_comments WHERE id=?1", [&legacy_r], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(current, (old_source.clone(), old_digest.clone()));
@@ -197,9 +182,8 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     import(&w, &log);
     copied(&w, &legacy, "Recovery probe answer");
     let view = w.show_in_view("commander", "first");
-    let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
-        .find(|row| row["thread"] == legacy && row["text"] == text).unwrap()["answer"]["id"].as_str().map(str::to_owned);
-    assert_eq!((answer("Page P amended after answer"), answer("Queued B")), (None, Some(legacy_r.clone())));
+    assert_eq!(answer(&view, &legacy, "Page P amended after answer"), Value::Null);
+    assert_eq!(answer(&view, &legacy, "Queued B")["id"], legacy_r);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let links: i64 = db.query_row("SELECT COUNT(*) FROM workspace_message_outcomes WHERE source=?1 AND reference=?2", [&page_p, &legacy_r], |r| r.get(0)).unwrap();
     assert_eq!(links, 0);
@@ -218,9 +202,8 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     copied(&w, &control, "Control answer");
     let view = w.show_in_view("commander", "first");
     let control_r = found(&w.show(), "comments", "body", "Control answer")["id"].as_str().unwrap().to_owned();
-    let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
-        .find(|row| row["thread"] == control && row["text"] == text).unwrap()["answer"]["id"].clone();
-    assert_eq!((answer("Control page amended"), answer("Control B")), (json!(control_r), json!(control_r)));
+    assert_eq!(answer(&view, &control, "Control page amended")["id"], control_r);
+    assert_eq!(answer(&view, &control, "Control B")["id"], control_r);
     leave(&w, "leave-control", &control);
     assert_eq!(pending_for(&w, &control), json!([]));
     assert_eq!(connect(&w, "seven", &control, HAND).0, 200);
@@ -232,9 +215,7 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["body"], json!("Control page redelivered"));
     let view = w.show_in_view("commander", "first");
-    let answer = view["recent"]["said"].as_array().unwrap().iter()
-        .find(|row| row["thread"] == control && row["text"] == "Control page redelivered").unwrap()["answer"].clone();
-    assert_eq!(answer, Value::Null);
+    assert_eq!(answer(&view, &control, "Control page redelivered"), Value::Null);
 }
 
 #[test]
@@ -246,7 +227,7 @@ fn disconnecting_waits_for_text_being_typed_and_nothing_is_typed_after_it() {
     assert_eq!(connect(&w, "one", &thread, HAND).0, 200);
     let session = route(&w, &thread)["session"].as_str().unwrap().to_owned();
     w.issue_key(&session);
-    let claim = call(&w, &session, "hook-claims", Some(json!({"session":HAND})));
+    let claim = post(&w, &session, "hook-claims", json!({"session":HAND}));
     assert_eq!(claim, (200, json!({"text":null})), "a hook that asks anyway gets nothing");
     stand.rounds();
     assert!(!w.directory.path().join("run/agent-company/pending").join(HAND).exists(), "a hook hands it nothing");
@@ -274,7 +255,7 @@ fn disconnecting_waits_for_text_being_typed_and_nothing_is_typed_after_it() {
 fn a_terminal_with_another_role_cannot_connect_and_a_connected_one_takes_no_other_role() {
     let (w, stand) = hand_opened();
     let (thread, other) = (talk(&w, "Talk"), talk(&w, "Other"));
-    let (_, listed) = call(&w, "commander", &format!("connect?thread={thread}"), None);
+    let listed = w.read("commander", &format!("connect?thread={thread}"), &[]);
     let why: Vec<&str> = listed["panes"].as_array().unwrap().iter().map(|one| one["obstacle"].as_str().unwrap_or_default()).collect();
     assert!(matches!(why[..], ["", shared, agy, main] if shared.contains("does not say for certain") && agy.contains("cannot type into agy") && main.contains("main's own session")), "{listed}");
     let refused = |key: &str, thread: &str, provider: &str, why: &str| {
@@ -297,7 +278,7 @@ fn a_terminal_with_another_role_cannot_connect_and_a_connected_one_takes_no_othe
         ("discuss", json!({"operation":"discuss","target":{"kind":"main"},"body":"New talk","session":session})),
     ];
     for (key, command) in &roles {
-        let (status, body) = call(&w, "commander", "commands", Some(json!({"key":key,"command":command})));
+        let (status, body) = post(&w, "commander", "commands", json!({"key":key,"command":command}));
         assert!(status == 409 && body["error"].as_str().unwrap().contains("disconnect it first"), "{key}: {status} {body}");
     }
     leave(&w, "leave", &thread);
