@@ -112,27 +112,28 @@ fn owner_with(cli: &str, observe: &dyn Observe) -> Result<String> {
     ))
 }
 
+fn identity(owner: &str) -> Result<(&str, u64, bool)> {
+    let mut parts = owner.trim_start_matches("cron2-").split(':');
+    let boot = parts.next().ok_or("Cron owner has no boot identity")?;
+    let start: u64 = parts
+        .next()
+        .ok_or("Cron owner has no start time")?
+        .parse()?;
+    let cli = parts.next().filter(|part| !part.is_empty());
+    let _nonce = parts.next();
+    let named_cli = cli.is_some() && parts.next().is_none();
+    Ok((boot, start, named_cli))
+}
+
 pub(super) fn starting(
     tree: &Path,
     token: &str,
     owner: &str,
-    handed: (&str, &str, &str),
+    handed: Option<(&str, &str, &str)>,
     before: &[String],
     log: &Path,
 ) -> Result<()> {
-    starting_with(tree, token, owner, (Some(handed), before), log, &Host)
-}
-
-fn starting_with(
-    tree: &Path,
-    token: &str,
-    owner: &str,
-    (handed, before): (Option<(&str, &str, &str)>, &[String]),
-    log: &Path,
-    observe: &dyn Observe,
-) -> Result<()> {
-    let boot = observe.boot()?;
-    let start = observe.start()?;
+    let (boot, start, _) = identity(owner)?;
     let path = wake_files::marker(tree)?;
     let group = wake_files::group_file(tree)?;
     if group.exists()
@@ -327,15 +328,7 @@ fn turn(slot: &Value) -> Result<Turn<'_>> {
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
     let path = wake_files::marker(tree)?;
-    let mut parts = owner.trim_start_matches("cron2-").split(':');
-    let boot = parts.next().ok_or("Cron owner has no boot identity")?;
-    let start: u64 = parts
-        .next()
-        .ok_or("Cron owner has no start time")?
-        .parse()?;
-    let cli = parts.next().filter(|part| !part.is_empty());
-    let _nonce = parts.next();
-    let named_cli = cli.is_some() && parts.next().is_none();
+    let (boot, start, named_cli) = identity(owner)?;
     let record: Option<Value> = match fs::read(&path) {
         Ok(bytes) => Some(serde_json::from_slice(&bytes)?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,

@@ -182,10 +182,12 @@ pub(super) fn take(
     let taken: Task =
         crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
     if let Some(commit) = taken.saved_commit() {
-        result["continues_commit"] = commit.into();
         result["continues"] = crate::workspace::worker::continue_from(commit).into();
     }
-    if route.reroute || route.resume {
+    if route.reroute
+        || route.resume
+        || company_work(&authority::held_by(db, &request.actor)?, &request.actor)
+    {
         threads::route(db, task, Some(&request.actor))?;
     }
     crate::workspace::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;

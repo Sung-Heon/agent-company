@@ -162,11 +162,17 @@ fn a_return_read_before_the_same_session_took_the_work_again_is_refused_while_it
     w.apply("reject", "commander", json!({"operation":"assess","task":task,"expected":expected(),"report":"ws-first-report","verdict":"reject","summary":"Not yet","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
     let again = take("second-take");
     let now = thread(&w, task);
-    assert_eq!(now["generation"], read["generation"], "the take keeps it");
+    assert_ne!(now["generation"], read["generation"]);
+    let mut current = give_back.clone();
+    current["generation"] = now["generation"].clone();
+    w.reject("live-return", "worker-a", current.clone());
     w.reject("stale-return", "worker-a", give_back.clone());
     assert_eq!(thread(&w, task)["session"], "worker-a");
+    w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":expected(),"sortie":again,"reason":"Need reply","resume_when":"Answered","uncertain":false}));
+    w.reject("late-return", "worker-a", give_back);
+    assert_eq!(thread(&w, task)["session"], "worker-a");
     report("second-report", &again);
-    w.apply("return", "worker-a", give_back);
+    w.apply("return", "worker-a", current);
 }
 
 #[cfg(target_os = "linux")]

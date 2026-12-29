@@ -317,7 +317,8 @@ The CLI works on the returned sortie without another take.
 Every take reads [the saved commit](../../../ac-journal/src/journal/types.rs) from the latest wait or report that names one since the last acceptance.
 A released wait, an answer, a repair, a rejection, a new assignment and a revision preserve that starting point.
 The task view shows it as `continues`.
-The successful [take receipt](../../../ac-cli/src/workspace/operations/take.rs) supplies `continues` instructions and `continues_commit` for the wake's [prompt](cron_work.rs#prompt).
+A [company take](../../../ac-cli/src/workspace/operations/take.rs) advances the conversation generation even for the same session, so an older return cannot detach a later wait.
+After receiving the sortie ID the wake rereads current ownership, authority and the saved commit for the [prompt](cron_work.rs#prompt).
 A replayed reservation carries no checkout instruction.
 The member fetches the saved commit and waits with an explanation if origin lacks it.
 A wake may use the handoff branch tip only when it contains the saved commit.

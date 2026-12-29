@@ -286,12 +286,10 @@ pub(super) fn tick(
     let mut live = continuable(&recovery, &now);
     live.retain(|s| stopped.iter().any(|prior| prior.sortie == s.sortie));
     let free = recovery.free(&now);
-    let candidate = super::cron_work::candidates(&free).next();
-    let continued = at_cursor(&live, cursor, tasks > 0 && candidate.is_some());
-    if continued.is_none() && tasks == 0 {
-        slots::release(token, false)?;
-        return Ok(refused(&admission, "idle", None));
-    }
+    let candidate = super::cron_work::candidates(&free)
+        .next()
+        .filter(|_| tasks > 0);
+    let continued = at_cursor(&live, cursor, candidate.is_some());
     let fresh = super::admission::quotas(base_url.as_deref());
     let (admitted, account, secret) = match gate(Ok(&now), cli, &fresh) {
         Ok(ready) => ready,
@@ -302,26 +300,20 @@ pub(super) fn tick(
     };
     let tree = Path::new(field("tree")?);
     let actor = now["actor"].as_str().ok_or("Missing wake actor")?;
-    let taken = if continued.is_some() {
-        None
-    } else {
-        match super::cron_work::take(&owner, actor, endpoint, &key, candidate) {
-            Ok(taken) => taken,
+    let handed = match (continued, candidate) {
+        (Some(task), _) => task.clone(),
+        (None, Some(row)) => match super::cron_work::take(&owner, actor, endpoint, &key, row) {
+            Ok(task) => task,
             Err(error) => {
                 let mut result = refused(&admission, "take_failed", Some(error.to_string()));
                 result["released"] = slots::release(token, false).is_ok().into();
                 return Ok(result);
             }
+        },
+        _ => {
+            slots::release(token, false)?;
+            return Ok(refused(&admission, "idle", None));
         }
-    };
-    let Some(handed) = taken.as_ref().or(continued) else {
-        let mut result = refused(
-            &admission,
-            "idle",
-            Some("no takeable candidate after the take read".into()),
-        );
-        result["released"] = slots::release(token, false).is_ok().into();
-        return Ok(result);
     };
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -332,7 +324,7 @@ pub(super) fn tick(
         endpoint,
         key: &key,
         scratch: field("scratch")?,
-        stopped: handed,
+        stopped: &handed,
         not_now: &not_now,
     });
     let mut os_argv: Vec<std::ffi::OsString> = argv(&admitted, &prompt)
@@ -349,14 +341,14 @@ pub(super) fn tick(
         &mut command,
     )?;
     let mut before = super::cron_work::sorties(&now);
-    if let Some(taken) = &taken {
-        before.push(taken.sortie.clone());
+    if continued.is_none() {
+        before.push(handed.sortie.clone());
     }
     super::cron_recovery::starting(
         tree,
         token,
         &owner,
-        (&handed.task, &handed.sortie, actor),
+        Some((&handed.task, &handed.sortie, actor)),
         &before,
         &log,
     )?;

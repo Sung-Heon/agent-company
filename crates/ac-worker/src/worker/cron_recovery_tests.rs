@@ -10,15 +10,7 @@ fn begin(root: &Path, marked: bool) -> (std::path::PathBuf, String) {
     let tree = std::path::PathBuf::from(claim["tree"].as_str().unwrap());
     let token = claim["token"].as_str().unwrap().to_owned();
     if marked {
-        starting_with(
-            &tree,
-            &token,
-            &owner,
-            (None, &[]),
-            Path::new("/dev/null"),
-            &Host,
-        )
-        .unwrap();
+        starting(&tree, &token, &owner, None, &[], Path::new("/dev/null")).unwrap();
     }
     (tree, token)
 }
@@ -70,15 +62,7 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting_with(
-            tree,
-            token,
-            &owner,
-            (None, &[]),
-            Path::new("/dev/null"),
-            &Fixed,
-        )
-        .unwrap();
+        starting(tree, token, &owner, None, &[], Path::new("/dev/null")).unwrap();
         let mut child = sleeper("60");
         spawned(tree, child.id()).unwrap();
         let marker = wake_files::marker(tree).unwrap();
@@ -209,6 +193,17 @@ fn subprocess_helper() {
             Disposition::Released { saved: Some(_) }
         ));
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
+        let (tree, token) = begin(&root, true);
+        spawned(&tree, i32::MAX as u32).unwrap();
+        crate::test_child::repository(&tree);
+        let nested = tree.join("repo");
+        let head = || slots::line(&nested, &["rev-parse", "HEAD"]).unwrap();
+        let saved = head();
+        for _ in 0..2 {
+            assert!(matches!(settle(&token).unwrap(), Disposition::Kept(_)));
+            assert_eq!(head(), saved);
+            assert_held();
+        }
         return;
     }
     if mode != "recover" {
@@ -295,7 +290,7 @@ fn a_surviving_child_holds_the_slot_until_exit_and_dirty_work_is_saved_before_re
     run("start");
     run("live-group");
     std::thread::sleep(std::time::Duration::from_secs(4));
-    for mode in ["recover", "dirty", "starting", "unmarked"] {
+    for mode in ["recover", "starting", "unmarked", "dirty"] {
         run(mode);
     }
 }

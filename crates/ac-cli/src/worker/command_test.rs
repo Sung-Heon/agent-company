@@ -30,6 +30,7 @@ fn board(ready: usize) -> Vec<u8> {
 
 fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
     let mut taken = BTreeMap::new();
+    let mut latest = None;
     listen(move |n, head, sent| {
         let snapshot = body(n);
         if head.starts_with("post ") && head.contains("/commands") {
@@ -39,10 +40,11 @@ fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
             }
             let task = request["command"]["task"].as_str().unwrap();
             let sortie = format!("ws-{}", request["key"].as_str().unwrap());
+            latest = Some(task.to_owned());
             assert!(taken.insert(task.to_owned(), sortie.clone()).is_none());
             return serde_json::to_vec(&json!({"result":{"key":sortie}})).unwrap();
         }
-        as_wake(&snapshot, &taken)
+        as_wake(&snapshot, &taken, latest.take())
     })
 }
 
@@ -89,10 +91,15 @@ fn listen(mut body: impl FnMut(usize, &str, &[u8]) -> Vec<u8> + Send + 'static) 
     port
 }
 
-fn as_wake(body: &[u8], taken: &BTreeMap<String, String>) -> Vec<u8> {
+fn as_wake(body: &[u8], taken: &BTreeMap<String, String>, latest: Option<String>) -> Vec<u8> {
     let mut view: Value = serde_json::from_slice(body).unwrap();
     for (task, sortie) in taken {
-        let mut now = waiting(task, sortie, &json!([]), true);
+        let claimed = latest.as_ref() == Some(task);
+        let mut now = waiting(task, sortie, &json!([]), !claimed);
+        if claimed {
+            now["selection"][0]["phase"] = "running".into();
+            now["journal"]["tasks"][0]["state"]["phase"] = "running".into();
+        }
         let rows = view["selection"].as_array_mut().unwrap();
         let row = rows.iter_mut().find(|row| row["task"] == *task).unwrap();
         *row = now["selection"][0].take();

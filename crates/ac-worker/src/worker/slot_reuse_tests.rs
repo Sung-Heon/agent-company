@@ -36,7 +36,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
                 tree,
                 token,
                 &cron,
-                (task, sortie, "cron"),
+                Some((task, sortie, "cron")),
                 &[],
                 Path::new("/dev/null"),
             )
@@ -51,7 +51,8 @@ fn a_reused_slot_shows_only_its_present_claim() {
         assert!(covers("old", "s1"));
         assert!(!covers("old", "s2"));
         assert!(holdings::hold(&held(), "old", None).is_none());
-        assert!(!holdings::already_held(&held(), "old", true));
+        assert!(holdings::already_held(&held(), "old", Some("s1")));
+        assert!(!holdings::already_held(&held(), "old", Some("s2")));
         let row = member();
         assert_eq!(row.agent.as_deref(), Some(cli));
         assert_eq!(
@@ -61,7 +62,8 @@ fn a_reused_slot_shows_only_its_present_claim() {
         );
         slots::release(&token, true).unwrap();
         let stale = token;
-        let (_, token) = claim("window");
+        let (_, token) = claim(&format!("{}1", holdings::prefix("new")));
+        assert!(holdings::already_held(&held(), "new", None));
         std::fs::write(tree.join("new-work"), "keep this").unwrap();
         assert!(slots::release_preserving(&stale, "old").is_err());
         assert_eq!(slots::uncommitted(&tree).unwrap(), "?? new-work");
@@ -82,9 +84,8 @@ fn a_reused_slot_shows_only_its_present_claim() {
             json!({"task":"new","pid":i32::MAX}).to_string(),
         )
         .unwrap();
-        assert_eq!(tasks(), [None], "a dead pane process holds nothing");
-        let cleanup = holdings::in_slots(&slots::list().unwrap(), true).unwrap();
-        assert_eq!(cleanup[0].task, some("new"));
+        assert!(!holdings::already_held(&held(), "new", None));
+        assert_eq!(held()[0].task, some("new"));
         slots::release(&token, true).unwrap();
         let (_, token) = claim(&cron);
         assert_eq!(

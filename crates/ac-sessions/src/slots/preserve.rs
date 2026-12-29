@@ -11,7 +11,17 @@ pub(super) fn preserve(tree: &Path, name: &str) -> Result<String> {
         .as_nanos();
     let label = name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
     let branch = format!("saved/{label}-{stamp}");
-    let index = git(tree, &["write-tree"])?;
+    let snapshot = || -> Result<_> {
+        let tracked = git(tree, &["ls-files", "--stage", "-z"])?;
+        if tracked
+            .split(|b| *b == 0)
+            .any(|e| e.starts_with(b"160000 "))
+        {
+            return Err("Keep the slot to preserve a nested repository".into());
+        }
+        git(tree, &["write-tree"])
+    };
+    let index = snapshot()?;
     let head = git(tree, &["rev-parse", "HEAD^{tree}"])?;
     let local = |args: &[&str]| {
         let config = [
@@ -31,7 +41,7 @@ pub(super) fn preserve(tree: &Path, name: &str) -> Result<String> {
         commit()?;
     }
     git(tree, &["add", "-A", "--", ".", ":(exclude).worker"])?;
-    if index == head || git(tree, &["write-tree"])? != index {
+    if snapshot()? != index || index == head {
         commit()?;
     }
     Ok(branch)

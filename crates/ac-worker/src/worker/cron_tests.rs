@@ -56,20 +56,9 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
 #[test]
 fn the_cursor_rotates_stopped_work_even_with_one_cli() {
     let stopped = ["a", "b", "c"];
-    let seen: Vec<_> = (0..6)
-        .map(|cursor| at_cursor(&stopped, cursor, false))
-        .collect();
-    assert_eq!(
-        seen,
-        [
-            Some(&"a"),
-            Some(&"b"),
-            Some(&"c"),
-            Some(&"a"),
-            Some(&"b"),
-            Some(&"c")
-        ]
-    );
+    for (cursor, expected) in stopped.iter().cycle().take(6).enumerate() {
+        assert_eq!(at_cursor(&stopped, cursor, false), Some(expected));
+    }
     assert_eq!(at_cursor::<&str>(&[], 3, false), None);
     assert_eq!(at_cursor(&stopped, 3, true), None);
     assert_eq!(at_cursor(&stopped, 4, true), Some(&"a"));
@@ -265,10 +254,23 @@ fn a_typed_limit_pauses_only_its_own_allowance_group() {
     assert!(paused("claude-x", until - 1));
     assert!(!paused("gemini-x", until - 1));
     assert!(!paused("claude-x", until));
-    let candidates = ["agy", "claude"];
-    let usable = |cli: &str| {
-        !super::super::cron_limit::limited(dir.path(), cli, Some("claude-x"), until - 1)
+    use crate::worker::{
+        admission::{admit, apply_pauses},
+        rotation_generated::{Allowance, Switch},
     };
+    let models = ["claude-x".to_owned(), "gemini-x".to_owned()];
+    let mut left = [Allowance::Left; 2];
+    apply_pauses(&models, &mut left, |model| {
+        limited(dir.path(), "agy", model, until - 1)
+    });
+    assert_eq!(
+        admit("agy", Switch::On, &models, &left).unwrap().model(),
+        Some("gemini-x")
+    );
+    let candidates = ["agy", "claude"];
+    let usable = |cli: &str| !limited(dir.path(), cli, Some("claude-x"), until - 1);
     assert_eq!(choose(&candidates, 0, usable), Some((1, "claude")));
     assert_eq!(choose(&candidates[..1], 0, usable), None);
+    let end = record(dir.path(), "claude", Some("sonnet"), &log).unwrap();
+    assert!(limited(dir.path(), "claude", Some("opus"), end - 1));
 }

@@ -346,9 +346,10 @@ fn start(
         let choice = offers.iter().find(|row| {
             let path = row["repository"].as_str().and_then(|slug| mapped.get(slug));
             let available = path.is_some_and(|path| path.is_dir());
+            let sortie = row["current_sortie"].as_str();
             let held = row["task"]
                 .as_str()
-                .is_none_or(|id| holdings::already_held(&local, id, true));
+                .is_none_or(|id| holdings::already_held(&local, id, sortie));
             reason = rules::peer_pick(available, held, blocked.is_some());
             if reason == rules::PeerPick::Held {
                 blocked.get_or_insert(&row["task"]);
@@ -396,7 +397,7 @@ fn start(
             "says":format!("Look: a slot is held for {name} without its start record")}));
     }
     let task = reply["task"].as_str().unwrap_or_default();
-    if holdings::already_held(&holding, task, true) {
+    if holdings::already_held(&holding, task, reply["current_sortie"].as_str()) {
         // The controller finished an earlier worker of TASK whose slot this peer still holds,
         // as after a lost finish reply: a second slot for one task waits for that one's release.
         return Ok(json!({"act":"look","name":name,"task":task,

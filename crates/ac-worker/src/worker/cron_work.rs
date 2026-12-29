@@ -215,11 +215,8 @@ pub(super) fn take(
     actor: &str,
     endpoint: &str,
     key: &Path,
-    row: Option<&Value>,
-) -> Result<Option<Stopped>> {
-    let Some(row) = row else {
-        return Ok(None);
-    };
+    row: &Value,
+) -> Result<Stopped> {
     let task = row["task"].as_str().ok_or("Selection row has no task")?;
     let expected = &row["expected"];
     if !expected.is_object() {
@@ -231,21 +228,19 @@ pub(super) fn take(
         "command":{"operation":"take","task":task,"expected":expected}});
     let credential = key.to_str().ok_or("Invalid credential path")?;
     let receipt = super::wake_files::apply_as(Some(owner), endpoint, credential, None, &request)?;
-    let result = &receipt["result"];
-    let sortie = result["key"].as_str().ok_or("Take receipt has no sortie")?;
-    let continues = result["continues_commit"]
+    let sortie = receipt["result"]["key"]
         .as_str()
-        .filter(|id| !id.trim().is_empty());
-    if !result["continues"].is_null() && continues.is_none() {
-        return Err("Take receipt lacks the saved commit. Update the server.".into());
-    }
-    Ok(Some(Stopped {
-        task: task.to_owned(),
-        sortie: sortie.to_owned(),
-        handoff: super::handoff_branch(actor, task),
-        fresh: true,
-        continues: continues.map(str::to_owned),
-    }))
+        .ok_or("Take receipt has no sortie")?;
+    let now = crate::next_work::cron_call(endpoint, key)?;
+    stopped(&now)
+        .into_iter()
+        .find(|s| {
+            now["actor"] == actor
+                && s.task == task
+                && s.sortie == sortie
+                && rows(&now["selection"]).any(|r| r["task"] == task && r["phase"] == "running")
+        })
+        .ok_or_else(|| "Take is no longer current".into())
 }
 
 pub(super) fn ready(board: &Value) -> (usize, Vec<String>) {
@@ -307,31 +302,40 @@ mod tests {
         crate::test_child::in_a_child(|root| {
             let key = root.join("w.key");
             std::fs::write(&key, "w:secret").unwrap();
-            let mut receipt = json!({"result":{"key":"ws-sortie","continues":"fetch saved"}});
-            let incomplete = receipt.to_string();
-            receipt["result"]["continues_commit"] = json!("saved");
+            let receipt = json!({"result":{"key":"ws-sortie"}}).to_string();
+            let wake = |sortie| {
+                json!({"actor":"cron","view":"wake",
+                "selection":[{"task":"ws-t","phase":"running","route":"mine","candidate":false,"blocked":[{"code":"phase"}]}],
+                "own":{"tasks":[{"id":"ws-t","state":{"phase":"running"},"continues":"saved","current_sortie":sortie,"sorties":[{"id":sortie,"owner":"cron"}]}],
+                    "threads":[{"id":"ws-t","generation":3,"session":"cron","target":{"kind":"task","id":"ws-t"}}]}}).to_string()
+            };
             let (base, requests) = crate::test_http::serve(vec![
                 (500, "no".into()),
-                (200, receipt.to_string()),
-                (200, incomplete),
+                (200, receipt.clone()),
+                (200, wake("ws-sortie")),
+                (200, receipt),
+                (200, wake("newer")),
             ]);
             let endpoint = format!("{base}/agent-company");
             let row = json!({"task":"ws-t","expected":{"mission_revision":1,"revision":1,"generation":1},"continues":"stale"});
             let owner = "cron2-b:1:test";
-            let attempt = |candidate| take(owner, "cron", &endpoint, &key, candidate);
-            assert!(attempt(None).unwrap().is_none());
-            assert!(attempt(Some(&row)).is_err());
-            let taken = attempt(Some(&row)).unwrap().unwrap();
+            let attempt = || take(owner, "cron", &endpoint, &key, &row);
+            assert!(attempt().is_err());
+            let taken = attempt().unwrap();
             assert_eq!(taken.sortie, "ws-sortie");
             assert_eq!(taken.continues.as_deref(), Some("saved"));
-            let error = take("other", "cron", &endpoint, &key, Some(&row)).unwrap_err();
-            assert!(error.to_string().contains("lacks the saved commit"));
+            assert!(
+                attempt()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("no longer current")
+            );
             let requests = requests.lock().unwrap();
             let parse = |http: &str| {
                 let (_, body) = http.split_once("\r\n\r\n").unwrap();
                 serde_json::from_str::<Value>(body).unwrap()
             };
-            assert_eq!(requests.len(), 3);
+            assert_eq!(requests.len(), 5);
             let first = parse(&requests[0]);
             assert_eq!(first, parse(&requests[1]));
             assert_eq!(first["command"]["task"], "ws-t");

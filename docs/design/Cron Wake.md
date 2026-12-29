@@ -37,7 +37,8 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
 4. Choose an available CLI, claim a slot and read again before launch.
    Recheck admission and require a continuation to remain eligible on the same sortie.
    Otherwise, when ready work was available, use the first free candidate's `expected` basis for [take](../../crates/ac-worker/src/worker/cron_work.rs#take).
-   A failed or uncertain take starts no CLI and returns `take_failed`.
+   After a take, reread the wake view and require the same running sortie, actor, route and permission before launching.
+   A failed, superseded or uncertain take starts no CLI and returns `take_failed`.
    The next wake reads the journal to discover whether the take committed.
 5. Record the handed task, sortie, session and launch snapshot in the [slot marker](<Worker Records.md#inventory>).
    The bootstrap registers its process group before starting the CLI.

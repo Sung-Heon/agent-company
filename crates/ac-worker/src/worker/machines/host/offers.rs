@@ -42,23 +42,28 @@ fn binds_report(row: &Reservation) -> bool {
     row.expected["resume_report"].is_string() || row.expected["attempt_basis"].is_string()
 }
 
-fn matches_offer(row: &Reservation, view: &Value) -> bool {
+fn matching_task<'a>(row: &Reservation, view: &'a Value) -> Option<&'a Value> {
     let id = json!(row.task);
-    let Some(entry) = named(&view["journal"]["tasks"], "id", &id) else {
-        return false;
-    };
+    let entry = named(&view["journal"]["tasks"], "id", &id)?;
     if row.expected["attempt_basis"].is_string() && entry["state"]["phase"] != "ready" {
-        return false;
+        return None;
     }
-    named(&view["threads"], "id", &id).is_some_and(|thread| {
-        thread["generation"] == row.generation && expected(thread, entry) == row.expected
-    })
+    let thread = named(&view["threads"], "id", &id)?;
+    (thread["generation"] == row.generation && expected(thread, entry) == row.expected)
+        .then_some(entry)
 }
 
-fn held_elsewhere(root: &std::path::Path, row: &Reservation) -> Result<bool> {
+fn held_elsewhere(root: &std::path::Path, row: &Reservation, entry: &Value) -> Result<bool> {
     let mut held = holdings::held_all(root)?;
     held.retain(|hold| hold.owner != row.name);
-    Ok(holdings::already_held(&held, &row.task, true))
+    let sortie = entry["current_sortie"].as_str();
+    Ok(holdings::already_held(&held, &row.task, sortie))
+}
+
+fn include_sortie(reply: &mut Value, entry: &Value) {
+    if entry["current_sortie"].is_string() {
+        reply["current_sortie"] = entry["current_sortie"].clone();
+    }
 }
 
 /// A peer the controller's current Overlord roster lists as another machine.
@@ -92,18 +97,14 @@ impl Controller<'_> {
                         || named(&self.view["sessions"], "id", &json!(holder)).is_none()
                 }));
         }
-        if held_elsewhere(self.root, row)? {
-            return Ok(false);
-        }
         let view = client::json_call(self.endpoint, &self.key, seat::STATE, None)?;
         let (tasks, _) = seat::available(&view, &self.main, || (self.landing)(journal))?;
-        let id = json!(row.task);
-        let Some(entry) = named(&view["journal"]["tasks"], "id", &id) else {
+        let Some(entry) = matching_task(row, &view) else {
             return Ok(false);
         };
         Ok(tasks.contains(&row.task)
             && expected(thread, entry) == row.expected
-            && matches_offer(row, &view))
+            && !held_elsewhere(self.root, row, entry)?)
     }
 
     fn survey_fit(&self, survey: &Survey) -> (bool, bool) {
@@ -135,15 +136,15 @@ impl Controller<'_> {
         if named(&self.view["sessions"], "id", &json!(row.name)).is_some() {
             return Ok(json!({"act":"busy","name":row.name,"task":row.task}));
         }
-        if !matches_offer(row, &self.view) {
+        let Some(entry) = matching_task(row, &self.view) else {
             return Ok(
                 json!({"act":"idle","reason":"stale","name":row.name,"task":row.task,
                 "says":format!("Look: the task, report or route changed for {} on {}. Confirm its pane is gone before sending finish for this reservation.",row.name,row.host)}),
             );
-        }
+        };
         self.settings = seat_settings::settings(journal)?;
         let (tasks, landing) = seat::available(&self.view, &self.main, || (self.landing)(journal))?;
-        let ready = tasks.contains(&row.task) && !held_elsewhere(self.root, row)?;
+        let ready = tasks.contains(&row.task) && !held_elsewhere(self.root, row, entry)?;
         if generated::seat_act(self.settings.enabled, landing, free > 0, ready)
             != generated::SeatAct::Start
         {
@@ -191,10 +192,12 @@ impl Controller<'_> {
                 skip.push(agent);
             }
         }
-        Ok(
-            json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
-            "skip":skip,"models":self.settings.models,"tail":prompt_tail(&self.view, &row.task, &slug)}),
-        )
+        let mut reply = json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
+            "skip":skip,"models":self.settings.models,"tail":prompt_tail(&self.view, &row.task, &slug)});
+        if let Some(entry) = named(&self.view["journal"]["tasks"], "id", &json!(row.task)) {
+            include_sortie(&mut reply, entry);
+        }
+        Ok(reply)
     }
 
     fn holdings(&self, held: &[holdings::Hold], peers: &[Reservation]) -> Result<Vec<Value>> {
@@ -309,22 +312,23 @@ impl Controller<'_> {
             if nomination.is_some_and(|(c, _, _)| c["task"] != task) {
                 continue;
             }
-            if holdings::already_held(&held, &task, true) {
+            let entry =
+                named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
+            if holdings::already_held(&held, &task, entry["current_sortie"].as_str()) {
                 continue;
             }
             let thread =
                 named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
-            let entry =
-                named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
             let basis = seat::attempt_basis(entry);
             let Some((last, _)) = ledger::next_attempt(&db, &task, basis, TRIGGER)? else {
                 exhausted = true;
                 continue;
             };
             let slug = repository(&self.view, &json!(task))?;
-            let candidate = json!({"task":task,"goal":entry["mission"],"repository":slug,
+            let mut candidate = json!({"task":task,"goal":entry["mission"],"repository":slug,
                 "expected":expected(thread, entry),"route":thread["generation"],
                 "seat":self.settings.version,"last":last});
+            include_sortie(&mut candidate, entry);
             let Some((choice, repositories, _)) = nomination else {
                 offers.push(candidate);
                 continue;
