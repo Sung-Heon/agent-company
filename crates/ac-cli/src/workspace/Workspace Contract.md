@@ -295,12 +295,12 @@ Context updates preserve the target key, check the observed revision and append 
 Conversations without an explicit receiver follow main.
 Session boards address their session, and input stays visibly unassigned when no main is bound.
 
-Routing provenance is separate from session identity; historical routes are never rewritten (legacy unmarked handover notes without a recorded route read their write-time route from recorded requests without changing stored routes).
+Routing provenance is separate from session identity; historical routes are never rewritten (legacy handover notes without a recorded route determine their write-time route from history without changing stored routes).
 
 - `open` preserves the exact body and atomically creates mission, task, conversation and receipt. Delegated creation keeps it an assistant message and takes the mission's user source from the grant.
 - `discuss` opens a non-task conversation. `comment` and `acknowledge` identify `thread`, and an acknowledgement names the digest its session read. It records receipt of that text only and never lowers what it holds.
 - In a main-routed conversation another registered session may set `request_reply: true` on a comment, checked by the [rule](../../../ac-threads/src/threads/spec/Workspace.lean).
-- A `handover: true` comment is a standalone note with a nonblank body accepted only from the current main on a main-routed conversation; `main_brief.handover` shows the previous completed tenure's notes to the bound main only, falling back to its last standalone main-authored comment written on a main-routed conversation (`origin: "last"`, by write-time route) when no marked note exists.
+- A `handover: true` comment is a standalone note with a nonblank body accepted only from the current main on a main-routed conversation; `main_brief.handover` shows the previous completed tenure's notes to the bound main only, falling back to its last standalone main-authored comment written on a main-routed conversation (`origin: "last"`, by write-time route, excluding explicit `handover: false`) when no marked note exists.
 - A request stays owed across vacancy, is not owed to a sender that becomes main, and is owed again to another main. [reply obligations](../../../ac-threads/src/threads/owed.rs) name sender `actor` and receiver `session`.
 - An MCP quote or goal proposal without `request_reply` is owed the same while main-routed with a non-main author, staying unverified and never becoming a mission or approval.
 - Decisions shows a pending session goal proposal once in place of its reply card, its key reproducing the comment ID, adding no commander question and linking to its conversation.

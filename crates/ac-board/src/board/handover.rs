@@ -206,7 +206,49 @@ fn legacy_main_route(
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let returned: Vec<(String, i64)> = db
+        .prepare(
+            "SELECT session,through_sequence FROM workspace_returns
+             WHERE thread=?1 AND through_sequence<?2 ORDER BY through_sequence DESC",
+        )?
+        .query_map(params![thread, comment_sequence], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut recovered = None;
+    for (session, through) in returned {
+        if !return_row_matched(db, thread, before, &session, through)? {
+            recovered = Some((session, through));
+            break;
+        }
+    }
+    let ended = match &recovered {
+        Some((session, _)) => db
+            .query_row(
+                "SELECT MAX(w.sequence) FROM workspace_requests w
+                 JOIN workspace_threads t ON t.id=?3
+                 JOIN workspace_grants g ON g.id=?1 || '-grant'
+                 WHERE w.sequence<?2
+                   AND json_extract(g.document,'$.scope.key')=t.target_key
+                   AND json_extract(w.request,'$.command.operation')='revoke'
+                   AND json_extract(w.request,'$.command.grant')=g.id
+                   AND json_extract(w.request,'$.command.reason')='The worker session ended'",
+                params![session, before, thread],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten(),
+        None => None,
+    };
+    let mut applied_recovery = false;
     for (sequence, encoded) in events {
+        if let Some(at) = ended
+            && !applied_recovery
+            && sequence > at
+        {
+            main = true;
+            applied_recovery = true;
+        }
         let value: Value = serde_json::from_str(&encoded)?;
         match value["command"]["operation"].as_str() {
             Some("return_thread") => main = true,
@@ -230,59 +272,29 @@ fn legacy_main_route(
             _ => (),
         }
     }
-    let returned: Vec<(String, i64)> = db
-        .prepare(
-            "SELECT session,through_sequence FROM workspace_returns
-             WHERE thread=?1 AND through_sequence<?2 ORDER BY through_sequence DESC",
-        )?
-        .query_map(params![thread, comment_sequence], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut recovered = None;
-    for (session, through) in returned {
-        if !return_row_matched(db, thread, before, &session, through)? {
-            recovered = Some((session, through));
-            break;
+    if ended.is_some() {
+        if !applied_recovery {
+            main = true;
         }
-    }
-    if let Some((session, through)) = recovered {
-        let ended: Option<i64> = db
-            .query_row(
-                "SELECT MAX(sequence) FROM workspace_requests
-                 WHERE sequence<?2
-                   AND json_extract(request,'$.command.operation')='revoke'
-                   AND json_extract(request,'$.command.grant')=?1 || '-grant'
-                   AND json_extract(request,'$.command.reason')='The worker session ended'",
-                params![session, before],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        if let Some(ended) = ended {
-            if !route_request_between(db, thread, ended, before)? {
-                main = true;
-            }
-        } else {
-            let anchor: i64 = db.query_row(
-                "SELECT COALESCE(MAX(w.sequence),0) FROM workspace_comments c
-                 JOIN workspace_requests w ON w.key=c.id
-                 WHERE c.thread=?1 AND c.sequence<=?2",
-                params![thread, through],
-                |r| r.get(0),
-            )?;
-            if !route_request_between(db, thread, anchor, before)? {
-                main = true;
-            } else if !route_request_after(db, thread, before)? {
-                main = db
-                    .query_row(
-                        "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
-                        [thread],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                    .unwrap_or(false);
-            }
+    } else if let Some((_, through)) = recovered {
+        let anchor: i64 = db.query_row(
+            "SELECT COALESCE(MAX(w.sequence),0) FROM workspace_comments c
+             JOIN workspace_requests w ON w.key=c.id
+             WHERE c.thread=?1 AND c.sequence<=?2",
+            params![thread, through],
+            |r| r.get(0),
+        )?;
+        if !route_request_between(db, thread, anchor, before)? {
+            main = true;
+        } else if !route_request_after(db, thread, before)? {
+            main = db
+                .query_row(
+                    "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+                    [thread],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(false);
         }
     }
     Ok(main)

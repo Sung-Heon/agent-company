@@ -408,9 +408,14 @@ fn a_recovered_route_with_assign_and_revoke_survives_a_later_assign() {
     .unwrap();
     drop(db);
     w.apply(
+        "take-ready-after-revoke-recovery",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    w.apply(
         "legacy-after-revoke-recovery",
         "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"Legacy main note after revoke recovery."}),
+        json!({"operation":"comment","thread":thread,"body":"Legacy main note after revoke recovery and ready take."}),
     );
     forget_recorded_route(&w, "legacy-after-revoke-recovery");
     let row = w.show()["threads"]
