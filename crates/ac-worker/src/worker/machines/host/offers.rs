@@ -203,14 +203,19 @@ impl Controller<'_> {
     fn holdings(&self, held: &[holdings::Hold], peers: &[Reservation]) -> Result<Vec<Value>> {
         let confirmed = ledger::confirmed(self.root).ok_or("The start ledger is unread")?;
         let mut rows = Vec::new();
-        for holdings::Hold {
-            owner: name, task, ..
-        } in held
-        {
+        for hold in held.iter().filter(|h| h.live) {
+            let (name, task) = (&hold.owner, &hold.task);
             let row = peers.iter().find(|r| r.name == *name);
             let entry = task
                 .as_ref()
                 .and_then(|id| named(&self.view["journal"]["tasks"], "id", &json!(id)));
+            if let Some(turn) = &hold.turn
+                && !entry
+                    .and_then(|t| t["current_sortie"].as_str())
+                    .is_some_and(|s| turn.names(s))
+            {
+                continue;
+            }
             let confirmed = match row {
                 Some(peer) => peer.state == "registered",
                 None => task

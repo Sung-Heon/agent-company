@@ -216,12 +216,16 @@ fn settle_with(token: &str, observe: &dyn Observe) -> Result<Disposition> {
     }))
 }
 
+pub(super) fn cron_owner(name: &str) -> bool {
+    name.starts_with("cron2-") && name.contains(':')
+}
+
 fn cron_slots(inventory: &Value) -> Result<impl Iterator<Item = &Value>> {
     Ok(inventory["slots"]
         .as_array()
         .ok_or("Slot list is unreadable")?
         .iter()
-        .filter(|s| s["owner"].as_str().is_some_and(|o| o.starts_with("cron2-"))))
+        .filter(|s| s["owner"].as_str().is_some_and(cron_owner)))
 }
 
 pub(super) fn recover() -> Result<Recovery> {

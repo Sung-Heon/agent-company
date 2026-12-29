@@ -30,7 +30,7 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
     use super::super::cron_recovery::{Cover, Recovery};
     let board = json!({"actor":"cron","journal":{"tasks":[
         {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}
-    ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
+    ]},"threads":[{"id":"r","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
     let mut recovery = Recovery::default();
     let free = continuable(&recovery, &board);
     assert_eq!(free[0].handoff, super::super::handoff_branch("cron", "r"));

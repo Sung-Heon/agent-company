@@ -31,7 +31,7 @@ pub(super) fn tick(
     let mut problems = Vec::new();
     let mut attempted_pass = false;
     // Follow resumed workers at every phase, and finish the waiting worker before replacement.
-    for hold in &active {
+    for hold in active.iter().filter(|h| h.turn.is_none()) {
         let (owner, Some(task)) = (&hold.owner, &hold.task) else {
             continue;
         };
@@ -48,7 +48,10 @@ pub(super) fn tick(
                 key.to_str().ok_or("Invalid credential path")?,
                 owner,
             );
-            if outcome.as_ref().is_ok_and(|s| s["gone"] == true) {
+            if outcome
+                .as_ref()
+                .is_ok_and(|s| s["gone"] == true && s["status"].is_string())
+            {
                 gone.insert(owner.as_str());
             }
             match outcome {

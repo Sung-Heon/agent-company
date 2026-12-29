@@ -20,10 +20,10 @@ enum Place {
 pub(super) struct Hold {
     pub owner: String,
     pub task: Option<String>,
-    turn: Option<(String, cron_recovery::Cover)>,
+    pub turn: Option<cron_recovery::Cover>,
     since: Option<i64>,
     place: Place,
-    live: bool,
+    pub live: bool,
 }
 
 fn pane_live(files: &Path, record: &Value, panes: &[super::overlord::Pane]) -> bool {
@@ -55,10 +55,9 @@ fn in_slots(list: &Value, panes: &[super::overlord::Pane]) -> Result<Vec<Hold>> 
             continue;
         };
         let mut live = true;
-        let (task, turn, since) = if owner.starts_with("cron2-") {
+        let (task, turn, since) = if cron_recovery::cron_owner(owner) {
             match cron_recovery::holding(slot) {
-                Some((task, cover)) if cover.sortie.is_some() => (None, Some((task, cover)), None),
-                Some((task, _)) => (Some(task), None, None),
+                Some((task, cover)) => (Some(task), cover.sortie.is_some().then_some(cover), None),
                 None => (None, None, None),
             }
         } else {
@@ -120,7 +119,7 @@ pub fn held_saved(store: &Path) -> Result<Vec<HeldSince>> {
     Ok(held
         .into_iter()
         .filter(|h| h.live)
-        .map(|h| (h.owner, h.task.or(h.turn.map(|(task, _)| task)), h.since))
+        .map(|h| (h.owner, h.task, h.since))
         .collect())
 }
 
@@ -133,11 +132,12 @@ pub(super) fn already_held(held: &[Hold], task: &str, current: Option<&str>) -> 
 /// names it.
 fn holder<'a>(held: &'a [Hold], task: &str, current: Option<&str>) -> Option<&'a Hold> {
     let prefix = prefix(task);
-    held.iter().filter(|h| h.live).find(|hold| {
-        hold.owner.starts_with(&prefix)
-            || hold.task.as_deref() == Some(task)
-            || matches!((&hold.turn, current), (Some((_, c)),Some(s)) if c.names(s))
-    })
+    held.iter()
+        .filter(|h| h.live)
+        .find(|hold| match &hold.turn {
+            Some(turn) => current.is_some_and(|id| turn.names(id)),
+            None => hold.owner.starts_with(&prefix) || hold.task.as_deref() == Some(task),
+        })
 }
 
 pub fn serialize_launches(store: &Path) -> Result<FileLock> {

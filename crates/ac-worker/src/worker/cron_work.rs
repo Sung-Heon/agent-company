@@ -179,7 +179,10 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
             let id = task["id"].as_str()?;
             let sortie = task["current_sortie"].as_str()?;
             let routed = rows(&board["threads"]).any(|t| {
-                t["target"]["kind"] == "task" && t["target"]["id"] == id && t["session"] == actor
+                t["id"] == id
+                    && t["target"]["kind"] == "task"
+                    && t["target"]["id"] == id
+                    && t["session"] == actor
             });
             let unread: Vec<String> =
                 serde_json::from_value(task["unread"].clone()).unwrap_or_default();
@@ -289,7 +292,7 @@ mod tests {
             {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]},
             {"id":"w","state":{"phase":"waiting"},"current_sortie":"t","sorties":[{"id":"t","owner":"cron"}]},
             {"id":"other","state":{"phase":"running"},"current_sortie":"u","sorties":[{"id":"u","owner":"other"}]}
-        ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}]});
+        ]},"threads":[{"id":"r","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"w","target":{"kind":"task","id":"w"},"session":"cron"}]});
         let named = |b: &Value| -> Vec<String> {
             let all = stopped(b).into_iter();
             all.map(|s| format!("{} {}", s.task, s.sortie)).collect()
@@ -297,6 +300,9 @@ mod tests {
         assert_eq!(named(&b), ["r s"]);
         b["journal"]["tasks"][1]["unread"] = json!(["m1"]);
         assert_eq!(named(&b), ["r s", "w t"]);
+        b["threads"][1]["id"] = json!("side");
+        assert_eq!(named(&b), ["r s"]);
+        b["threads"][1]["id"] = json!("w");
         b["threads"][0]["session"] = json!("other");
         assert_eq!(named(&b), ["w t"]);
     }

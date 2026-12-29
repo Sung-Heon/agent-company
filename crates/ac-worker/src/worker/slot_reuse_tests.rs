@@ -53,11 +53,8 @@ fn a_reused_slot_shows_only_its_present_claim() {
         assert!(!covers("old", "s2"));
         assert!(holdings::hold(&held(), "old", None).is_none());
         assert!(holdings::already_held(&held(), "old", Some("s1")));
-        assert!(!covers("old", "s2"));
-        assert!(covers(
-            "extra",
-            &format!("ws-{}take", super::wake_files::prefix(&cron))
-        ));
+        let extra = format!("ws-{}take", super::wake_files::prefix(&cron));
+        assert!(covers("extra", &extra));
         let row = member();
         assert_eq!(row.agent.as_deref(), Some(cli));
         assert_eq!(

@@ -130,8 +130,7 @@ pub(super) fn members(base: &str, now: u64) -> Option<Vec<Member>> {
         ) else {
             continue;
         };
-        let wake = owner
-            .starts_with("cron2-")
+        let wake = super::cron_recovery::cron_owner(owner)
             .then(|| owner.split(':').nth(2).unwrap_or_default());
         let mut row = Member {
             slot: crate::slots::parse_token(token).map_or(0, |(slot, _)| slot as u64),
