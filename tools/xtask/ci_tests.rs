@@ -1,5 +1,6 @@
 use super::reuse::{suite_jobs, workflow_cases};
 use super::*;
+use crate::provenance;
 
 pub fn cases() -> Result {
     workflow_cases()?;
@@ -47,17 +48,20 @@ pub fn cases() -> Result {
     let input_merge = merge(&advanced, &input)?;
     let spec_merge = merge(&advanced, &spec)?;
     #[rustfmt::skip]
-    let full_cases = [
-        ("adr", "docs/adr/New Decision.md", "A record used by the ADR corpus"),
-        ("lookalike", "docs/design/reviews-extra/Notes.md", "unknown folder"),
-        ("data", "docs/design/reviews/index.json", "{}"),
-        ("agent", ".agents/example.yaml", "version: 1"),
-        ("workflow", ".github/workflows/verify.yml", "workflow"),
-        ("template", ".github/ISSUE_TEMPLATE/Design.md", "template"),
-    ]
-    .into_iter()
-    .map(|(name, path, content)| { let root = if name == "data" { &docs } else { &code }; git(&["checkout", "--detach", root])?; let id = commit(path, content)?; let merged = merge(&advanced, &id)?; Ok((name, id, merged)) })
-    .collect::<Result<Vec<_>>>()?;
+    let full_rows = [
+        ("adr", &code, "docs/adr/New Decision.md", "A record used by the ADR corpus"),
+        ("lookalike", &code, "docs/design/reviews-extra/Notes.md", "unknown folder"),
+        ("data", &docs, "docs/design/reviews/index.json", "{}"),
+        ("agent", &code, ".agents/example.yaml", "version: 1"),
+        ("workflow", &code, ".github/workflows/verify.yml", "workflow"),
+        ("template", &code, ".github/ISSUE_TEMPLATE/Design.md", "template"),
+    ];
+    let mut full_cases = Vec::new();
+    for (name, root, path, content) in full_rows {
+        git(&["checkout", "--detach", root])?;
+        let id = commit(path, content)?;
+        full_cases.push((name, id.clone(), merge(&advanced, &id)?));
+    }
     git(&["checkout", "--detach", &code])?;
     let mixed = commit("src/consumer.rs", "changed code")?;
     let mixed_merge = merge(&advanced, &mixed)?;
@@ -74,23 +78,23 @@ pub fn cases() -> Result {
     let pull = |draft, a: &str, b: &str, checkout: &str| {
         classify(dir, "pull_request", draft, (a, b, checkout), false, || None)
     };
-    assert_eq!(pull(true, &base, &code, &code_merge)?["run"], false);
-    assert_eq!(pull(false, &base, &code, &code_merge)?["profile"], "full");
-    assert_eq!(
-        pull(false, &advanced, &docs, &docs_merge)?["profile"],
-        "docs-only"
-    );
-    assert_eq!(
-        pull(false, &advanced, &input, &input_merge)?["profile"],
-        "full"
-    );
-    assert_eq!(
-        pull(false, &advanced, &mixed, &mixed_merge)?["profile"],
-        "full"
-    );
+    #[rustfmt::skip]
+    let pull_rows = [
+        (true, &base, &code, &code_merge, "run", json!(false)),
+        (false, &base, &code, &code_merge, "profile", json!("full")),
+        (false, &advanced, &docs, &docs_merge, "profile", json!("docs-only")),
+        (false, &advanced, &input, &input_merge, "profile", json!("full")),
+        (false, &advanced, &mixed, &mixed_merge, "profile", json!("full")),
+    ];
+    for (draft, a, b, checkout, field, expected) in pull_rows {
+        assert_eq!(pull(draft, a, b, checkout)?[field], expected);
+    }
     for (name, id, merged) in &full_cases {
-        let row = pull(false, &advanced, id, merged)?;
-        assert_eq!(row["profile"], "full", "{name}");
+        assert_eq!(
+            pull(false, &advanced, id, merged)?["profile"],
+            "full",
+            "{name}"
+        );
     }
     assert_ne!(git(&["merge-base", &advanced, &docs])?, advanced);
     for (a, b, checkout) in [
@@ -104,59 +108,43 @@ pub fn cases() -> Result {
     assert!(pull(false, "bad", &docs, &docs_merge).is_err());
     assert_eq!(pull(false, &advanced, &spec, &spec_merge)?["seed"], false);
     git(&["update-ref", "refs/heads/synthetic", &docs_merge])?;
-    let shallow = tempfile::tempdir()?;
     let source = format!("file://{}", dir.display());
-    output(
-        command("git")
-            .args([
-                "clone",
-                "--quiet",
-                "--depth",
-                "2",
-                "--branch",
-                "synthetic",
-                &source,
-            ])
-            .arg(shallow.path()),
-    )?;
-    assert_eq!(
+    let clone = |depth: &str| -> Result<tempfile::TempDir> {
+        let target = tempfile::tempdir()?;
+        output(
+            command("git")
+                .args([
+                    "clone",
+                    "--quiet",
+                    "--depth",
+                    depth,
+                    "--branch",
+                    "synthetic",
+                    &source,
+                ])
+                .arg(target.path()),
+        )?;
+        Ok(target)
+    };
+    let profile_at = |path: &Path, checkout: &str| -> Result<Value> {
         classify(
-            shallow.path(),
+            path,
             "pull_request",
             false,
-            (&advanced, &docs, &docs_merge),
+            (&advanced, &docs, checkout),
             false,
-            || unreachable!()
-        )?["profile"],
+            || unreachable!(),
+        )
+    };
+    let shallow = clone("2")?;
+    assert_eq!(
+        profile_at(shallow.path(), &docs_merge)?["profile"],
         "docs-only"
     );
-    let receipt = tempfile::tempdir()?;
-    output(
-        command("git")
-            .args([
-                "clone",
-                "--quiet",
-                "--depth",
-                "1",
-                "--branch",
-                "synthetic",
-                &source,
-            ])
-            .arg(receipt.path()),
-    )?;
+    let receipt = clone("1")?;
     require_pull_snapshot(receipt.path(), &advanced, &docs, &docs_merge)?;
     assert!(require_pull_snapshot(receipt.path(), &code, &docs, &docs_merge).is_err());
-    assert_eq!(
-        classify(
-            receipt.path(),
-            "pull_request",
-            false,
-            (&advanced, &docs, &docs_merge),
-            false,
-            || unreachable!()
-        )?["profile"],
-        "full"
-    );
+    assert_eq!(profile_at(receipt.path(), &docs_merge)?["profile"], "full");
     let push = |a: &str, b: &str, verified| {
         classify(dir, "push", false, (a, b, b), verified, || unreachable!())
     };
@@ -216,86 +204,81 @@ pub fn cases() -> Result {
     let green = verify(1, 7, "success");
     let failed = verify(2, 7, "failure");
     let foreign = verify(3, 8, "success");
+    let pulls = json!([{"number":7,"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]);
     let read = |page: Value, attempt: u64, seen: &str, stamp: &str| {
         proof(&other, &base, &tree, |path| {
             if path.starts_with("pulls?") {
-                Ok(
-                    json!([{"number":7,"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
-                )
-            } else if path.starts_with("actions/workflows/verify.yml/runs?") {
-                Ok(page.clone())
-            } else if path == "actions/runs/1/jobs?per_page=100"
-                || path == "actions/runs/3/jobs?per_page=100"
-            {
-                let (id, recorded) = if path.starts_with("actions/runs/3/") {
-                    (
-                        3,
-                        format!("Record tree for PR #8 base {base} merge {other}"),
-                    )
-                } else {
-                    (1, stamp.to_owned())
-                };
-                Ok(
-                    json!({"total_count":1,"jobs":[{"name":"verify","conclusion":"success",
-                        "run_id":id,"status":"completed",
-                        "run_attempt":attempt,"head_sha":code,"steps":[
-                        step(&format!("Verified tree {seen}")),step(&recorded)
-                    ]}]}),
-                )
-            } else {
-                Err("Unexpected GitHub call".into())
+                return Ok(pulls.clone());
             }
+            if path.starts_with("actions/workflows/verify.yml/runs?") {
+                return Ok(page.clone());
+            }
+            let id = if path == "actions/runs/3/jobs?per_page=100" {
+                3
+            } else if path == "actions/runs/1/jobs?per_page=100" {
+                1
+            } else {
+                return Err("Unexpected GitHub call".into());
+            };
+            let recorded = if id == 3 {
+                format!("Record tree for PR #8 base {base} merge {other}")
+            } else {
+                stamp.to_owned()
+            };
+            Ok(
+                json!({"total_count":1,"jobs":[{"name":"verify","conclusion":"success",
+                    "run_id":id,"status":"completed",
+                    "run_attempt":attempt,"head_sha":code,"steps":[
+                    step(&format!("Verified tree {seen}")),step(&recorded)
+                ]}]}),
+            )
         })
     };
     let page =
         |runs: Value| json!({"total_count":runs.as_array().unwrap().len(),"workflow_runs":runs});
     let probe = |runs, seen: &str, stamp: &str| read(page(runs), 1, seen, stamp);
     let stamp = format!("Record tree for PR #7 base {base} merge {other}");
-    assert!(probe(json!([green]), &tree, &stamp)?);
+    let ok = |runs: Value, seen: &str, stamp: &str| assert!(probe(runs, seen, stamp).unwrap());
+    let bad = |runs: Value, seen: &str, stamp: &str| assert!(!probe(runs, seen, stamp).unwrap());
+    let fail = |runs: Value, seen: &str, stamp: &str| assert!(probe(runs, seen, stamp).is_err());
+    ok(json!([green]), &tree, &stamp);
     let partial = json!({"total_count":2,"workflow_runs":[green]});
     assert!(read(partial, 1, &tree, &stamp).is_err());
     for key in ["id", "name", "head_sha", "event"] {
         let mut incomplete = failed.clone();
         incomplete.as_object_mut().unwrap().remove(key);
-        assert!(probe(json!([incomplete, green]), &tree, &stamp).is_err());
+        fail(json!([incomplete, green]), &tree, &stamp);
     }
     for id in [0, 1] {
-        assert!(probe(json!([verify(id, 7, "failure"), green]), &tree, &stamp).is_err());
+        fail(json!([verify(id, 7, "failure"), green]), &tree, &stamp);
     }
     let mut rerun = green.clone();
     rerun["run_attempt"] = json!(2);
-    assert!(probe(json!([rerun]), &tree, &stamp).is_err());
+    fail(json!([rerun]), &tree, &stamp);
     assert!(read(page(json!([rerun])), 2, &tree, &stamp)?);
-    assert!(!probe(json!([green]), &base, &stamp)?);
-    assert!(!probe(json!([green]), "", &stamp)?);
-    assert!(!probe(json!([green, failed]), &tree, &stamp)?);
-    assert!(!probe(json!([foreign, failed, green]), &tree, &stamp)?);
+    bad(json!([green]), &base, &stamp);
+    bad(json!([green]), "", &stamp);
+    bad(json!([green, failed]), &tree, &stamp);
+    bad(json!([foreign, failed, green]), &tree, &stamp);
     let mut pending = failed.clone();
     pending["status"] = json!("in_progress");
     pending["conclusion"] = Value::Null;
-    assert!(!probe(json!([green, pending, foreign]), &tree, &stamp)?);
+    bad(json!([green, pending, foreign]), &tree, &stamp);
     pending["pull_requests"] = json!([]);
-    assert!(!probe(json!([green, pending]), &tree, &stamp)?);
+    bad(json!([green, pending]), &tree, &stamp);
     pending["pull_requests"] = json!([{}]);
-    assert!(!probe(json!([green, pending]), &tree, &stamp)?);
-    assert!(probe(json!([foreign, green]), &tree, &stamp)?);
-    assert!(!probe(json!([green]), &tree, "")?);
-    assert!(!probe(json!([green]), &tree, &stamp.replace("#7", "#8"))?);
-    assert!(!probe(json!([green]), &tree, &stamp.replace(&base, &code))?);
-    assert!(!probe(
-        json!([green]),
-        &tree,
-        &stamp.replace(&other, &"A".repeat(40))
-    )?);
+    bad(json!([green, pending]), &tree, &stamp);
+    ok(json!([foreign, green]), &tree, &stamp);
+    bad(json!([green]), &tree, "");
+    bad(json!([green]), &tree, &stamp.replace("#7", "#8"));
+    bad(json!([green]), &tree, &stamp.replace(&base, &code));
+    let other_base = stamp.replace(&other, &"A".repeat(40));
+    bad(json!([green]), &tree, &other_base);
     let mut detached = green.clone();
     detached["pull_requests"] = json!([]);
-    assert!(probe(json!([detached]), &tree, &stamp)?);
-    assert!(!probe(
-        json!([detached]),
-        &tree,
-        &stamp.replace("#7", "#8")
-    )?);
-    assert!(probe(json!([]), &tree, &stamp).is_err());
+    ok(json!([detached]), &tree, &stamp);
+    bad(json!([detached]), &tree, &stamp.replace("#7", "#8"));
+    fail(json!([]), &tree, &stamp);
     let mut jobs =
         json!({"plan":{"result":"success","outputs":{"profile":"full","execute":"true"}}});
     for name in ["formal", "rust", "web", "docs"] {
@@ -308,43 +291,39 @@ pub fn cases() -> Result {
     require(&jobs)?;
     jobs["docs"]["result"] = json!("failure");
     assert!(require(&jobs).is_err());
-    let caches = [
-        "lean-c",
-        "lean-b",
-        "lean-a",
-        "rust-deps-b",
-        "rust-deps-a",
-        "other",
-        "pr",
-        "pr",
-        "pr",
-    ]
-    .iter()
-    .enumerate()
-    .map(|(i, key)| {
-        let reference = if i < 6 {
-            "refs/heads/main".into()
-        } else {
-            format!("refs/pull/{i}/merge")
-        };
-        json!({"key":key,"id":i,"ref":reference,"size_in_bytes":5,"created_at":format!("{}",9-i)})
-    })
-    .collect();
-    assert_eq!(
-        deletions(caches, |pr| pr == 7)?
-            .iter()
-            .map(|row| row.0)
-            .collect::<Vec<_>>(),
-        [2, 4, 7]
-    );
+    #[rustfmt::skip]
+    let cache_keys = ["lean-c", "lean-b", "lean-a", "rust-deps-b", "rust-deps-a", "other", "pr", "pr", "pr"];
+    let caches = cache_keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            let reference = if i < 6 { "refs/heads/main".into() } else { format!("refs/pull/{i}/merge") };
+            json!({"key":key,"id":i,"ref":reference,"size_in_bytes":5,"created_at":format!("{}",9-i)})
+        })
+        .collect();
+    let removed: Vec<_> = deletions(caches, |pr| pr == 7)?
+        .iter()
+        .map(|row| row.0)
+        .collect();
+    assert_eq!(removed, [2, 4, 7]);
     let vendor = dir.join("vendor/overlord/src");
     fs::create_dir_all(&vendor)?;
     fs::write(vendor.join("lib.rs"), "one")?;
-    let source = crate::provenance::source_hash(dir).ok_or("No provenance source hash")?;
+    let dist = dir.join("vendor/overlord/web/dist");
+    fs::create_dir_all(dist.join("assets"))?;
+    fs::write(dist.join("index.html"), "html")?;
+    fs::write(dist.join("assets/a.js"), "one")?;
+    let source = provenance::source_hash(dir).ok_or("No provenance source hash")?;
+    provenance::write_stamp(dir).ok_or("Could not stamp provenance")?;
+    assert_eq!(provenance::verified_source(dir), Some(source.clone()));
     fs::write(vendor.join("lib.rs"), "two")?;
-    assert_ne!(crate::provenance::source_hash(dir), Some(source.clone()));
+    assert_eq!(provenance::verified_source(dir), None);
+    assert_eq!(provenance::write_stamp_unchanged(dir, &source), None);
     fs::write(vendor.join("lib.rs"), "one")?;
-    assert_eq!(crate::provenance::source_hash(dir), Some(source));
+    assert!(provenance::write_stamp_unchanged(dir, &source).is_some());
+    assert_eq!(provenance::verified_source(dir), Some(source));
+    fs::write(dist.join("assets/a.js"), "new")?;
+    assert_eq!(provenance::verified_source(dir), None);
     Ok(())
 }
 

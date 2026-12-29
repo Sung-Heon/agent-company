@@ -34,7 +34,7 @@ pub struct Pane {
 struct Sessions {
     sessions: Vec<Pane>,
     #[serde(default)]
-    source: Option<String>,
+    source: Value,
 }
 
 fn agent(seconds: u64) -> ureq::Agent {
@@ -62,7 +62,11 @@ pub fn sessions(base: &str) -> Result<Vec<Pane>> {
 }
 
 pub fn terminal_source(base: &str) -> Option<String> {
-    read::<Sessions>(base, "sessions?watcher=1").ok()?.source
+    read::<Sessions>(base, "sessions?watcher=1")
+        .ok()?
+        .source
+        .as_str()
+        .map(str::to_owned)
 }
 
 pub fn screen(base: &str, pane: &str) -> Result<String> {

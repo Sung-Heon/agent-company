@@ -12,10 +12,6 @@ mod metrics;
 mod pointer;
 mod procs;
 mod project;
-#[allow(dead_code)]
-#[cfg(test)]
-#[path = "../build-provenance.rs"]
-mod provenance;
 mod push;
 mod push_crypto;
 mod push_http;

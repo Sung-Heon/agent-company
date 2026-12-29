@@ -1,6 +1,12 @@
 use super::*;
 use ac_agents::file_lock::FileLock;
 
+#[rustfmt::skip]
+fn succeeded(out: &std::process::Output) -> String {
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
 pub(super) fn installer(repo: &Path) {
     std::fs::copy(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../install.sh"),
@@ -62,12 +68,7 @@ fn upgrade_requires_the_controller_and_a_matching_staged_revision() {
     assert!(!store.join("backups").exists());
     std::fs::remove_dir_all(damaged).unwrap();
     let done = upgrade();
-    let out = String::from_utf8_lossy(&done.stdout);
-    assert!(
-        done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
+    let out = succeeded(&done);
     assert!(
         out.contains("Backup at ") && !out.contains("Installed "),
         "{out}"
@@ -160,11 +161,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         found
     };
     let done = upgrade("0123456789abcdef");
-    assert!(
-        done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
+    succeeded(&done);
     assert!(
         !home.exists(),
         "a machine without managed Pi files is left alone"
@@ -173,6 +170,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let current = std::fs::read_link(store.join("runtime/current")).unwrap();
     assert!(current.ends_with("0123456789abcdef"));
     assert!(current.join("ac").is_file() && current.join("workspace/index.html").is_file());
+    let source = std::fs::read_to_string(current.join("overlord-source")).unwrap();
+    assert!(source.trim().len() == 64 && source.trim().bytes().all(|b| b.is_ascii_hexdigit()));
     let upgraded = installed.replace(
         "/old/workspace",
         &current.join("workspace").display().to_string(),
@@ -186,15 +185,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         .args(["--tailnet", "tail2.ts.net"])
         .output()
         .unwrap();
-    assert!(
-        init.status.success(),
-        "{}",
-        String::from_utf8_lossy(&init.stdout)
-    );
-    assert!(
-        String::from_utf8_lossy(&init.stdout)
-            .contains(&format!("restore: cp {}.bak", settings.display()))
-    );
+    let init_out = succeeded(&init);
+    assert!(init_out.contains(&format!("restore: cp {}.bak", settings.display())));
     assert_eq!(
         std::fs::read_to_string(format!("{}.bak", settings.display())).unwrap(),
         upgraded
@@ -278,16 +270,15 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         ["0123456789abcdef", "fedcba9876543210", "old-b"]
     );
     assert!(!upgrade("short").status.success());
+    let reused = store.join("runtime/releases/fedcba9876543210/overlord-source");
+    std::fs::write(&reused, "kept\n").unwrap();
     // A file diverged by an older upgrade (bare line still at the deleted
     // release) converges at the next upgrade, which owns both lines.
     std::fs::remove_file(root.join("down")).unwrap();
     std::fs::write(&units, "both").unwrap();
     let rerun = upgrade("fedcba9876543210");
-    assert!(
-        rerun.status.success(),
-        "{}",
-        String::from_utf8_lossy(&rerun.stderr)
-    );
+    assert_eq!(std::fs::read_to_string(&reused).unwrap(), "kept\n");
+    succeeded(&rerun);
     assert_eq!(
         names("runtime/releases"),
         ["0123456789abcdef", "fedcba9876543210"]
@@ -319,11 +310,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     std::fs::write(pi.join(".ac-pi-manifest.json"), "{}").unwrap();
     std::fs::write(&edited, "mine").unwrap();
     let converged = upgrade("aabbccddeeff0011");
-    assert!(
-        converged.status.success(),
-        "{}",
-        String::from_utf8_lossy(&converged.stderr)
-    );
+    succeeded(&converged);
     assert!(String::from_utf8_lossy(&converged.stderr).contains("Refused modified Pi file"));
     assert_eq!(std::fs::read(&edited).unwrap(), b"mine");
     let converged_current = std::fs::read_link(store.join("runtime/current")).unwrap();
@@ -341,21 +328,13 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let held = std::fs::File::create(pi.join(".ac-pi-install.lock")).unwrap();
     let held = FileLock::wait(held).unwrap();
     let busy = upgrade("ccddeeff00112233");
-    assert!(
-        busy.status.success(),
-        "{}",
-        String::from_utf8_lossy(&busy.stderr)
-    );
+    succeeded(&busy);
     assert!(String::from_utf8_lossy(&busy.stderr).contains("install lock is not free"));
     assert!(!edited.exists());
     drop(held);
     let refreshed = upgrade("bbccddeeff001122");
-    assert!(
-        refreshed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&refreshed.stderr)
-    );
-    assert!(String::from_utf8_lossy(&refreshed.stdout).contains("Pi files refreshed"));
+    let refreshed_out = succeeded(&refreshed);
+    assert!(refreshed_out.contains("Pi files refreshed"));
     assert!(edited.is_file());
 }
 

@@ -686,7 +686,7 @@ Any registered identity can comment anywhere under its name.
 ## Upgrade
 
 `ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION` installs the running executable and assets as a release and is the tracked way to change the installed revision.
-It writes the installed executable's vendor source hash to `overlord-source` in that release for the terminal-server standing reading.
+It writes the installed executable's vendor source hash to `overlord-source` only when it stages that release's executable for the terminal-server standing reading; a reused release keeps its own stamp or reads unknown.
 In `./install.sh` the context hook build runs alone, because it selects a local generation and may run Cargo cleanup.
 
 It stops the active `agent-company-*` user units before touching the store.

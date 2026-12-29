@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SCHEME: &str = "overlord-source-v1";
+const SCHEME: &str = "overlord-source-v2";
 const OVERLORD: &str = "vendor/overlord";
 const ROOTS: &[&str] = &[
     "src",
@@ -124,42 +124,37 @@ pub fn source_hash(repo_root: &Path) -> Option<String> {
     any.then(|| hex(hash.finalize()))
 }
 
-pub fn dist_files(repo_root: &Path) -> Vec<String> {
-    let directory = repo_root.join(OVERLORD).join("web/dist");
-    let mut entries = Vec::new();
-    if walk(&directory, &mut entries).is_none() {
-        return Vec::new();
+/// Relative paths under `web/dist` that the Overlord binary embeds and serves.
+pub fn asset_paths(repo_root: &Path) -> Option<Vec<String>> {
+    let root = repo_root.join(OVERLORD).join("web/dist");
+    if !root.join("index.html").is_file() {
+        return None;
     }
-    let mut found: Vec<String> = entries
-        .into_iter()
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_none_or(|name| !name.starts_with(".provenance"))
-        })
-        .filter_map(|path| {
-            path.strip_prefix(repo_root)
-                .ok()
-                .map(|relative| relative.to_string_lossy().into_owned())
-        })
-        .collect();
+    let mut found = vec!["index.html".to_owned()];
+    if root.join("design.html").is_file() {
+        found.push("design.html".into());
+    }
+    let mut entries = fs::read_dir(root.join("assets"))
+        .ok()?
+        .collect::<std::io::Result<Vec<_>>>()
+        .ok()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        if entry.file_type().ok()?.is_file() {
+            found.push(format!("assets/{}", entry.file_name().to_string_lossy()));
+        }
+    }
     found.sort();
-    found.dedup();
-    found
+    Some(found)
 }
 
 pub fn dist_hash(repo_root: &Path) -> Option<String> {
-    let files = dist_files(repo_root);
-    if files.is_empty() {
-        return None;
-    }
+    let root = repo_root.join(OVERLORD).join("web/dist");
     let mut hash = Sha256::new();
     hash.update(SCHEME.as_bytes());
     hash.update(b"dashboard");
-    for relative in files {
-        let bytes = fs::read(repo_root.join(&relative)).ok()?;
+    for relative in asset_paths(repo_root)? {
+        let bytes = fs::read(root.join(&relative)).ok()?;
         digest_bytes(&mut hash, &relative, &bytes);
     }
     Some(hex(hash.finalize()))
@@ -169,10 +164,7 @@ fn stamp_path(repo_root: &Path) -> PathBuf {
     repo_root.join(OVERLORD).join("web/dist/.provenance")
 }
 
-/// Written only after the real dashboard build and check succeed.
-pub fn write_stamp(repo_root: &Path) -> Option<(String, String)> {
-    let source = source_hash(repo_root)?;
-    let dashboard = dist_hash(repo_root)?;
+fn write_stamp_parts(repo_root: &Path, source: &str, dashboard: &str) -> Option<()> {
     let directory = repo_root.join(OVERLORD).join("web/dist");
     let temporary = directory.join(format!(".provenance.tmp-{}", std::process::id()));
     let mut file = fs::File::create(&temporary).ok()?;
@@ -180,6 +172,30 @@ pub fn write_stamp(repo_root: &Path) -> Option<(String, String)> {
     file.sync_all().ok()?;
     drop(file);
     fs::rename(&temporary, stamp_path(repo_root)).ok()?;
+    Some(())
+}
+
+/// Remove any earlier verification before regenerating the dashboard.
+pub fn clear_stamp(repo_root: &Path) {
+    let _ = fs::remove_file(stamp_path(repo_root));
+}
+
+/// Written only after the real dashboard build and check succeed.
+pub fn write_stamp(repo_root: &Path) -> Option<(String, String)> {
+    let source = source_hash(repo_root)?;
+    let dashboard = dist_hash(repo_root)?;
+    write_stamp_parts(repo_root, &source, &dashboard)?;
+    Some((source, dashboard))
+}
+
+/// Stamp the dashboard only when its source inputs did not change while it was generated.
+pub fn write_stamp_unchanged(repo_root: &Path, before: &str) -> Option<(String, String)> {
+    let source = source_hash(repo_root)?;
+    let dashboard = dist_hash(repo_root)?;
+    if source != before {
+        return None;
+    }
+    write_stamp_parts(repo_root, &source, &dashboard)?;
     Some((source, dashboard))
 }
 
@@ -225,8 +241,8 @@ pub fn emit_watched(repo_root: &Path) {
 
 /// Emit the generated dashboard and stamp paths Cargo must watch.
 pub fn emit_dashboard(repo_root: &Path) {
-    for relative in dist_files(repo_root) {
-        println!("cargo:rerun-if-changed=../../{relative}");
+    for relative in asset_paths(repo_root).unwrap_or_default() {
+        println!("cargo:rerun-if-changed=../../{OVERLORD}/web/dist/{relative}");
     }
     for path in [
         "vendor/overlord/web/dist",

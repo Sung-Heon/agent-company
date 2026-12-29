@@ -50,8 +50,12 @@ fn terminal_conditions(root: &Path) -> Vec<Condition> {
                 ),
                 (false, _, _) => (
                     Level::Unknown,
-                    format!("Terminal server source is unknown on {} (expired sample).", row.host),
-                    true,
+                    format!(
+                        "Terminal server source is unknown on {} ({} sample).",
+                        row.host,
+                        if row.checked_at == 0 { "missing" } else { "expired" }
+                    ),
+                    row.checked_at != 0,
                 ),
             };
             let when = timestamp(row.checked_at);
@@ -113,22 +117,4 @@ fn pending(store: &Path) -> Option<Condition> {
         valid_seconds: 0,
         occurrence: None,
     })
-}
-
-#[cfg(test)]
-mod terminal_tests {
-    use super::*;
-    #[test]
-    #[rustfmt::skip]
-    fn terminal_conditions_name_differing_and_unknown_machines_then_disappear() {
-        let (dir, at) = (tempfile::tempdir().unwrap(), crate::workspace::worker::this_machine::now_ms());
-        let (a, b) = ("a".repeat(64), "b".repeat(64));
-        let peer = |v: Option<&str>, at: u64| serde_json::json!({"v":{"installed":a,"running":v,"checked_at":at},"u":{"installed":a,"running":v,"checked_at":at}}).to_string();
-        let write = |body: String| std::fs::write(dir.path().join("worker-peers-overlord.json"), body).unwrap();
-        write(serde_json::json!({"v":{"installed":a,"running":b,"checked_at":at},"u":{"installed":a,"running":null,"checked_at":at}}).to_string());
-        let rows = terminal_conditions(dir.path());
-        assert_eq!(rows.iter().map(|row| (row.subject.as_str(), row.level)).collect::<Vec<_>>(), [("Terminal server on u", Level::Unknown), ("Terminal server on v", Level::Attention)]);
-        write(peer(Some(&a), at)); assert!(terminal_conditions(dir.path()).is_empty());
-        write(peer(Some(&a), 0)); assert!(terminal_conditions(dir.path()).iter().all(|row| row.stale));
-    }
 }

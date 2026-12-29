@@ -91,6 +91,12 @@ pub fn server_source(base: Option<&str>) -> ServerReading {
     }
 }
 
+pub(in crate::worker) fn known_host(root: &Path) -> Option<String> {
+    load::<(Survey, Vec<String>)>(root, LOCAL)
+        .map(|(survey, _)| survey.host)
+        .or_else(|| load::<LocalServer>(root, LOCAL_OVERLORD).map(|entry| entry.host))
+}
+
 pub(in crate::worker) fn write_local_server(
     root: &Path,
     host: &str,
@@ -339,11 +345,15 @@ pub fn terminal_readings(root: &Path, now: u64) -> Vec<TerminalReading> {
     let local_host = local_survey.as_ref().map(|survey| survey.host.clone());
     let mut rows = Vec::new();
     if let Some(host) = local_host.clone() {
-        let (installed, running, checked_at) = local.as_ref().map_or((None, None, 0), |entry| {
+        let current = local
+            .as_ref()
+            .filter(|entry| entry.host == host)
+            .map(|entry| &entry.reading);
+        let (installed, running, checked_at) = current.map_or((None, None, 0), |entry| {
             (
-                entry.reading.installed.clone(),
-                entry.reading.running.clone(),
-                entry.reading.checked_at,
+                entry.installed.clone(),
+                entry.running.clone(),
+                entry.checked_at,
             )
         });
         rows.push(terminal(host, now, installed, running, checked_at));

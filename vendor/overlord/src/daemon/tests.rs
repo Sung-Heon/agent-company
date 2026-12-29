@@ -458,6 +458,15 @@ fn api_schema_contract_matches_frontend_protocol() {
     for key in REQUIRED_SCREEN_KEYS {
         assert!(sobj.contains_key(*key), "missing required /api/screen key: {key}");
     }
+    let list = vec![serde_json::json!({"pane":"%1"})];
+    let one = super::routes::session_tag(&list, Some("a"));
+    assert_eq!(one, super::routes::session_tag(&list, Some("a")));
+    assert_ne!(one, super::routes::session_tag(&list, Some("b")));
+    assert_ne!(one, super::routes::session_tag(&list, None));
+    assert_ne!(
+        one,
+        super::routes::session_tag(&vec![serde_json::json!({"pane":"%2"})], Some("a"))
+    );
 }
 
 #[test]
@@ -552,41 +561,3 @@ mod preview_address {
 
 /// The same rule where requests arrive: the origin check, the route and the headers.
 mod requests;
-
-#[test]
-fn the_sessions_tag_changes_with_the_server_source_and_not_only_the_list() {
-    use super::routes::session_tag;
-    let list = vec![serde_json::json!({"pane":"%1"})];
-    let one = session_tag(&list, Some("a"));
-    assert_eq!(one, session_tag(&list, Some("a")));
-    assert_ne!(one, session_tag(&list, Some("b")));
-    assert_ne!(one, session_tag(&list, None));
-    let other = vec![serde_json::json!({"pane":"%2"})];
-    assert_ne!(one, session_tag(&other, Some("a")));
-}
-
-#[test]
-fn verified_source_binds_the_embedded_dashboard_to_its_source_stamp() {
-    let dir = std::env::temp_dir().join(format!("overlord-provenance-{}", std::process::id()));
-    let vendor = dir.join("vendor/overlord");
-    let _ = std::fs::remove_dir_all(&dir);
-    for path in ["src", "web/src", "web/dist/assets"] {
-        std::fs::create_dir_all(vendor.join(path)).unwrap();
-    }
-    std::fs::write(vendor.join("Cargo.toml"), "v1").unwrap();
-    std::fs::write(vendor.join("src/lib.rs"), "one").unwrap();
-    std::fs::write(vendor.join("web/src/app.ts"), "ui").unwrap();
-    std::fs::write(vendor.join("web/dist/index.html"), "html").unwrap();
-    let source = crate::provenance::source_hash(&dir).unwrap();
-    assert!(crate::provenance::valid_identity(&source));
-    assert_eq!(crate::provenance::verified_source(&dir), None);
-    crate::provenance::write_stamp(&dir).unwrap();
-    assert_eq!(crate::provenance::verified_source(&dir), Some(source.clone()));
-    std::fs::write(vendor.join("src/lib.rs"), "two").unwrap();
-    assert_eq!(crate::provenance::verified_source(&dir), None);
-    std::fs::write(vendor.join("src/lib.rs"), "one").unwrap();
-    assert_eq!(crate::provenance::verified_source(&dir), Some(source.clone()));
-    std::fs::write(vendor.join("web/dist/assets/a.js"), "new").unwrap();
-    assert_eq!(crate::provenance::verified_source(&dir), None);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
