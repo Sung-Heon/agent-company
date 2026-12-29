@@ -32,7 +32,19 @@ pub(crate) fn server_tools(root: &Path) -> PathBuf {
     if !tools.exists() {
         std::fs::create_dir(&tools).unwrap();
         for name in [
-            "sh", "git", "env", "cut", "sleep", "rm", "cat", "head", "mkdir", "mv", "date",
+            "sh",
+            "git",
+            "env",
+            "cut",
+            "sleep",
+            "rm",
+            "cat",
+            "head",
+            "mkdir",
+            "mv",
+            "date",
+            #[cfg(target_os = "linux")]
+            "flock",
         ] {
             let source = ["/usr/bin", "/bin"]
                 .map(|dir| Path::new(dir).join(name))
@@ -47,7 +59,7 @@ pub(crate) fn server_tools(root: &Path) -> PathBuf {
 
 impl Workspace {
     pub(crate) fn empty() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let store = directory.path().join("store");
         Self {
             directory,
@@ -267,18 +279,31 @@ impl Workspace {
         if let Some(mut child) = self.server.take() {
             child.kill().unwrap();
             child.wait().unwrap();
-            self.await_lock_kept_by_unexecuted_children();
+            if let Err(error) = self.await_lock_kept_by_unexecuted_children()
+                && !std::thread::panicking()
+            {
+                panic!("Controller lock unavailable after stop: {error}");
+            }
         }
     }
 
-    fn await_lock_kept_by_unexecuted_children(&self) {
-        let lock = self.store.join("controller.lock");
-        if lock.exists() {
-            let _ = Command::new("flock")
-                .args(["--wait", "10"])
-                .arg(lock)
-                .arg("true")
-                .status();
+    fn await_lock_kept_by_unexecuted_children(&self) -> std::io::Result<()> {
+        let lock = match std::fs::File::open(self.store.join("controller.lock")) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let start = std::time::Instant::now();
+        loop {
+            match FileLock::attempt(lock.try_clone()?) {
+                Ok(_) => return Ok(()),
+                Err(std::fs::TryLockError::WouldBlock)
+                    if start.elapsed() < Duration::from_secs(10) =>
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(error) => return Err(error.into()),
+            }
         }
     }
 }

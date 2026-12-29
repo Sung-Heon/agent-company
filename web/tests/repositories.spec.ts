@@ -4,13 +4,12 @@ import { join, resolve } from 'node:path';
 import { products } from '../src/board/products.ts';
 import { readerLinks } from '../src/threads/readerLinks.ts';
 import type { Workspace } from '../src/page/workspace.ts';
-import { Fixture, pauseClock } from './workspace-fixture.ts';
+import { Fixture, pauseClock, checkoutFile, expectLockedFiles, expectRefusal, linuxFiles, refusedFile, serveFiles } from './workspace-fixture.ts';
 
 async function publish(f: Fixture, thread: string, title: string, markdown: string) {
   const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
   return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
 }
-
 test('the company gathers every repository, a repository zooms in at its own address and an old board address lands on the same place under its repository', async ({ page, browser }) => {
   test.setTimeout(120000);
   const f = new Fixture(); f.commanderLogin = undefined;
@@ -74,6 +73,8 @@ test('the company gathers every repository, a repository zooms in at its own add
     await tree.getByText('Documents', { exact: true }).click();
     await tree.getByText('overlord / docs', { exact: true }).click();
     await expect(tree.getByText('The panes of every machine.')).toBeVisible();
+    if (!linuxFiles) { await expectLockedFiles(f, 'overlord', 'docs/Panes.md'); await tree.getByRole('link', { name: 'Panes.md' }).click(); await refusedFile(phone);
+      await phone.getByRole('link', { name: '← Links' }).click(); await expect(tree).toBeVisible(); await serveFiles(phone, f, [checkoutFile(join(f.directory, 'overlord'), 'overlord', 'docs/Panes.md')]); }
     await tree.getByRole('link', { name: 'Panes.md' }).click();
     await expect(phone.getByRole('article', { name: 'Repository document' })).toContainText('The panes of every machine.');
     await expect(phone).toHaveURL(root + '?read=file&repo=overlord&path=docs%2FPanes.md');
@@ -81,7 +82,6 @@ test('the company gathers every repository, a repository zooms in at its own add
     await expect(tree).toBeVisible();
   } finally { await f.close(); }
 });
-
 test.describe('document folders on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
@@ -124,7 +124,6 @@ test.describe('document folders on a phone', () => {
       }
     } finally { await f.close(); }
   });
-
   test('open a nested design and return to its row', async ({ page }) => {
     const f = new Fixture();
     try {
@@ -193,7 +192,6 @@ test.describe('document folders on a phone', () => {
     } finally { await f.close(); }
   });
 });
-
 test.describe('checkout reader', () => {
   const path = '/agent-company/?read=file&repo=overlord&path=docs%2FPanes.md';
   const source = '# Panes\n\nA **passage** with [relative](Install.md) and `Reading list`.  \n\n## Next\n\n## Details\n\n' + 'More details.\n\n'.repeat(80);
@@ -216,6 +214,7 @@ test.describe('checkout reader', () => {
       const thread = await f.say(page, 'Review the reading list.');
       await f.enroll();
       await publish(f, thread, 'Reading list', '[Panes](' + path + ')');
+      if (!linuxFiles) { await expectRefusal(f, page, 'overlord', 'docs/Panes.md'); await serveFiles(page, f, [checkoutFile(join(f.directory, 'overlord'), 'overlord', 'docs/Panes.md')]); }
       let reads = 0;
       page.on('request', request => { if (request.url().includes('/api/repo-file?')) reads++; });
       await page.route('**/api/state', async route => { await board.promise; await route.continue(); });
@@ -241,12 +240,12 @@ test.describe('checkout reader', () => {
       expect(reads).toBe(1);
     } finally { board.resolve(); await f.close(); }
   });
-
   test('manual copy and pending denial belong only to the open authorized file', async ({ page }) => {
     const f = new Fixture();
     try {
       await documents(f);
       await f.connect(page);
+      if (!linuxFiles) { await expectRefusal(f, page, 'overlord', 'docs/Panes.md'); await serveFiles(page, f, [checkoutFile(join(f.directory, 'overlord'), 'overlord', 'docs/Panes.md'), checkoutFile(join(f.directory, 'overlord'), 'overlord', 'docs/Install.md')]); }
       await page.goto(f.origin + path);
       const copy = page.getByRole('button', { name: 'Copy Markdown' });
       const field = page.getByLabel('Markdown source');
@@ -273,7 +272,7 @@ test.describe('checkout reader', () => {
       await expect(field.or(copy).or(page.locator('.markdown'))).toHaveCount(0);
       await page.unroute('**/api/state');
       let reads = 0;
-      await page.route('**/api/repo-file?*', route => { reads++; return route.fulfill({ status: 403 }); });
+      await page.route('**/api/repo-file?*', route => { const url = new URL(route.request().url()); if (url.origin !== f.origin || url.pathname !== '/agent-company/api/repo-file' || url.searchParams.get('repo') !== 'overlord' || !['docs/Panes.md', 'docs/Install.md'].includes(url.searchParams.get('path') ?? '')) return route.fallback(); reads++; return route.fulfill({ status: 403 }); });
       await login.fill(f.token);
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await expect(login).toBeVisible();
@@ -284,7 +283,6 @@ test.describe('checkout reader', () => {
     } finally { await f.close(); }
   });
 });
-
 // The commander's photograph: every goal belongs to ac, overlord's work hangs under an ac goal,
 // terminal-kit has only accepted work for that goal (overlord's shape on the live board), a fourth
 // product has nothing, and the board of everything else holds most conversations.
@@ -487,7 +485,6 @@ test('the company shows each product with its decisions, owners, linked work and
     }
   } finally { await f.close(); }
 });
-
 // A document named in a conversation opens in the reader in place: no page load, no wait for the board.
 // Resolution only: a board no server can produce today (wiki titles refuse a slash) shows that a path's uniqueness ignores titles.
 test('reader addresses keep a verified section and citation, and document paths stay apart from wiki titles', () => {
@@ -535,7 +532,6 @@ test('reader addresses keep a verified section and citation, and document paths 
     expect(cites.backlinks(wiki).map(link => link.href)).toEqual([root + '?read=decision&id=ask-1']);
   } finally { Reflect.deleteProperty(globalThis, 'location'); }
 });
-
 test.describe('conversation document links on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -573,13 +569,14 @@ test.describe('conversation document links on a phone', () => {
       const thread = await f.say(page, `See ${shared}, docs/Development.md, docs/Panes.md and ${address}`);
       const message = page.locator('.message').filter({ hasText: shared });
       await expect(message.getByRole('link')).toHaveText(['docs/Panes.md', address]);
+      if (!linuxFiles) { await expectLockedFiles(f, 'overlord', shared); await message.getByRole('link', { name: address }).click(); await refusedFile(page);
+        await page.goBack(); await serveFiles(page, f, [checkoutFile(other, 'overlord', shared)]); }
       await message.getByRole('link', { name: address }).click();
       await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Other review rules.');
       await page.goto(`${f.origin}/agent-company/?read=thread&id=${thread}`);
       await expect(page.locator('.reader [data-entry] .prose').filter({ hasText: shared }).getByRole('link')).toHaveText(['docs/Panes.md', address]);
     } finally { await f.close(); }
   });
-
   test('a reader address opens at its section with its cited version and Back returns to it', async ({ page }) => {
     const f = new Fixture();
     try {
@@ -600,6 +597,8 @@ test.describe('conversation document links on a phone', () => {
         { article: page.getByRole('article', { name: 'Repository document' }), heading: 'Structural review', top: 'Setup' },
         { article: page.getByRole('article', { name: 'Published conclusion' }), heading: 'Far section', top: 'Intro.' },
       ];
+      if (!linuxFiles) { await expectLockedFiles(f, 'ac', 'docs/Development.md'); await links[0].click(); await refusedFile(page);
+        await page.goBack(); await expect(links[0]).toBeFocused(); await serveFiles(page, f, [checkoutFile(resolve('..'), 'ac', 'docs/Development.md')]); }
       for (const [i, link] of links.entries()) {
         const { article, heading, top } = targets[i % 2];
         await link.click();
@@ -613,7 +612,6 @@ test.describe('conversation document links on a phone', () => {
       }
     } finally { await f.close(); }
   });
-
   test('open, copy, follow and return while the board is held, and leave no reader behind when leaving early', async ({ page, context }) => {
     const f = new Fixture();
     const board = Promise.withResolvers<void>(), read = Promise.withResolvers<void>();
@@ -626,6 +624,8 @@ test.describe('conversation document links on a phone', () => {
         'https://github.com/spilist/agent-company/blob/main/docs/Landing.md', 'https://example.com/docs/Other.md', 'https://example.com/Architecture']);
       await expect(message.locator('a:not([data-reader])')).toHaveText(['https://example.com/docs/Other.md', 'https://example.com/Architecture']);
       const doc = message.getByRole('link', { name: 'docs/Development.md', exact: true });
+      if (!linuxFiles) { await expectLockedFiles(f, 'ac', 'docs/Development.md'); await doc.click(); await refusedFile(page);
+        await page.goBack(); await expect(doc).toBeFocused(); await serveFiles(page, f, [checkoutFile(resolve('..'), 'ac', 'docs/Development.md')]); }
       const origin = await page.evaluate(() => performance.timeOrigin);
       let requested = 0;
       await page.route('**/api/state', async route => { requested++; await board.promise; await route.continue(); });
@@ -688,7 +688,7 @@ test.describe('conversation document links on a phone', () => {
 
       const open = amended.getByRole('link', { name: 'docs/Development.md', exact: true });
       const asked = Promise.withResolvers<void>();
-      await page.route('**/api/repo-file?**', async route => { asked.resolve(); await read.promise; await route.continue().catch(() => {}); });
+      await page.route('**/api/repo-file?**', async route => { const url = new URL(route.request().url()); if (url.origin !== f.origin || url.pathname !== '/agent-company/api/repo-file' || url.searchParams.get('repo') !== 'ac' || url.searchParams.get('path') !== 'docs/Development.md') return route.fallback(); asked.resolve(); await read.promise; await route.continue().catch(() => {}); });
       const cancelled = page.waitForEvent('requestfailed', request => request.url().includes('/api/repo-file?'));
       await open.click();
       await asked.promise;
@@ -708,7 +708,6 @@ test.describe('conversation document links on a phone', () => {
       expect(new URL(page.url()).searchParams.has('read')).toBe(false);
     } finally { board.resolve(); read.resolve(); await f.close(); }
   });
-
   test('a goal names work in another repository, whose conversation opens that checkout, and wiki copy recovers from a failed read', async ({ page, context }) => {
     const f = new Fixture();
     try {
@@ -757,6 +756,8 @@ test.describe('conversation document links on a phone', () => {
       const file = page.getByRole('article', { name: 'Repository document' });
       const said = pane.locator('.message').filter({ hasText: 'Read docs/Development.md and' });
       await expect(said.getByRole('link', { name: 'docs/guides/Setup.md' })).toHaveAttribute('href', /repo=overlord&path=docs%2Fguides%2FSetup.md/);
+      if (!linuxFiles) { await expectLockedFiles(f, 'overlord', 'docs/Development.md'); await said.getByRole('link', { name: 'docs/Development.md', exact: true }).click();
+        const repo = join(f.directory, 'overlord'); await refusedFile(page); await page.goBack(); await serveFiles(page, f, [checkoutFile(repo, 'overlord', 'docs/Development.md'), checkoutFile(repo, 'overlord', 'docs/Panes.md')]); }
       await said.getByRole('link', { name: 'docs/Development.md', exact: true }).click();
       await expect(file).toContainText('Checkout · overlord / docs/Development.md');
       await expect(file).toContainText(other);
@@ -822,7 +823,6 @@ test.describe('conversation document links on a phone', () => {
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(panes);
     } finally { await f.close(); }
   });
-
   test('absolute file-viewer references keep their file and line when a wiki has the same name', async ({ page }) => {
     const f = new Fixture();
     try {

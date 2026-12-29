@@ -194,12 +194,19 @@ fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
     let ended = run_bounded(
         silent,
         &log,
-        &limits(20, 1),
+        &limits(if cfg!(target_os = "linux") { 20 } else { 4 }, 1),
         || (),
         evidence_stop(&log, 1000),
     )
     .unwrap();
-    assert_eq!(ended, Ended::Stalled);
+    assert_eq!(
+        ended,
+        if cfg!(target_os = "linux") {
+            Ended::Stalled
+        } else {
+            Ended::Wall
+        }
+    );
     assert!(began.elapsed() < Duration::from_secs(10));
 }
 
@@ -207,16 +214,23 @@ fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
 fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("wait");
-    let mut waiting = Command::new("timeout");
-    waiting.args([
-        "--foreground",
-        "30",
-        "timeout",
-        "--foreground",
-        "30",
-        "sleep",
-        "30",
-    ]);
+    let waiting = if cfg!(target_os = "linux") {
+        let mut command = Command::new("timeout");
+        command.args([
+            "--foreground",
+            "30",
+            "timeout",
+            "--foreground",
+            "30",
+            "sleep",
+            "30",
+        ]);
+        command
+    } else {
+        let mut command = Command::new("sleep");
+        command.arg("30");
+        command
+    };
     let ended = run_bounded(
         waiting,
         &log,
@@ -255,8 +269,8 @@ fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
         silent.wait().unwrap();
         assert_eq!(
             (first, second),
-            (false, true),
-            "a baseline stops nothing and a second quiet sample does"
+            (false, cfg!(target_os = "linux")),
+            "only a readable quiet process sample permits a stall stop"
         );
     });
 }
