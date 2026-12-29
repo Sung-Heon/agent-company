@@ -12,6 +12,8 @@ use ac_sessions::fault::folder;
 use rusqlite::Connection;
 use std::{collections::BTreeMap, fs, path::Path, sync::Mutex};
 
+pub type Targets = BTreeMap<String, Vec<Message>>;
+
 pub enum Mark {
     Startup,
     Refresh,
@@ -52,7 +54,7 @@ pub fn mark(
     endpoint: &str,
     scope: Mark,
     notices: &Notices,
-) -> Result<(BTreeMap<String, bool>, bool, BTreeMap<String, Vec<Message>>)> {
+) -> Result<(BTreeMap<String, bool>, bool, Targets)> {
     let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
     let mut rows: BTreeMap<String, Vec<_>> = BTreeMap::new();
@@ -64,7 +66,7 @@ pub fn mark(
         }
         rows.entry(row.session.clone()).or_default().push(row);
     }
-    let targets: BTreeMap<String, Vec<Message>> = rows
+    let targets: Targets = rows
         .into_iter()
         .map(|(id, rows)| (id, attempts::missed_messages(rows)))
         .collect();

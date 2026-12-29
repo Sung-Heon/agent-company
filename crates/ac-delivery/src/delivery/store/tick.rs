@@ -80,9 +80,11 @@ pub(super) fn serve(
     let ended_gone =
         found.is_none() && known == Receiver::Unmatched && super::ended(db, &session.id)?;
     let missed = if ended_gone {
-        let fresh = read_host(hosts[0].base.clone(), hosts[0].name.clone());
-        if fresh.panes.is_none() || matching_pane(&fresh, &session.provider_session).is_some() {
-            return Ok(());
+        for host in hosts.iter().filter(|host| host.panes.is_some()) {
+            let fresh = read_host(host.base.clone(), host.name.clone());
+            if fresh.panes.is_none() || matching_pane(&fresh, &session.provider_session).is_some() {
+                return Ok(());
+            }
         }
         let current = super::missed_of(db, &session.id, &checks.notices)?;
         if surveyed != Some(current.as_slice()) {
