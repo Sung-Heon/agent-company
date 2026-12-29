@@ -13,7 +13,7 @@ use crate::{
     threads::session_list,
 };
 use ac_agents::Result;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -80,6 +80,46 @@ pub fn tick(
     Ok(None)
 }
 
+fn known_agent(agent: &str) -> bool {
+    ac_agents::worker::worker(agent).is_some()
+}
+
+fn could_run(engine: &str, agent: &str, observed: Option<&str>, legacy: bool) -> bool {
+    if agent == "shell" {
+        return false;
+    }
+    if let Some(observed) = observed {
+        return !known_agent(observed) || (known_agent(agent) && observed == agent);
+    }
+    if !legacy {
+        return true;
+    }
+    if generated::automated(engine) {
+        return false;
+    }
+    match (known_agent(engine), known_agent(agent)) {
+        (true, true) => engine == agent,
+        _ => true,
+    }
+}
+
+fn observed_agent(db: &Connection, session: &str) -> Result<(Option<String>, bool)> {
+    let agent = db
+        .query_row(
+            "SELECT json_extract(document,'$.agent') FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.agent') IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+            [session],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    let legacy = agent.is_none()
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.agent') IS NULL AND json_extract(document,'$.hook') IS NOT 1)",
+            [session],
+            |r| r.get(0),
+        )?;
+    Ok((agent, legacy))
+}
+
 pub(super) fn serve(
     db: &mut Connection,
     root: &Path,
@@ -92,17 +132,21 @@ pub(super) fn serve(
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let (known, found) = verdict(hosts, &session.provider_session, flying);
     let absent = known == Receiver::Unmatched && super::ended(db, &session.id)?;
-    let uncertain = absent
-        && hosts
+    let uncertain = if absent {
+        let (observed, legacy) = observed_agent(db, &session.id)?;
+        hosts
             .iter()
             .flat_map(|h| h.panes.iter().flatten())
             .any(|p| {
-                p.agent == session.engine
+                could_run(&session.engine, &p.agent, observed.as_deref(), legacy)
                     && (p.state_approx
                         || p.session_id
                             .as_deref()
                             .is_none_or(|id| id.trim().is_empty()))
-            });
+            })
+    } else {
+        false
+    };
     let known = if uncertain {
         Receiver::Approximate
     } else {
@@ -149,6 +193,7 @@ pub(super) fn serve(
                 &session.provider_session,
                 (!host.name.is_empty()).then_some(host.name.as_str()),
             ),
+            Some(pane.agent.as_str()),
             known,
             Channel::Pane(&mut detail),
             checks,
