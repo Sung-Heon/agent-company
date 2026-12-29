@@ -64,7 +64,7 @@ fn answer_attachment_ignores_an_amended_utterance_and_a_reply_outside_the_tenure
     let tenure = f.tenure("2026-12-08T00:00:00.000Z");
     let events = unheld(f.root.path(), &f.db, &tenure, vec![asked()]).unwrap();
     let reply = events.iter().find(|event| event.id.starts_with("terminal-reply-")).unwrap();
-    assert_eq!(reply.answers, [("terminal-b".into(), 0), ("terminal-c".into(), 0)]);
+    assert_eq!(reply.answers, [("terminal-b".into(), 0), ("terminal-c".into(), 0)]); assert_eq!(reply.time, "2026-12-08T00:00:02.500Z"); assert_eq!(&events.last().unwrap().id, &reply.id);
     main_history::ensure_binds(&f.db).unwrap();
     for event in &events { write(&f.db, &tenure, event).unwrap(); }
     let linked: Vec<String> = f.db.prepare("SELECT source FROM workspace_message_outcomes WHERE kind='answered' ORDER BY source").unwrap()
