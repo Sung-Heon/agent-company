@@ -155,7 +155,7 @@ pub(super) fn tick(
         Err(error) => {
             return Ok(json!({
                 "act": "unreadable", "reason": error.to_string(), "live": recovery.live,
-                "unknown": recovery.unknown, "recovered": recovery.released, "held": recovery.held
+                "unknown": recovery.unknown, "recovered": recovery.released, "recovered_saved": recovery.saved, "held": recovery.held
             }));
         }
     };
@@ -198,7 +198,7 @@ pub(super) fn tick(
             "reason": admission.stop.as_ref().map(Stop::says),
             "ready": tasks,
             "not_now": not_now, "rest": rest,
-            "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
+            "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "recovered_saved": recovery.saved, "held": recovery.held,
             "route_return": early, "opened": opened,
         }));
     }
@@ -241,7 +241,7 @@ pub(super) fn tick(
         json!({
             "act": admission.stop.as_ref().map_or(none, Stop::act),
             "reason": extra.or_else(|| admission.stop.as_ref().map(Stop::says)), "skipped": admission.skipped,
-            "ready": tasks, "wanted": clis, "recovered": recovery.released, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
+            "ready": tasks, "wanted": clis, "recovered": recovery.released, "recovered_saved": recovery.saved, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
             "route_return": early, "opened": opened,
         })
     };

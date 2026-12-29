@@ -272,12 +272,13 @@ fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
     let commit = saved_draft(&root);
     git(&project, &["push", "--quiet", "origin", "worker/old-worker@ws-request-task"]);
     w.apply("old-report", "old-worker", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}));
-    let claim = slot(&root, &["claim", project.to_str().unwrap(), "old-worker"]);
+    slot(&root, &["claim", project.to_str().unwrap(), "old-worker"]);
     let cwd = root.join("slots/1");
     let files = cwd.join("tree/.worker/.ac");
     std::fs::create_dir_all(&files).unwrap();
-    std::fs::write(files.join("worker.json"), json!({"task":TASK,"agent":"codex","pane":"%4","pid":77,"started":5,"cwd":cwd,"seat_start":false}).to_string()).unwrap();
-    let live = |delivery: &str| pane("%4", "codex", "old-worker", "working", json!({"pid":77,"started":5,"cwd":cwd,"delivery":delivery}));
+    let pid = i32::MAX;
+    std::fs::write(files.join("worker.json"), json!({"task":TASK,"agent":"codex","pane":"%4","pid":pid,"started":5,"cwd":cwd,"seat_start":false}).to_string()).unwrap();
+    let live = |delivery: &str| pane("%4", "codex", "old-worker", "working", json!({"pid":pid,"started":5,"cwd":cwd,"delivery":delivery}));
     request_repair(&w);
     resume_ticks(&mut w);
     crate::seat_loop::enable(&w);
@@ -295,8 +296,9 @@ fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
         assert!(grant_live(&w, "old-grant"));
     }
     stand.set(vec![]);
-    slot(&root, &["release", claim["token"].as_str().unwrap()]);
+    std::fs::write(files.join("status"), "0").unwrap();
     until("the repair to become ready", || (phase(&w) == "ready").then_some(()));
+    assert!(slot(&root, &["list"])["slots"][0]["owner"].is_null());
     assert_eq!(w.show()["threads"][0]["route_role"], "main");
     let machine = Machine::new(&w, &root, "cron-a");
     let wake = machine.wake(&w, &stand, &root);

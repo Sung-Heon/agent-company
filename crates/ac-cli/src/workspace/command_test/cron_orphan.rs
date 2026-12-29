@@ -267,9 +267,16 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     assert!(now < again && again <= now + 3600, "{woke}");
     let skipped = machine.wake(&w);
     assert_eq!(skipped["act"], "no_cli", "{skipped}");
-    std::os::unix::fs::symlink("/usr/bin/true", root.join("bin/codex")).unwrap();
+    fs::write(repo.join("go"), "").unwrap();
+    git(&repo, &["add", "-f", "go"]);
+    git(
+        &repo,
+        &["commit", "-q", "-m", "Finish the fallback immediately"],
+    );
+    crate::fixture::executable::script(root.join("bin/codex"), crate::delivery::worker::AGENT);
     fs::write(root.join("state/cron-cursor"), "0").unwrap();
     let fallback = success(machine.wake_command(&w, "claude,codex").output().unwrap());
+    assert_eq!(fallback["ended"]["exit"], 7, "{fallback}");
     assert_eq!(
         (&fallback["act"], &fallback["cli"]),
         (&json!("ran"), &json!("codex")),

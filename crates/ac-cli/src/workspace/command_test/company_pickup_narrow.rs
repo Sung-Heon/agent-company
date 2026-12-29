@@ -100,14 +100,14 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         wake.env("AC_SLOT_COUNT", "1");
         wake
     };
-    let (endpoint, reads) = recorded(&w.endpoint, true);
+    let (endpoint, reads) = recorded(&w.endpoint, Link::Whole);
     let output = wake(&endpoint).output().unwrap();
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["act"], "unreadable", "{result}");
     assert!(!root.join("slots/1/tree").exists());
     assert!(!reads.lock().unwrap().is_empty());
 
-    let (endpoint, reads) = recorded(&w.endpoint, false);
+    let (endpoint, reads) = recorded(&w.endpoint, Link::Normal);
     let tree = root.join("slots/1/tree");
     let run = |tag: &str| {
         let child = wake(&endpoint)
@@ -216,7 +216,14 @@ fn read(w: &Workspace, route: &str) -> Value {
     w.read("worker-a", route, &[])
 }
 
-pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+#[derive(Clone, Copy)]
+pub(super) enum Link {
+    Whole,
+    Normal,
+    DropWriteReply,
+}
+
+pub(super) fn recorded(endpoint: &str, link: Link) -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     let (authority, path) = endpoint
@@ -229,6 +236,10 @@ pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<St
     let (server, kept) = (authority.to_owned(), heads.clone());
     std::thread::spawn(move || {
         for client in listener.incoming().flatten() {
+            let drop_reply = matches!(link, Link::DropWriteReply) && {
+                let mut first = [0];
+                client.peek(&mut first).unwrap() == 1 && first[0] == b'P'
+            };
             let (server, kept) = (TcpStream::connect(&server).unwrap(), kept.clone());
             let (mut from, mut to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
             std::thread::spawn(move || {
@@ -239,7 +250,9 @@ pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<St
                         kept.lock().unwrap().push(format!("GET {head}"));
                     }
                     let mut sent = bytes[..n].to_vec();
-                    if whole && let Some(at) = text.find("?wake=true") {
+                    if matches!(link, Link::Whole)
+                        && let Some(at) = text.find("?wake=true")
+                    {
                         sent[at + 1..at + 5].copy_from_slice(b"wakx");
                     }
                     if to.write_all(&sent).is_err() {
@@ -248,7 +261,14 @@ pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<St
                 }
             });
             let (mut from, mut to) = (server, client);
-            std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+            std::thread::spawn(move || {
+                if drop_reply {
+                    let _ = from.read_exact(&mut [0]);
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                } else {
+                    let _ = std::io::copy(&mut from, &mut to);
+                }
+            });
         }
     });
     (through, heads)

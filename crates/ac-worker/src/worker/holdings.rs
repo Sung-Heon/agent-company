@@ -47,7 +47,7 @@ fn pane_live(files: &Path, record: &Value) -> bool {
     pids.peek().is_none() || pids.any(pid_live)
 }
 
-pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
+pub(super) fn in_slots(list: &Value, cleanup: bool) -> Result<Vec<Hold>> {
     let mut found = Vec::new();
     for slot in list["slots"].as_array().into_iter().flatten() {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
@@ -67,7 +67,7 @@ pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
                 .unwrap_or_default();
             let task = record["task"]
                 .as_str()
-                .filter(|_| pane_live(&files, &record));
+                .filter(|_| cleanup || pane_live(&files, &record));
             (task.map(str::to_owned), None, record["started"].as_i64())
         };
         found.push(Hold {
@@ -83,7 +83,7 @@ pub(super) fn in_slots(list: &Value) -> Result<Vec<Hold>> {
 
 fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
     let peers = ledger::open(store)?;
-    let mut held = in_slots(list)?;
+    let mut held = in_slots(list, false)?;
     held.retain(|slot| {
         let same = |peer: &ledger::Reservation| {
             peer.name == slot.owner && slot.task.as_ref().is_none_or(|task| *task == peer.task)
@@ -101,7 +101,7 @@ fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
 }
 
 pub(super) fn held() -> Result<Vec<Hold>> {
-    in_slots(&slots::list()?)
+    in_slots(&slots::list()?, false)
 }
 
 /// Local slots and open peer reservations: every starter on the controller must see both.
@@ -147,7 +147,9 @@ pub(super) fn launch_lock(store: &Path, task: &str) -> Result<FileLock> {
 /// What a board's validator reads of the slots: the record, whose generations only grow, and each
 /// held slot's worker record, which names its task and start time.
 pub(super) fn tag(root: &Path) -> impl Serialize + use<> {
-    let held = slots::peek().ok().and_then(|list| in_slots(&list).ok());
+    let held = slots::peek()
+        .ok()
+        .and_then(|list| in_slots(&list, false).ok());
     (slots::stamp(), held, ledger::tag(root))
 }
 

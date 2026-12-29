@@ -54,10 +54,12 @@ impl Member {
         let repo = root.join("project");
         fs::create_dir(&repo).unwrap();
         crate::fixture::git(&repo, &["init", "--quiet"]);
-        let first = ["commit", "--quiet", "--allow-empty", "-m", "fixture"];
+        fs::write(repo.join("go"), "").unwrap();
+        crate::fixture::git(&repo, &["add", "go"]);
+        let first = ["commit", "--quiet", "-m", "fixture"];
         crate::fixture::git(&repo, &first);
         fs::create_dir(root.join("bin")).unwrap();
-        std::os::unix::fs::symlink("/usr/bin/true", root.join("bin/claude")).unwrap();
+        crate::fixture::executable::script(root.join("bin/claude"), crate::delivery::worker::AGENT);
         let mut member = Self {
             w,
             stand,
@@ -253,4 +255,33 @@ fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member(
         .to_owned();
     w.apply("again-wait", "worker-b", json!({"operation":"wait","task":last,"expected":member.expected(last),"sortie":sortie,"reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
     assert_eq!(thread(w, last)["session"], "worker-b", "{second}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lost_take_reply_leaves_one_committed_sortie_for_the_next_wake() {
+    let member = Member::holding(0);
+    let task = member.open("lost");
+    let (endpoint, _) = narrow::recorded(&member.w.endpoint, narrow::Link::DropWriteReply);
+    let lost = ended(member.wake(&endpoint));
+    assert_eq!(lost["act"], "take_failed", "{lost}");
+    assert_eq!(lost["released"], true);
+    assert!(!member.root.join("wake-state/cron-cursor").exists());
+    let current = || {
+        let shown = member.w.show();
+        let row = found(&shown["journal"], "tasks", "id", &task);
+        assert_eq!(row["state"]["phase"], "running");
+        let sorties = row["sorties"].as_array().unwrap();
+        assert_eq!(sorties.len(), 1);
+        assert_eq!(sorties[0]["owner"], "worker-b");
+        assert_eq!(row["current_sortie"], sorties[0]["id"]);
+        row["current_sortie"].clone()
+    };
+    let original = current();
+    let next = ended(member.wake(&member.w.endpoint));
+    assert_eq!(next["act"], "ran", "{next}");
+    assert_eq!(next["ended"]["exit"], 7, "{next}");
+    let prompt = fs::read_to_string(member.root.join("slots/1/tree/seen")).unwrap();
+    assert!(prompt.contains(original.as_str().unwrap()), "{prompt}");
+    assert_eq!(current(), original);
 }

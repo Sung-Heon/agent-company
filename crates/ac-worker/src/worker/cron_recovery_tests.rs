@@ -154,6 +154,10 @@ fn subprocess_helper() {
     }
     if mode == "dirty" {
         let (tree, token) = begin(&root, true);
+        let marker = wake_files::marker(&tree).unwrap();
+        let mut record: Value = serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        record["handed"] = "ws-a..b-task".into();
+        wake_files::replace(&marker, &record).unwrap();
         spawned(&tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("uncommitted"), "staged").unwrap();
         slots::line(&tree, &["add", "uncommitted"]).unwrap();
@@ -347,7 +351,8 @@ fn only_current_sorties_and_uncertain_new_arrivals_are_covered() {
     let board = |current: &str| {
         json!({
             "journal":{"tasks":[{"id":"handed","current_sortie":current}]},
-            "selection":[{"task":"handed","candidate":true}]
+            "selection":[{"task":"handed","phase":"waiting","candidate":true},
+                         {"task":"new","phase":"ready","candidate":true}]
         })
     };
     let mut recovery = Recovery {
@@ -364,6 +369,10 @@ fn only_current_sorties_and_uncertain_new_arrivals_are_covered() {
         assert!(old.covers(&stopped("other", "s-other"), &actor));
         recovery.covers = vec![old];
         assert!(!candidate(&recovery, "replaced"));
+        assert_eq!(
+            recovery.free(&board("replaced"))["selection"][1]["candidate"],
+            true
+        );
     }
 }
 

@@ -9,7 +9,8 @@ pub(super) fn preserve(tree: &Path, name: &str) -> Result<String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
-    let branch = format!("saved/{name}-{stamp}");
+    let label = name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
+    let branch = format!("saved/{label}-{stamp}");
     let index = git(tree, &["write-tree"])?;
     let head = git(tree, &["rev-parse", "HEAD^{tree}"])?;
     let local = |args: &[&str]| {

@@ -190,14 +190,16 @@ impl Recovery {
                 let current = task["current_sortie"].as_str()?;
                 self.covers
                     .iter()
-                    .any(|c| c.names(current))
+                    .any(|c| c.sortie.is_none() || c.names(current))
                     .then_some(task["id"].as_str()?)
             })
             .collect();
         let mut free = board.clone();
         for row in free["selection"].as_array_mut().into_iter().flatten() {
             let task = row["task"].as_str().unwrap_or_default();
-            if row["candidate"] == true && (unknown || held.contains(task)) {
+            if row["candidate"] == true
+                && ((unknown && row["phase"] != "ready") || held.contains(task))
+            {
                 row["candidate"] = false.into();
                 row["blocked"] = json!([{"code": "start_held"}]);
             }

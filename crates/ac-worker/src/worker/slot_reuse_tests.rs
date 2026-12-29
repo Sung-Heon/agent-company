@@ -19,7 +19,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
             let field = |name: &str| claim[name].as_str().unwrap().to_owned();
             (std::path::PathBuf::from(field("tree")), field("token"))
         };
-        let held = || holdings::in_slots(&slots::list().unwrap()).unwrap();
+        let held = || holdings::held().unwrap();
         let tasks = || held().into_iter().map(|slot| slot.task).collect::<Vec<_>>();
         let covers = |task, sortie| holdings::hold(&held(), task, Some(sortie)).is_some();
         let mut turn = std::process::Command::new("sleep")
@@ -83,6 +83,8 @@ fn a_reused_slot_shows_only_its_present_claim() {
         )
         .unwrap();
         assert_eq!(tasks(), [None], "a dead pane process holds nothing");
+        let cleanup = holdings::in_slots(&slots::list().unwrap(), true).unwrap();
+        assert_eq!(cleanup[0].task, some("new"));
         slots::release(&token, true).unwrap();
         let (_, token) = claim(&cron);
         assert_eq!(
