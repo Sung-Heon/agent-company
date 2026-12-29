@@ -4,7 +4,7 @@ use super::{
 };
 use std::path::Path;
 
-pub fn run(args: &[&str], landing: seat::LandingLoad) -> Result<()> {
+pub fn run(args: &[&str], landing: seat::LandingLoad, seat_view: seat::SeatView) -> Result<()> {
     let standing = match args {
         ["list"] => rotation::inventory(),
         ["install-pi"] => pi_setup::install()?,
@@ -56,7 +56,7 @@ pub fn run(args: &[&str], landing: seat::LandingLoad) -> Result<()> {
         ["enter", name] => return enter(name),
         ["pull", store, endpoint, "--host", host]
         | ["pull", store, endpoint, _, "--host", host] => {
-            machines::host::serve(Path::new(store), endpoint, host, landing)?
+            machines::host::serve(Path::new(store), endpoint, host, landing, seat_view)?
         }
         ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {
             machines::peer::tick(Path::new(store), endpoint, target, command)?

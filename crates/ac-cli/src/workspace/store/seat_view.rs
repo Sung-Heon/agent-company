@@ -8,9 +8,17 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     super::schema(&tx)?;
-    let journal = journal::store::current_in(&tx, root, None)?;
-    let sessions = super::sessions(&tx)?;
-    let threads = threads::read(&tx, |_, target| {
+    seat_view_in(&tx, root, viewer)
+}
+
+pub(in crate::workspace) fn seat_view_in(
+    tx: &rusqlite::Connection,
+    root: &Path,
+    viewer: &str,
+) -> Result<Value> {
+    let journal = journal::store::current_in(tx, root, None)?;
+    let sessions = super::sessions(tx)?;
+    let threads = threads::read(tx, |_, target| {
         let expected = match target {
             crate::workspace::types::Target::Task { id } => {
                 let task = journal
@@ -29,27 +37,34 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
         };
         Ok(json!({"basis":{"task":{"expected":expected}}}))
     })?;
-    let questions = conversation::questions(&tx, &threads, Some(viewer))?;
+    let questions = conversation::questions(tx, &threads, Some(viewer))?;
     let goals = board::goals(
         &journal,
         &threads,
         &questions,
         Default::default(),
         worker::holdings::starts(root, &journal),
-        &crate::workspace::lifecycle::Mains::read(&tx)?,
+        &crate::workspace::lifecycle::Mains::read(tx)?,
     );
-    let order: Vec<_> = super::selection_view::Reader::open(&tx)?
-        .rows(
-            &journal,
-            (&goals, &sessions),
-            (&threads, &questions),
-            worker::selection::Taker::Member,
-        )
+    let rows = super::selection_view::Reader::open(tx)?.rows(
+        &journal,
+        (&goals, &sessions),
+        (&threads, &questions),
+        worker::selection::Taker::Member,
+    );
+    let order: Vec<_> = rows.iter().map(|row| &row["task"]).collect();
+    let released: Vec<_> = rows
         .iter()
-        .map(|row| row["task"].clone())
+        .filter(|row| {
+            row["phase"] == "waiting"
+                && row["blocked"]
+                    .as_array()
+                    .is_some_and(|blocks| blocks.iter().all(|block| block["code"] == "start_held"))
+        })
+        .map(|row| &row["task"])
         .collect();
-    let offers = crate::workspace::idle_offer::project(&tx, &journal, threads.iter(), &goals)?;
-    let settings = worker::seat_settings::settings(&tx)?;
+    let offers = crate::workspace::idle_offer::project(tx, &journal, threads.iter(), &goals)?;
+    let settings = worker::seat_settings::settings(tx)?;
     let machines = worker::machines::project(root, &journal, &sessions, &settings);
 
     let tasks: Vec<_> = journal.tasks.iter().map(task_view).collect();
@@ -80,7 +95,7 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
         .collect();
     Ok(json!({
         "journal":{"tasks":tasks,"missions":missions}, "sessions":sessions,
-        "threads":threads, "questions":questions, "goals":goals, "order":order,
+        "threads":threads, "questions":questions, "goals":goals, "order":order, "released":released,
         "seat":{"machines":machines,"automatic_queue":crate::workspace::landing::queue::enabled()}, "idle_offer":{"held":offers.held}
     }))
 }
@@ -123,6 +138,8 @@ mod tests {
             "reports":[{"id":"r1","actor":"worker","sortie":"s1","basis":{"mission_revision":1,"revision":1,"generation":1},
                 "outcome":"waiting","summary":"","evidence":[],"commit":"c1","recorded_at":"0"}]
         })).unwrap();
-        assert_eq!(task_view(&task)["continues"], "c1");
+        let projected = task_view(&task);
+        assert_eq!(projected["continues"], "c1");
+        assert_eq!(projected["reports"][0]["id"], "r1");
     }
 }

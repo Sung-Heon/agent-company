@@ -78,4 +78,11 @@ fn a_new_rejection_changes_only_the_ready_attempt_basis() {
     assert!(claim(dir.path(), &row).is_some());
     row["latest_report"] = json!("r3");
     assert_eq!(attempt_basis(&row), "r3");
+    row["latest_report"] = Value::Null;
+    row["reports"] = json!([{"id":"r2"},{"id":"r3"}]);
+    assert_eq!(attempt_basis(&row), "r3");
+    assert!(claim(dir.path(), &row).is_some());
+    assert!(claim(dir.path(), &row).is_some());
+    row["state"] = json!({"revision":3});
+    assert_eq!(claim(dir.path(), &row), None);
 }

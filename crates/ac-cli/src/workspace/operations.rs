@@ -293,10 +293,17 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
                 [thread],
                 |row| row.get(0),
             )?;
-            if !generated::assign_wins(*generation, u64::try_from(current)?) {
+            let current = u64::try_from(current)?;
+            if !generated::assign_wins(*generation, current) {
                 return Err("Assignment generation changed; read it again".into());
             }
-            if let Some(task) = threads::subject_task(db, thread)? {
+            if let (Some(true), Some(report), None) = (seat_ready, resume_report, resume_trigger) {
+                if *generation != current {
+                    return Err("The released wait's route changed; read it again".into());
+                }
+                let worker = session.as_deref().ok_or("A released wait needs a worker")?;
+                take::assign_wait(db, thread, worker, *expected, report)?;
+            } else if let Some(task) = threads::subject_task(db, thread)? {
                 if !generated::seat_assign_allowed(
                     seat_ready.unwrap_or(false),
                     task.state.phase == journal::generated::Phase::Ready,
@@ -347,10 +354,10 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
                 return Err("A non-task conversation has no task basis".into());
             }
             threads::route(db, thread, session.as_deref())?;
-            if resume_report.is_some() {
+            if resume_trigger.is_some() {
                 threads::initial_route(db, thread, session.as_deref())?;
             }
-            Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
+            Ok(json!({"thread":thread,"session":session,"generation":current + 1}))
         }
         _ => commands::needs_above(),
     };

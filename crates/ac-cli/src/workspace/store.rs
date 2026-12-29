@@ -35,7 +35,7 @@ pub(super) use super::board::{
 pub(super) use find::{Links, find};
 pub(super) use scope::scope_value;
 pub(super) use screen::{amendment_cursors, comment_cursors};
-pub(super) use seat_view::seat_view;
+pub(super) use seat_view::{seat_view, seat_view_in};
 pub(super) use selection_view::selection_view;
 #[cfg(test)]
 pub(super) use snapshot::WHOLE;
