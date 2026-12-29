@@ -193,7 +193,7 @@ fn legacy_main_route(
         None => (0, true),
     };
     let mut stmt = db.prepare(
-        "SELECT sequence,request FROM workspace_requests
+        "SELECT sequence,key,request FROM workspace_requests
          WHERE sequence>?1 AND sequence<?2 AND (
              (json_extract(request,'$.command.operation') IN ('assign','return_thread')
                 AND json_extract(request,'$.command.thread')=?3)
@@ -203,7 +203,11 @@ fn legacy_main_route(
     )?;
     let events = stmt
         .query_map(params![from, before, thread], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let returned: Vec<(String, i64)> = db
@@ -227,7 +231,7 @@ fn legacy_main_route(
             .query_row(
                 "SELECT MAX(w.sequence) FROM workspace_requests w
                  JOIN workspace_threads t ON t.id=?3
-                 JOIN workspace_grants g ON g.id=?1 || '-grant'
+                 JOIN workspace_grants g ON g.id=?1 || '-grant' AND g.session=?1
                  WHERE w.sequence<?2
                    AND json_extract(g.document,'$.scope.key')=t.target_key
                    AND json_extract(w.request,'$.command.operation')='revoke'
@@ -241,7 +245,7 @@ fn legacy_main_route(
         None => None,
     };
     let mut applied_recovery = false;
-    for (sequence, encoded) in events {
+    for (sequence, key, encoded) in events {
         if let Some(at) = ended
             && !applied_recovery
             && sequence > at
@@ -266,8 +270,8 @@ fn legacy_main_route(
                         |r| r.get(0),
                     )
                     .optional()?;
-                main =
-                    current.as_deref() == Some(actor) && !task_was_waiting(db, thread, sequence)?;
+                main = current.as_deref() == Some(actor)
+                    && !task_was_waiting(db, thread, &key, sequence)?;
             }
             _ => (),
         }
@@ -353,7 +357,24 @@ fn return_row_matched(
     )?)
 }
 
-fn task_was_waiting(db: &Connection, task: &str, before: i64) -> Result<bool> {
+fn task_was_waiting(db: &Connection, task: &str, take_key: &str, before: i64) -> Result<bool> {
+    if let Some(phase) = db
+        .query_row(
+            "SELECT json_extract(prev.receipt,'$.state.phase')
+             FROM journal cur
+             JOIN journal prev ON prev.object=cur.object AND prev.sequence<cur.sequence
+             WHERE cur.key='ws-' || ?1
+               AND cur.object=?2
+               AND json_type(prev.receipt,'$.state.phase') IS NOT NULL
+             ORDER BY prev.sequence DESC LIMIT 1",
+            params![take_key, task],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten()
+    {
+        return Ok(phase == "waiting");
+    }
     let last: Option<String> = db
         .query_row(
             "SELECT CASE

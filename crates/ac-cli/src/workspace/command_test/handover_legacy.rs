@@ -1,5 +1,23 @@
 use super::{Workspace, forget_recorded_route, task_thread};
-use serde_json::json;
+use serde_json::{Value, json};
+
+fn thread_row(w: &Workspace, thread: &str) -> Value {
+    w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()
+        .clone()
+}
+
+fn assert_handover(w: &Workspace, id: &str, origin: &str) {
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], id);
+    assert_eq!(handover[0]["origin"], origin);
+}
 
 fn waiting_main_task(w: &Workspace, prefix: &str) -> (String, String) {
     let prereq = w.apply(
@@ -80,11 +98,7 @@ fn a_take_of_a_waiting_main_task_changes_the_legacy_route() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "legacy-before-waiting-take");
-    assert_eq!(handover[0]["origin"], "last");
+    assert_handover(&w, "legacy-before-waiting-take", "last");
 }
 
 #[test]
@@ -100,14 +114,7 @@ fn a_legacy_comment_after_a_recovered_return_is_main_routed() {
         .unwrap()
         .to_owned();
     let thread = task_thread(&w, &task);
-    let current = w.show();
-    let row = current["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
+    let row = thread_row(&w, &thread);
     w.apply(
         "assign-before-recovery",
         "commander",
@@ -144,11 +151,7 @@ fn a_legacy_comment_after_a_recovered_return_is_main_routed() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "legacy-after-recovery");
-    assert_eq!(handover[0]["origin"], "last");
+    assert_handover(&w, "legacy-after-recovery", "last");
 }
 
 #[test]
@@ -177,11 +180,7 @@ fn a_take_after_revision_keeps_the_legacy_main_route() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "revise-legacy-after-take");
-    assert_eq!(handover[0]["origin"], "last");
+    assert_handover(&w, "revise-legacy-after-take", "last");
 }
 
 #[test]
@@ -199,11 +198,7 @@ fn a_marked_handover_without_a_recorded_route_still_surfaces() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "legacy-marked-handover");
-    assert_eq!(handover[0]["origin"], "marked");
+    assert_handover(&w, "legacy-marked-handover", "marked");
 }
 
 #[test]
@@ -245,14 +240,7 @@ fn a_recovered_legacy_route_is_stable_across_a_later_assignment() {
         json!({"operation":"comment","thread":thread,"body":"Legacy main note before later assignment."}),
     );
     forget_recorded_route(&w, "legacy-after-recovery-before-assign");
-    let current = w.show();
-    let row = current["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
+    let row = thread_row(&w, &thread);
     w.apply(
         "assign-after-recovered-comment",
         "commander",
@@ -263,11 +251,7 @@ fn a_recovered_legacy_route_is_stable_across_a_later_assignment() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "legacy-after-recovery-before-assign");
-    assert_eq!(handover[0]["origin"], "last");
+    assert_handover(&w, "legacy-after-recovery-before-assign", "last");
 }
 
 #[test]
@@ -309,13 +293,7 @@ fn a_recovered_route_assigned_away_before_comment_does_not_surface() {
     )
     .unwrap();
     drop(db);
-    let row = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
+    let row = thread_row(&w, &thread);
     w.apply(
         "assign-away-after-recovery",
         "commander",
@@ -327,13 +305,7 @@ fn a_recovered_route_assigned_away_before_comment_does_not_surface() {
         json!({"operation":"comment","thread":thread,"body":"Worker-route comment must not surface after later return."}),
     );
     forget_recorded_route(&w, "worker-route-comment-after-recovery");
-    let row = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
+    let row = thread_row(&w, &thread);
     w.apply(
         "return-later-after-recovery-comment",
         "commander",
@@ -344,11 +316,7 @@ fn a_recovered_route_assigned_away_before_comment_does_not_surface() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "recovered-assigned-main-handover");
-    assert_eq!(handover[0]["origin"], "last");
+    assert_handover(&w, "recovered-assigned-main-handover", "last");
 }
 
 #[test]
@@ -364,13 +332,7 @@ fn a_recovered_route_with_assign_and_revoke_survives_a_later_assign() {
         .unwrap()
         .to_owned();
     let thread = task_thread(&w, &task);
-    let row = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
+    let row = thread_row(&w, &thread);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
         "worker-b-grant",
@@ -418,13 +380,7 @@ fn a_recovered_route_with_assign_and_revoke_survives_a_later_assign() {
         json!({"operation":"comment","thread":thread,"body":"Legacy main note after revoke recovery and ready take."}),
     );
     forget_recorded_route(&w, "legacy-after-revoke-recovery");
-    let row = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
+    let row = thread_row(&w, &thread);
     w.apply(
         "assign-away-after-legacy-comment",
         "commander",
@@ -435,11 +391,7 @@ fn a_recovered_route_with_assign_and_revoke_survives_a_later_assign() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "legacy-after-revoke-recovery");
-    assert_eq!(handover[0]["origin"], "last");
+    assert_handover(&w, "legacy-after-revoke-recovery", "last");
 }
 
 #[test]
@@ -492,9 +444,43 @@ fn an_interpret_does_not_clear_a_waiting_task_before_a_legacy_take() {
         "worker-b",
         crate::conversation::binding(1, "worker-b"),
     );
-    let view = w.show_as("worker-b");
-    let handover = view["main_brief"]["handover"].as_array().unwrap();
-    assert_eq!(handover.len(), 1, "{handover:?}");
-    assert_eq!(handover[0]["id"], "handover-before-interpret-take");
-    assert_eq!(handover[0]["origin"], "last");
+    assert_handover(&w, "handover-before-interpret-take", "last");
+}
+
+#[test]
+fn a_side_thread_assign_resets_the_task_phase_for_a_legacy_take() {
+    let w = Workspace::new();
+    let _main_thread = crate::conversation::start(&w);
+    let (task, thread) = waiting_main_task(&w, "side");
+    let side = w.apply(
+        "side-discuss",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"task","id":task},"body":"Side thread.","session":null}),
+    )["result"]["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let side_row = thread_row(&w, &side);
+    w.apply(
+        "assign-side",
+        "commander",
+        json!({"operation":"assign","thread":side,"generation":side_row["generation"],"expected":w.basis_for(&task),"session":"worker-b","reason":"Revise task from side thread"}),
+    );
+    w.apply(
+        "side-take-returned",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    w.apply(
+        "side-legacy-after-take",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Legacy main note after side-thread assign and take."}),
+    );
+    forget_recorded_route(&w, "side-legacy-after-take");
+    w.apply(
+        "side-bind-b",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    assert_handover(&w, "side-legacy-after-take", "last");
 }
