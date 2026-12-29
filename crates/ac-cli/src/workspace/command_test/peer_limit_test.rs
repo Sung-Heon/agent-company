@@ -8,16 +8,14 @@ fn go_left(peer: &Peer, remaining: u64) {
     }]}));
 }
 
-#[test]
-fn a_peer_shows_a_blocked_free_limit_switches_once_per_episode_and_clears_its_board_reading() {
-    let w = controller(&["fixture"], &[]);
-    let peer = Peer::new(&w);
+fn start_opencode(w: &Workspace, peer: &Peer) -> String {
     let tree = peer.slot().join("tree");
     let shell = json!({"pid":78,"started":7,"cwd":tree});
     peer.stand.set(vec![pane("%5", "shell", "", "running", shell)]);
-    switch(&w, "on", true, &["codex"], 0);
-    let started = peer.step(&w)["reserve"].clone();
+    switch(w, "on", true, &["codex"], 0);
+    let started = peer.step(w)["reserve"].clone();
     assert_eq!((started["act"].clone(), started["agent"].clone()), (json!("started"), json!("opencode")), "{started}");
+    assert_eq!(started["task"], TASK);
     let name = started["name"].as_str().unwrap().to_owned();
     let files = tree.join(".worker/.ac");
     let record_path = files.join("worker.json");
@@ -27,12 +25,80 @@ fn a_peer_shows_a_blocked_free_limit_switches_once_per_episode_and_clears_its_bo
     record["entry_go_fallback"] = json!(true);
     fs::write(&record_path, record.to_string()).unwrap();
     fs::write(files.join("agent"), "124").unwrap();
-    let limited = |after_seq: u64| {
-        let now = now();
-        let terminal = json!({"kind":"free_limit","after_seq":after_seq,"failed_at":now,"retry_after_ms":1000});
-        let facts = json!({"pid":124,"started":8,"cwd":tree,"task":{"finished_at":now,"terminal":terminal}});
-        peer.stand.set(vec![pane("%5", "opencode", "native-peer", "idle", facts)]);
+    limited(peer, 0);
+    assert_eq!(peer.follow(w)["act"], "register");
+    name
+}
+
+fn limited(peer: &Peer, after_seq: u64) {
+    let now = now();
+    let terminal = json!({"kind":"free_limit","after_seq":after_seq,"failed_at":now,"retry_after_ms":1000});
+    let facts = json!({"pid":124,"started":8,"cwd":peer.slot().join("tree"),"task":{"finished_at":now,"terminal":terminal}});
+    peer.stand.set(vec![pane("%5", "opencode", "native-peer", "idle", facts)]);
+}
+
+#[test]
+fn open_code_can_recover_before_taking_only_its_still_released_wait() {
+    let w = controller(&["fixture"], &["second"]);
+    let take = |task: &str| json!({"operation":"take","task":task,"expected":w.basis_for(task)});
+    let started = w.apply("draft", MAIN, take(TASK));
+    w.apply("wait", MAIN, json!({"operation":"wait","task":TASK,"expected":w.basis_for(TASK),
+        "sortie":started["result"]["key"],"reason":"Needs check","resume_when":"Check accepted",
+        "after":[SECOND],"uncertain":false}));
+    w.apply("check", MAIN, take(SECOND));
+    retire::report(&w, MAIN, SECOND);
+    w.apply("accept", "commander", json!({"operation":"assess","task":SECOND,
+        "expected":w.basis_for(SECOND),"report":format!("ws-{MAIN}-report"),"verdict":"accept",
+        "summary":"Passed","evidence":[{"reference":"fixture",
+        "observation":"Counterexample: The check failed.\nRuled out by running it."}]}));
+    check_recovery(&w, SECOND);
+}
+
+#[test]
+fn a_paid_repair_continues_only_while_its_assignment_is_current() {
+    let w = controller(&["fixture"], &[]);
+    resume::repair(&w, MAIN);
+    check_recovery(&w, TASK);
+}
+
+fn check_recovery(w: &Workspace, changed: &str) {
+    let peer = Peer::new(w);
+    let name = start_opencode(w, &peer);
+    let tick = || {
+        let tick: Value = serde_json::from_slice(&peer.tick(w).stdout).unwrap();
+        let entry = peer_entry(&tick, &name);
+        assert_eq!(entry["act"], "look", "{entry}");
+        assert_eq!(entry["taken"], false, "{entry}");
+        entry["says"].as_str().unwrap().to_owned()
     };
+    let hold = |seconds| json!({"operation":"hold","thread":TASK,"seconds":seconds,"reason":"Check the pickup"});
+    let switched = || peer.stand.posts(200).iter().filter(|p| p["delivery"] == true && p["model"].is_object()).count();
+    go_left(&peer, 70);
+    w.apply("hold", MAIN, hold(600));
+    let blocked = tick();
+    assert!(blocked.contains("no longer eligible"), "{blocked}");
+    assert_eq!(switched(), 0);
+    w.apply("release", MAIN, hold(0));
+    let recovered = tick();
+    assert!(recovered.contains("switched to opencode-go/custom"), "{recovered}");
+    tick();
+    assert_eq!(switched(), 1);
+    w.apply("revise", "commander", json!({"operation":"revise","task":changed,
+        "expected":w.basis_for(changed),"title":"Check","requirements":"Check again.",
+        "consumer":"commander","reason":"Changed the target"}));
+    limited(&peer, 1);
+    let stale = tick();
+    assert!(stale.contains("no longer eligible"), "{stale}");
+    assert_eq!(switched(), 1);
+    assert!(!peer.stand.posts(200).iter().any(|p| p["text"] == "exit"));
+}
+
+#[test]
+fn a_peer_shows_a_blocked_free_limit_switches_once_per_episode_and_clears_its_board_reading() {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    let name = start_opencode(&w, &peer);
+    let files = peer.slot().join("tree/.worker/.ac");
     let tick = || {
         let tick: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
         peer_entry(&tick, &name)
@@ -44,9 +110,7 @@ fn a_peer_shows_a_blocked_free_limit_switches_once_per_episode_and_clears_its_bo
     };
     let subject = format!("Worker {name} free limit");
     let shown = || w.show()["conditions"].as_array().unwrap().iter().find(|row| row["subject"] == subject).cloned();
-    let saved = || read(&files.join("free-limit.json"));
-    limited(0);
-    assert_eq!(peer.follow(&w)["act"], "register");
+    let saved = || -> Value { serde_json::from_slice(&fs::read(files.join("free-limit.json")).unwrap()).unwrap() };
 
     go_left(&peer, 0);
     let blocked = tick();
@@ -73,7 +137,7 @@ fn a_peer_shows_a_blocked_free_limit_switches_once_per_episode_and_clears_its_bo
     for (episode, standing) in ["finished", "stalled"].into_iter().enumerate() {
         if episode == 1 {
             w.apply("take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
-            limited(0);
+            limited(&peer, 0);
         }
         let switched = tick();
         assert_eq!((&switched["standing"], &switched["act"]), (&json!(standing), &json!("look")), "{switched}");
@@ -92,7 +156,7 @@ fn a_peer_shows_a_blocked_free_limit_switches_once_per_episode_and_clears_its_bo
     assert!(!peer.stand.posts(200).iter().any(|post| post["text"] == "exit"));
 
     go_left(&peer, 0);
-    limited(1);
+    limited(&peer, 1);
     tick();
     assert!(shown().is_some());
     fs::remove_file(files.join("free-limit.json")).unwrap();

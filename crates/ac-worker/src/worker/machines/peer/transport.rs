@@ -21,6 +21,25 @@ pub(super) fn facts(endpoint: &str, key: &Path, task: &Value, release: bool) -> 
     crate::client::json_call(endpoint, key, &route, None)
 }
 
+pub(in crate::worker) fn confirm_recovery(
+    endpoint: &str,
+    key: &Path,
+    task: &Value,
+    name: &str,
+    provider: &str,
+    wait: &Value,
+) -> Result<()> {
+    let current = facts(endpoint, key, task, false)?;
+    if wait["session"] != name
+        || wait["eligible"] != true
+        || current["provider_session"] != provider
+        || current["resume"] != *wait
+    {
+        return Err("the worker's assigned report is no longer eligible for recovery".into());
+    }
+    Ok(())
+}
+
 pub(super) fn recheck(mut now: Value, seen: &Value, release: bool) -> Result<Option<u64>> {
     let sequence = if release && !now.is_null() {
         let value = now

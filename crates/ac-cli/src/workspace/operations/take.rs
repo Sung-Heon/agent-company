@@ -1,34 +1,81 @@
-use crate::journal::{Command as JournalCommand, types::Task};
+use crate::journal::{Command as JournalCommand, Expected, types::Task};
 use crate::workspace::{
     Result, authority, board, conversation, lifecycle, threads,
     types::{Command, Request},
-    worker::selection::company_work,
+    worker::selection::{company_work, recovery_basis},
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::path::Path;
+
+pub(super) fn assign_recovery(
+    db: &Connection,
+    thread: &str,
+    worker: &str,
+    expected: Option<Expected>,
+    report: &str,
+) -> Result<()> {
+    let task = threads::subject_task(db, thread)?.ok_or("A recovery needs a task")?;
+    if task.id != thread
+        || expected.is_none()
+        || recovery_basis(db, &task, worker, report)? != expected
+    {
+        return Err(
+            "The worker, report, task or prerequisites changed. Read the task again".into(),
+        );
+    }
+    Ok(())
+}
 
 pub(super) fn resume_pickup(
     db: &Connection,
     request: &Request,
     assigned: Option<&str>,
 ) -> Result<Option<bool>> {
-    let Command::Take { task, .. } = &request.command else {
+    let Command::Take { task, expected } = &request.command else {
         return Ok(None);
     };
-    let phase: Option<String> = db
+    let recovery: Option<String> = db
         .query_row(
-            "SELECT json_extract(document,'$.state.phase') FROM tasks WHERE id=?1",
+            "SELECT json_extract(request,'$.command') FROM workspace_requests
+         JOIN workspace_threads t ON t.id=?1
+         WHERE json_extract(request,'$.command.operation') IN ('assign','return_thread')
+           AND json_extract(request,'$.command.thread')=?1
+           AND json_extract(request,'$.command.seat_ready')=1
+           AND json_extract(request,'$.command.resume_report') IS NOT NULL
+           AND json_extract(receipt,'$.result.generation')=t.generation
+         ORDER BY sequence DESC LIMIT 1",
             [task],
             |row| row.get(0),
         )
         .optional()?;
-    if phase.as_deref() != Some("waiting") {
+    let routed = assigned == Some(request.actor.as_str());
+    if let Some(command) = recovery {
+        let Command::Assign {
+            expected: basis,
+            resume_report: Some(report),
+            session,
+            ..
+        } = serde_json::from_str(&command)?
+        else {
+            return Err("Invalid recovery assignment".into());
+        };
+        if !routed || session.as_deref() != assigned || basis != Some(*expected) {
+            return Ok(Some(false));
+        }
+        assign_recovery(db, task, &request.actor, basis, &report)?;
+        return Ok(Some(true));
+    }
+    let waiting: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND document->>'$.state.phase'='waiting')",
+        [task],
+        |row| row.get(0),
+    )?;
+    if !waiting {
         return Ok(None);
     }
     Ok(Some(
-        assigned == Some(request.actor.as_str())
-            || company_work(&authority::grants(db)?, &request.actor),
+        routed || company_work(&authority::grants(db)?, &request.actor),
     ))
 }
 
@@ -81,6 +128,13 @@ pub(super) fn hold_report(db: &Connection, task: &str) -> Result<()> {
     }
 }
 
+pub(super) fn check_pickup(db: &Connection, task: &str) -> Result<()> {
+    if threads::held(db, task)? > 0 {
+        return Err(format!("The conversation for {task} is on hold").into());
+    }
+    refuse_undecided(db, task)
+}
+
 fn refuse_undecided(db: &Connection, task: &str) -> Result<()> {
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
@@ -117,7 +171,7 @@ pub(super) fn take(
     };
     crate::workspace::worker::machines::retire::check_take(db, root, &request.actor)?;
     if route.resume {
-        refuse_undecided(db, task)?;
+        check_pickup(db, task)?;
     }
     let claim = JournalCommand::Claim {
         task: task.clone(),

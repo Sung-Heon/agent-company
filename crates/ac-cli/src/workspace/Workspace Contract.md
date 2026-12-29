@@ -380,9 +380,13 @@ It may also carry `uncertain: true`, empty reason and resume and no commit.
 The controller commits the typed notice without changing the journal.
 A plain `wait` may name prerequisites in `after`.
 Once accepted, the route holder or a session with company `work` grant may take it, moving the route.
+An automatic seat can assign the conversation for that exact released wait or the latest report on a ready repair.
+This keeps the task revision and any prerequisites intact.
+While that assignment is current only its named worker can take the task, with the same report, task basis, effective work grant and route.
+A hold or open question prevents pickup.
 
 A task-only grant without the route is refused.
-An open question about the wait refuses the take and keeps cron from seeing it ready; automatic `assign` cannot restart it, and cron lists it as takeable.
+An open question about the wait blocks automatic assignment, pickup and selection by cron.
 The board names the next step and actor.
 Released waits belong to any member, and open prerequisites to their own task row (reviewer while reported, nobody while ready, worker while running).
 Revised, cancelled or missing prerequisites, uncertain waits and waits without `after` belong to main.
