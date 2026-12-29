@@ -217,3 +217,25 @@ fn a_take_after_revision_keeps_the_legacy_main_route() {
     assert_eq!(handover[0]["id"], "revise-legacy-after-take");
     assert_eq!(handover[0]["origin"], "last");
 }
+
+#[test]
+fn a_marked_handover_without_a_recorded_route_still_surfaces() {
+    let w = Workspace::new();
+    let thread = crate::conversation::start(&w);
+    w.apply(
+        "legacy-marked-handover",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"handover":true,"body":"Marked legacy handover."}),
+    );
+    forget_recorded_route(&w, "legacy-marked-handover");
+    w.apply(
+        "bind-b-marked-legacy",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-marked-handover");
+    assert_eq!(handover[0]["origin"], "marked");
+}
