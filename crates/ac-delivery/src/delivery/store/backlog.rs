@@ -41,8 +41,7 @@ pub(super) struct Selected {
     pub(super) targets: BTreeMap<String, Vec<Message>>,
 }
 
-/// Strictly above Overlord's 800 ms scan cache (`vendor/overlord/src/daemon/scan.rs`).
-const CONFIRM_GAP: Duration = Duration::from_secs(1);
+const AFTER_SCAN_CACHE: Duration = Duration::from_secs(1);
 
 pub struct Backlog {
     pub(super) checks: Checks,
@@ -90,7 +89,7 @@ impl Backlog {
         if let Some((first_finished, saved)) = held.get(session)
             && saved.as_slice() == current
         {
-            if started.saturating_duration_since(*first_finished) >= CONFIRM_GAP {
+            if started.saturating_duration_since(*first_finished) >= AFTER_SCAN_CACHE {
                 held.remove(session);
                 return Ok(true);
             }
