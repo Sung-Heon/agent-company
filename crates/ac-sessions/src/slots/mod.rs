@@ -147,11 +147,6 @@ fn tracked_worker_commit(repository: &Path, commit: &str) -> Result<bool> {
     Ok(!out.is_empty())
 }
 
-fn tree_has_tracked_worker(tree: &Path) -> Result<bool> {
-    let out = git(tree, &["ls-files", "--", ".worker"])?;
-    Ok(!String::from_utf8_lossy(&out).trim().is_empty())
-}
-
 fn prepare(
     repository: &Path,
     shared_directory: &str,
@@ -329,7 +324,7 @@ fn finish(token: &str, discard: bool, save: Option<&str>) -> Result<(Value, Opti
         empty(&directory.join("scratch"))?;
         let (megabytes, trimmed) = cache::trim(&directory, &tree)?;
         // Leave tracked or unreadable metadata alone. Preparation checks cleanup before reuse.
-        let tracked = tree.exists() && tree_has_tracked_worker(&tree).unwrap_or(true);
+        let tracked = tree.exists() && git::tree_has_tracked_worker(&tree).unwrap_or(true);
         if !tracked {
             let _ = fs::remove_dir_all(tree.join(".worker"));
         }

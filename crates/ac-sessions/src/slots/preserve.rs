@@ -3,7 +3,7 @@ use crate::slots::Result;
 use std::path::Path;
 
 pub(super) fn preserve(tree: &Path, name: &str) -> Result<String> {
-    if super::tree_has_tracked_worker(tree)? {
+    if super::git::tree_has_tracked_worker(tree)? {
         return Err("Cannot preserve a tree with tracked .worker files".into());
     }
     let stamp = std::time::SystemTime::now()
