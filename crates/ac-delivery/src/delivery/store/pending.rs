@@ -58,17 +58,23 @@ impl Waiting {
     }
 }
 
-pub(crate) fn missed_of(db: &Connection, session: &str, notices: &Notices) -> Result<Vec<Message>> {
-    let mut missed = vec![];
-    for row in pending(db, Some(session), View::Board { detail: true }, notices)? {
-        missed.extend(row.messages.into_iter().map(|m| Message {
+pub(crate) fn missed_messages(rows: Vec<Pending>) -> Vec<Message> {
+    let mut missed: Vec<Message> = rows
+        .into_iter()
+        .flat_map(|row| row.messages)
+        .map(|m| Message {
             id: m.id,
             digest: m.digest,
             corrects: None,
-        }));
-    }
+        })
+        .collect();
     missed.sort_by(|a, b| a.id.cmp(&b.id).then(a.digest.cmp(&b.digest)));
-    Ok(missed)
+    missed
+}
+
+pub(crate) fn missed_of(db: &Connection, session: &str, notices: &Notices) -> Result<Vec<Message>> {
+    let rows = pending(db, Some(session), View::Board { detail: true }, notices)?;
+    Ok(missed_messages(rows))
 }
 
 pub(crate) fn ended(db: &Connection, session: &str) -> Result<bool> {

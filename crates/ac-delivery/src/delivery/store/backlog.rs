@@ -1,4 +1,4 @@
-use super::{Checks, Delivery, Notices, Result};
+use super::{Checks, Delivery, Message, Notices, Result};
 use crate::{
     delivery::marker::{self, Mark},
     journal,
@@ -38,6 +38,7 @@ pub(super) struct Selected {
     pub(super) open: Vec<Delivery>,
     pub(super) nudging: bool,
     pub(super) recheck: Duration,
+    pub(super) targets: BTreeMap<String, Vec<Message>>,
 }
 
 pub struct Backlog {
@@ -77,7 +78,7 @@ impl Backlog {
             && crate::threads::owed::all(db)?
                 .iter()
                 .any(|owed| Some(&owed.session) == main.as_ref());
-        let (waiting, marked) =
+        let (waiting, marked, targets) =
             marker::mark(db, root, endpoint, Mark::Dispatch, &self.checks.notices)?;
         let unwritten = !marked && waiting.values().any(|needs_hook| *needs_hook);
         let selected = Selected {
@@ -87,6 +88,7 @@ impl Backlog {
             open: journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?,
             nudging,
             recheck: self.full_check,
+            targets,
         };
         *last = (!unwritten).then(|| (now, Instant::now(), selected.clone()));
         Ok(selected)

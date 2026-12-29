@@ -23,7 +23,7 @@ mod prior;
 mod selection;
 pub use backlog::Backlog;
 pub use pending::{View, Within, pending_for, stopped_refreshed};
-pub(super) use pending::{Waiting, ended, missed_of, pending};
+pub(super) use pending::{Waiting, ended, missed_messages, missed_of, pending};
 pub use selection::check_report;
 use selection::{ENGINE, UNREAD};
 pub mod hosts;
