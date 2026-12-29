@@ -239,3 +239,67 @@ fn a_marked_handover_without_a_recorded_route_still_surfaces() {
     assert_eq!(handover[0]["id"], "legacy-marked-handover");
     assert_eq!(handover[0]["origin"], "marked");
 }
+
+#[test]
+fn a_recovered_legacy_route_is_stable_across_a_later_assignment() {
+    let w = Workspace::new();
+    let _main_thread = crate::conversation::start(&w);
+    let task = w.apply(
+        "recovered-stable-task",
+        "commander",
+        json!({"operation":"open","title":"Recovered stable task","body":"Work.","requirements":"None.","session":"worker-b","consumer":"commander"}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let thread = task_thread(&w, &task);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let through: i64 = db
+        .query_row(
+            "SELECT COALESCE(MAX(sequence),0) FROM workspace_comments WHERE thread=?1",
+            [&thread],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "INSERT OR IGNORE INTO workspace_returns(thread,session,through_sequence) VALUES (?1,'worker-b',?2)",
+        rusqlite::params![thread, through],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_threads SET session='worker-a',route_role='main' WHERE id=?1",
+        [&thread],
+    )
+    .unwrap();
+    drop(db);
+    w.apply(
+        "legacy-after-recovery-before-assign",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Legacy main note before later assignment."}),
+    );
+    forget_recorded_route(&w, "legacy-after-recovery-before-assign");
+    let current = w.show();
+    let row = current["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread.as_str())
+        .unwrap()
+        .clone();
+    w.apply(
+        "assign-after-recovered-comment",
+        "commander",
+        json!({"operation":"assign","thread":thread,"generation":row["generation"],"expected":row["basis"]["task"]["expected"],"session":"worker-b","reason":"Assign after recovered comment"}),
+    );
+    w.apply(
+        "bind-b-after-recovered-assign",
+        "worker-b",
+        crate::conversation::binding(1, "worker-b"),
+    );
+    let view = w.show_as("worker-b");
+    let handover = view["main_brief"]["handover"].as_array().unwrap();
+    assert_eq!(handover.len(), 1, "{handover:?}");
+    assert_eq!(handover[0]["id"], "legacy-after-recovery-before-assign");
+    assert_eq!(handover[0]["origin"], "last");
+}

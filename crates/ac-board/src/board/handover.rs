@@ -229,22 +229,48 @@ fn legacy_main_route(
             _ => (),
         }
     }
-    let returned_before: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_returns WHERE thread=?1 AND through_sequence<?2)",
-        params![thread, comment_sequence],
-        |r| r.get(0),
-    )?;
-    if returned_before && !route_request_after(db, thread, before)? {
-        main = db
-            .query_row(
-                "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
-                [thread],
-                |r| r.get(0),
-            )
-            .optional()?
-            .unwrap_or(false);
+    let returned: Option<i64> = db
+        .query_row(
+            "SELECT MAX(through_sequence) FROM workspace_returns WHERE thread=?1 AND through_sequence<?2",
+            params![thread, comment_sequence],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    if let Some(through) = returned {
+        let anchor: i64 = db.query_row(
+            "SELECT COALESCE(MAX(w.sequence),0) FROM workspace_comments c
+             JOIN workspace_requests w ON w.key=c.id
+             WHERE c.thread=?1 AND c.sequence<=?2",
+            params![thread, through],
+            |r| r.get(0),
+        )?;
+        if !route_request_between(db, thread, anchor, before)? {
+            main = true;
+        } else if !route_request_after(db, thread, before)? {
+            main = db
+                .query_row(
+                    "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+                    [thread],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(false);
+        }
     }
     Ok(main)
+}
+
+fn route_request_between(db: &Connection, thread: &str, after: i64, before: i64) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE sequence>?2 AND sequence<?3 AND (
+             (json_extract(request,'$.command.operation') IN ('assign','return_thread')
+                AND json_extract(request,'$.command.thread')=?1)
+             OR (json_extract(request,'$.command.operation')='take'
+                AND json_extract(request,'$.command.task')=?1)))",
+        params![thread, after, before],
+        |r| r.get(0),
+    )?)
 }
 
 fn route_request_after(db: &Connection, thread: &str, after: i64) -> Result<bool> {
