@@ -88,13 +88,14 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
     let stored = fs::read_to_string(w.store.join("worker-local.json")).unwrap();
     assert!(!stored.contains(&root.display().to_string()));
 
-    // A restart without Overlord runs no survey, so the stored reading is all the team sees.
     w.stop();
     let a = "a".repeat(64);
     fs::create_dir_all(w.store.join("runtime/current")).unwrap();
     fs::write(w.store.join("runtime/current/overlord-source"), &a).unwrap();
-    #[rustfmt::skip]
-    fs::write(w.store.join("worker-local-overlord.json"), json!({"host":"moved","installed":a,"running":a,"checked_at":now()}).to_string()).unwrap();
+    let file = w.store.join("worker-local-overlord.json");
+    let before = now() - 1000;
+    let good = json!({"host":"fixture","installed":a,"running":a,"checked_at":before});
+    fs::write(&file, good.to_string()).unwrap();
     let (listener, dead) = Overlord::reserve();
     drop(listener);
     fs::write(root.join("overlord"), dead).unwrap();
@@ -106,8 +107,8 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
             .find(|row| row["subject"] == "Terminal server on fixture" && row["level"] == "unknown")
             .cloned()
     });
-    #[rustfmt::skip]
-    assert!(!w.show()["conditions"].as_array().unwrap().iter().any(|row| row["subject"] == "Terminal server on moved"));
+    let updated: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert!(updated["checked_at"].as_u64().unwrap() > before && updated["running"].is_null());
     let kept = machines(&w)
         .into_iter()
         .find(|m| m["local"] == true)
@@ -185,11 +186,15 @@ fn worker_server_source_reports_installed_and_running_sources_or_unknown() {
     let peer = root.join("p");
     fs::create_dir_all(&w.store).unwrap();
     fs::create_dir_all(peer.join("runtime/current")).unwrap();
-    fs::write(peer.join("runtime/current/overlord-source"), &a).unwrap();
     let stand = Overlord::start(&w, vec![pane("%1", "codex", "s1", "idle", json!({}))]);
     let read = |base: &str| success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "server-source"]).env("AC_OVERLORD", base).env("AC_STORE", &peer).env("HOME", &root).output().unwrap());
     let merge = |name: &str, file: &str| success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "peer-source"]).arg(&w.store).arg(name).stdin(fs::File::open(root.join(file)).unwrap()).output().unwrap());
     stand.source(json!(a));
+    assert!(read(&stand.base())["installed"].is_null());
+    fs::rename(peer.join("runtime"), peer.join("managed")).unwrap();
+    assert_eq!(read(&stand.base())["installed"].as_str().unwrap().len(), 64);
+    fs::rename(peer.join("managed"), peer.join("runtime")).unwrap();
+    fs::write(peer.join("runtime/current/overlord-source"), &a).unwrap();
     let fresh = read(&stand.base());
     assert_eq!((fresh["installed"].as_str(), fresh["running"].as_str()), (Some(a.as_str()), Some(a.as_str())));
     fs::write(root.join("fresh.json"), fresh.to_string()).unwrap();

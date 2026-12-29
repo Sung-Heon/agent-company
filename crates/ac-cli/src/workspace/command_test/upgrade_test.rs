@@ -226,7 +226,6 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     assert!(stop < calls.find("--user start agent-company-workspace.service").unwrap());
     std::fs::write(root.join("down"), "").unwrap();
     std::fs::write(&units, "alternating").unwrap();
-    // Both installs use the same binary, so hold the file open to detect replacement on rollback.
     let original = fs::File::open(current.join("ac")).unwrap();
     let failed = upgrade(second);
     assert!(!failed.status.success());
@@ -253,7 +252,6 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         original.metadata().unwrap().ino()
     );
     assert_eq!(read(active.join("overlord-source")), source);
-    // The next upgrade must repair both asset lines even when they have diverged.
     let diverged = upgraded.replace(
         &format!("\nASSETS={first_assets}\n"),
         "\nASSETS=/gone/workspace\n",

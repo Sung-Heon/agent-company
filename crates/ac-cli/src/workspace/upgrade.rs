@@ -226,7 +226,6 @@ pub fn run(args: &[&str]) -> Result<()> {
         format!("{}\n", before.as_deref().unwrap_or("")),
     )?;
     fs::copy(settings, backup.join("workspace.env"))?;
-    // A PATH through runtime/current follows the switch. Replacing it would alter the old release.
     if let Some(path) = path_ac
         && !path.starts_with(releases.canonicalize()?)
     {

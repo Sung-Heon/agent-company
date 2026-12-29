@@ -66,6 +66,9 @@ fn local_store() -> Option<PathBuf> {
 }
 
 pub(in crate::worker) fn installed_source(root: &Path) -> Option<String> {
+    if matches!(root.join("runtime").try_exists(), Ok(false)) {
+        return super::binary_overlord_source().map(str::to_owned);
+    }
     let text = fs::read_to_string(root.join("runtime/current/overlord-source")).ok()?;
     let value = text.trim();
     valid_identity(value).then(|| value.to_owned())

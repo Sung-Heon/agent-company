@@ -11,6 +11,9 @@ use std::{
 
 pub fn start(root: &Path, base: Option<&str>) {
     let Some(base) = base.filter(|s| !s.is_empty()).map(str::to_owned) else {
+        if let Some(host) = known_host(root) {
+            let _ = write_local_server(root, &host, &status(root, None));
+        }
         return;
     };
     let root = root.to_owned();

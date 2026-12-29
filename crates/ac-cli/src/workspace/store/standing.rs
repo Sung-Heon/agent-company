@@ -153,6 +153,7 @@ mod terminal_tests {
         write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":a,"checked_at":at},"removed":{},"u":false}).to_string());
         assert_eq!(terminal_conditions(dir.path()).iter().map(|r| r.subject.as_str()).collect::<Vec<_>>(), ["Terminal server on local", "Terminal server on u"]);
         write("worker-peers-overlord.json", "{}".into());
+        write("worker-local-overlord.json", json!({"host":"moved","installed":b,"running":b,"checked_at":at}).to_string());
         assert_eq!(terminal_conditions(dir.path()).len(), 3);
     }
 }

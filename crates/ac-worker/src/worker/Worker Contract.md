@@ -636,6 +636,7 @@ Readers keep the ordinary `sessions` list if `source` is missing or has the wron
 
 `ac workspace upgrade` writes the installed executable's vendor source hash into `runtime/releases/REVISION/overlord-source` only when staging that executable.
 A reused release keeps its own stamp and reads unknown if the stamp is absent.
+A PATH entry inside the managed releases follows the switch without overwriting the old binary.
 On every survey attempt, the [local loop](machines/own.rs#start) writes `{host, installed, running, checked_at}` to `worker-local-overlord.json` when it knows its host.
 A failed attempt clears `running` and records a fresh time, including on restart.
 The [controller](machines/survey.rs#terminal_readings) checks the host against the local survey and the installed hash against `runtime/current/overlord-source`.
@@ -644,6 +645,7 @@ If the survey file is absent, a readable local source record still names its hos
 
 The [peer refresh](#peer-readings) runs `ac worker server-source` with the peer's home and `AC_OVERLORD`.
 Set `AC_STORE` there for a non-default store.
+On a standalone controller or peer without a managed `runtime` directory, the invoked ac executable supplies its own embedded source hash.
 An old or unreachable Overlord yields a successful command with `running: null`.
 The controller's [`ac worker peer-source STORE HOST`](machines/survey.rs#peer_source) merges `{installed, running, checked_at}` into `worker-peers-overlord.json` under the roster name.
 It rejects a host outside a known roster and reports write errors.
