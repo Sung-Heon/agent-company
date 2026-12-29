@@ -5,6 +5,11 @@ pub(super) fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
     git_logged(&crate::host_output::directory(), directory, args)
 }
 
+pub(super) fn tree_has_tracked_worker(tree: &Path) -> Result<bool> {
+    let out = git(tree, &["ls-files", "--", ".worker"])?;
+    Ok(!String::from_utf8_lossy(&out).trim().is_empty())
+}
+
 pub fn line(directory: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(git(directory, args)?)?.trim().to_owned())
 }

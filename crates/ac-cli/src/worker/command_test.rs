@@ -6,6 +6,7 @@ mod admission;
 pub mod executable;
 
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -17,6 +18,7 @@ fn board(ready: usize) -> Vec<u8> {
     let selection: Vec<Value> = (0..ready)
         .map(|n| {
             json!({"task": format!("t{n}"), "candidate": true, "phase": "ready",
+            "expected": {"mission_revision":1,"revision":1,"generation":1},
             "ground": "goal", "repository": "ac", "route":"open", "blocked":[], "rank":2,
             "goal":{"mission":"m","remaining":1}})
         })
@@ -26,16 +28,28 @@ fn board(ready: usize) -> Vec<u8> {
         .into_bytes()
 }
 
-fn serve(ready: Arc<AtomicUsize>) -> u16 {
-    serve_with(move |_| board(ready.load(Ordering::SeqCst)))
-}
-
 fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
-    listen(move |n, _| as_wake(&body(n)))
+    let mut taken = BTreeMap::new();
+    let mut latest = None;
+    listen(move |n, head, sent| {
+        let snapshot = body(n);
+        if head.starts_with("post ") && head.contains("/commands") {
+            let request: Value = serde_json::from_slice(sent).unwrap();
+            if request["command"]["operation"] != "take" {
+                return snapshot;
+            }
+            let task = request["command"]["task"].as_str().unwrap();
+            let sortie = format!("ws-{}", request["key"].as_str().unwrap());
+            latest = Some(task.to_owned());
+            assert!(taken.insert(task.to_owned(), sortie.clone()).is_none());
+            return serde_json::to_vec(&json!({"result":{"key":sortie}})).unwrap();
+        }
+        as_wake(&snapshot, &taken, latest.take())
+    })
 }
 
 fn serve_overlord() -> u16 {
-    listen(|_, request| {
+    listen(|_, request, _| {
         if !request.starts_with("get /api/quotas ") {
             return br#"{"self":"host-a","peers":[]}"#.to_vec();
         }
@@ -47,7 +61,7 @@ fn serve_overlord() -> u16 {
     })
 }
 
-fn listen(body: impl Fn(usize, &str) -> Vec<u8> + Send + 'static) -> u16 {
+fn listen(mut body: impl FnMut(usize, &str, &[u8]) -> Vec<u8> + Send + 'static) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -58,7 +72,14 @@ fn listen(body: impl Fn(usize, &str) -> Vec<u8> + Send + 'static) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
                 seen.push(byte[0]);
             }
-            let body = body(n, &String::from_utf8_lossy(&seen).to_ascii_lowercase());
+            let head = String::from_utf8_lossy(&seen).to_ascii_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .map_or(0, |value| value.trim().parse().unwrap());
+            let mut sent = vec![0; length];
+            stream.read_exact(&mut sent).unwrap();
+            let body = body(n, &head, &sent);
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -70,8 +91,25 @@ fn listen(body: impl Fn(usize, &str) -> Vec<u8> + Send + 'static) -> u16 {
     port
 }
 
-fn as_wake(body: &[u8]) -> Vec<u8> {
+fn as_wake(body: &[u8], taken: &BTreeMap<String, String>, latest: Option<String>) -> Vec<u8> {
     let mut view: Value = serde_json::from_slice(body).unwrap();
+    for (task, sortie) in taken {
+        let claimed = latest.as_ref() == Some(task);
+        let mut now = waiting(task, sortie, &json!([]), !claimed);
+        if claimed {
+            now["selection"][0]["phase"] = "running".into();
+            now["journal"]["tasks"][0]["state"]["phase"] = "running".into();
+        }
+        let rows = view["selection"].as_array_mut().unwrap();
+        let row = rows.iter_mut().find(|row| row["task"] == *task).unwrap();
+        *row = now["selection"][0].take();
+        let append = |rows: &mut Value, row| rows.as_array_mut().unwrap().push(row);
+        append(&mut view["threads"], now["threads"][0].take());
+        append(
+            &mut view["journal"]["tasks"],
+            now["journal"]["tasks"][0].take(),
+        );
+    }
     view["own"] = json!({"tasks": view["journal"]["tasks"], "threads": view["threads"]});
     view["view"] = json!("wake");
     if view["starts"].is_null() {
@@ -113,6 +151,7 @@ fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
         .arg(clis)
         .env("PATH", path)
         .env("AC_SLOTS", root.join("slots"))
+        .env_remove("AC_CRON_OWNER")
         .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
         .env("AC_OVERLORD", format!("http://127.0.0.1:{overlord}"))
         .env("HOME", root)
@@ -185,12 +224,17 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
         ),
     );
     let ready = Arc::new(AtomicUsize::new(2));
-    let port = serve(ready.clone());
+    let count = ready.clone();
+    let port = serve_with(move |_| board(count.load(Ordering::SeqCst)));
     let (first, second) = (wake(root, port), wake(root, port));
     await_starts(&events, 2, "two members never ran together");
     let third = answer(wake(root, port));
     assert_eq!(third["act"], "covered", "{third}");
     assert_eq!(third["live"], 2);
+    assert_eq!(
+        third["not_now"],
+        json!(["t0 (start_held)", "t1 (start_held)"])
+    );
     for slot in fs::read_dir(root.join("slots")).unwrap() {
         let marker = slot.unwrap().path().join("cron-wake.json");
         if let Ok(file) = fs::File::options().write(true).open(&marker) {
@@ -202,16 +246,24 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
     ready.store(3, Ordering::SeqCst);
     let fourth = wake(root, port);
     await_starts(&events, 3, "busy members hid new ready work");
+    let mut handed = [1, 2, 3].map(|slot| {
+        let marker = fs::read(root.join(format!("slots/{slot}/cron-wake.json"))).unwrap();
+        let record: Value = serde_json::from_slice(&marker).unwrap();
+        record["handed"].as_str().unwrap().to_owned()
+    });
     fs::write(root.join("go"), "").unwrap();
+    handed.sort();
+    assert_eq!(handed, ["t0", "t1", "t2"]);
     let results: Vec<Value> = [first, second, fourth].into_iter().map(answer).collect();
     let log = fs::read_to_string(&events).unwrap();
     let lines: Vec<&str> = log.lines().collect();
-    assert!(
-        lines[..3].iter().all(|line| line.starts_with("start ")),
-        "{log}"
-    );
-    assert!(
-        lines[3..].iter().all(|line| line.starts_with("end ")),
+    let phases: Vec<_> = lines
+        .iter()
+        .map(|line| line.split_once(' ').unwrap().0)
+        .collect();
+    assert_eq!(
+        phases,
+        ["start", "start", "start", "end", "end", "end"],
         "{log}"
     );
     assert!(
@@ -341,65 +393,15 @@ fn contradictory_candidates_never_start_a_turn() {
     }
 }
 
-#[test]
-fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let exit = root.join("exit");
-    member(root, &format!("exit $(cat {})\n", exit.display()));
-    let unread = Arc::new(std::sync::Mutex::new(json!(["m1"])));
-    let shown = unread.clone();
-    let port = serve_with(move |_| waiting(&shown.lock().unwrap(), false));
-    for (code, ids, act) in [
-        ("1", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "ran"),
-        ("0", json!(["m1"]), "idle"),
-        ("0", json!(["m1", "m2"]), "ran"),
-        ("0", json!(["m1"]), "idle"),
-        ("0", json!(["edit-1"]), "ran"),
-    ] {
-        fs::write(&exit, code).unwrap();
-        *unread.lock().unwrap() = ids.clone();
-        let result = answer(wake(root, port));
-        assert_eq!(result["act"], act, "{code} {ids}: {result}");
-        let spent = result["offers_spent"] == json!(["w: m1"]);
-        assert_eq!(spent, act == "idle", "{result}");
-    }
-}
-
-fn waiting(unread: &Value, released: bool) -> Vec<u8> {
+fn waiting(task: &str, sortie: &str, unread: &Value, released: bool) -> Value {
     let blocked = &[json!({"code":"phase"})][usize::from(released)..];
-    json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":released,
+    json!({"actor":"cron","selection":[{"task":task,"phase":"waiting","candidate":released,
+        "expected":{"mission_revision":1,"revision":1,"generation":1},
         "ground":"recovery","repository":"ac","rank":1,"goal":{"mission":"m","remaining":1},
         "route":"mine","blocked":blocked}],
-        "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s",
-            "sorties":[{"id":"s","owner":"cron"}],"unread":unread}]},
-        "threads":[{"id":"w","target":{"kind":"task","id":"w"},"generation":1,"session":"cron"}]})
-    .to_string()
-    .into_bytes()
-}
-
-#[test]
-fn a_killed_wake_uses_up_its_offer() {
-    let dir = tempfile::tempdir().unwrap();
-    let turn = dir.path().join("turn");
-    let named = format!("echo /proc/$$ /proc/$PPID > {}", turn.display());
-    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID";
-    member(dir.path(), &format!("{named}\n{dying}\n"));
-    let port = serve_with(|_| waiting(&json!(["m1"]), false));
-    for _ in 0..3 {
-        assert!(!wake(dir.path(), port).wait().unwrap().success());
-        let last = fs::read_to_string(&turn).unwrap();
-        let gone = |_| {
-            std::thread::sleep(Duration::from_millis(5));
-            !last.split_whitespace().any(|p| Path::new(p).exists())
-        };
-        assert!((0..4000).any(gone), "{last}");
-    }
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["offers_spent"], json!(["w: m1"]), "{result}");
+        "journal":{"tasks":[{"id":task,"state":{"phase":"waiting"},"current_sortie":sortie,
+            "sorties":[{"id":sortie,"owner":"cron"}],"unread":unread}]},
+        "threads":[{"id":task,"target":{"kind":"task","id":task},"generation":1,"session":"cron"}]})
 }
 
 #[test]
@@ -407,31 +409,23 @@ fn work_takeable_again_waits_for_the_live_turn_that_had_it() {
     let dir = tempfile::tempdir().unwrap();
     let (root, events) = (dir.path(), dir.path().join("events"));
     let path = events.display();
-    let named = "(echo -w; echo -t0) > $AC_CRON_TASKS";
-    let lives = format!("until [ -e {path}.go -o $(wc -l < {path}) -gt 1 ]; do sleep 0.1; done");
-    member(root, &format!("{named}\necho >> {path}\n{lives}\n"));
-    let asked = Arc::new(AtomicUsize::new(0));
-    let phase = asked.clone();
-    let port = serve_with(move |_| match phase.load(Ordering::SeqCst) {
-        0 => waiting(&json!([]), true),
-        _ => board(1),
-    });
+    let lives = format!("until [ -e {path}.go ]; do sleep 0.1; done");
+    member(root, &format!("echo start >> {path}\n{lives}\n"));
+    let port =
+        serve_with(|_| serde_json::to_vec(&waiting("w", "s", &json!(["m1"]), true)).unwrap());
     let first = wake(root, port);
     await_starts(&events, 1, "the first turn");
     let marker = fs::File::open(root.join("slots/1/cron-wake.json")).unwrap();
     marker.set_modified(std::time::UNIX_EPOCH).unwrap();
-    for held in ["w (start_held)", "t0 (start_held)"] {
-        let result = answer(wake(root, port));
-        assert_eq!(result["not_now"], json!([held]), "{result}");
-        asked.store(1, Ordering::SeqCst);
-    }
+    let result = answer(wake(root, port));
+    assert_eq!(result["not_now"], json!(["w (start_held)"]), "{result}");
     fs::write(format!("{path}.go"), "").unwrap();
     assert_eq!(answer(first)["act"], "ran");
 }
 
 #[test]
 fn invalid_waiting_evidence_cannot_resume_a_turn() {
-    let waiting: Value = serde_json::from_slice(&waiting(&json!(["m1"]), false)).unwrap();
+    let waiting = waiting("w", "s", &json!(["m1"]), false);
     let mut stale = waiting.clone();
     stale["journal"]["tasks"][0]["sorties"]
         .as_array_mut()

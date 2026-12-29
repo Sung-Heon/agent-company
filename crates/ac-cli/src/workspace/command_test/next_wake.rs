@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use super::Workspace;
 use super::{accept, grant, register, report, row, take};
+use crate::{fixture::git, success};
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::process::Command;
@@ -23,42 +24,15 @@ fn wake(
         )
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    serde_json::from_slice(&out.stdout).unwrap()
+    success(out)
 }
 
 fn wake_fixture(root: &std::path::Path) {
     let (repo, bin) = (root.join("repo"), root.join("bin"));
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    for args in [
-        &["init", "-q"][..],
-        &[
-            "-c",
-            "user.name=T",
-            "-c",
-            "user.email=fixture",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "init",
-        ][..],
-    ] {
-        assert!(
-            Command::new("git")
-                .arg("-C")
-                .arg(&repo)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
     let fake = bin.join("codex");
     crate::fixture::executable::script(
         &fake,
@@ -79,12 +53,7 @@ fn select(w: &Workspace, actor: &str) -> Value {
         .arg(w.credential(actor))
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    serde_json::from_slice(&out.stdout).unwrap()
+    success(out)
 }
 
 #[test]
@@ -215,7 +184,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert_eq!(created.len(), 1, "{created:?}");
     let task = created[0]["id"].as_str().unwrap().to_owned();
     assert_eq!(ran["opened"]["task"], task, "{ran}");
-    assert_eq!(created[0]["state"]["phase"], "ready");
+    assert_eq!(created[0]["state"]["phase"], "running");
     assert_eq!(
         created[0]["revisions"][0]["requirements"],
         format!("1. {condition}")
@@ -275,9 +244,9 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     .output()
     .unwrap();
     assert!(String::from_utf8_lossy(&competing.stderr).contains("unfinished work"));
-    let taken = take(&w, "take-cron", "cron-host", &task);
-    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-    report(&w, "report-cron", "cron-host", &task, &sortie);
+    let active = super::task(&w, &task);
+    let sortie = active["current_sortie"].as_str().unwrap();
+    report(&w, "report-cron", "cron-host", &task, sortie);
     accept(
         &w,
         "accept-cron",

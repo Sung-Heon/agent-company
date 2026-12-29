@@ -70,7 +70,6 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         json!({"operation":"report","task":finished,"expected":basis(),"sortie":taken["result"]["key"],"summary":"Finished","evidence":[{"reference":"fixture","observation":"Done."}]}),
     );
     assert_eq!(thread(&w, &finished)["session"], "worker-a");
-    let ready = open("ready");
 
     compare(&w);
     assert_eq!(
@@ -101,54 +100,57 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         wake.env("AC_SLOT_COUNT", "1");
         wake
     };
-    let (endpoint, reads) = recorded(&w.endpoint, true);
+    let (endpoint, reads) = recorded(&w.endpoint, Link::Whole);
     let output = wake(&endpoint).output().unwrap();
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["act"], "unreadable", "{result}");
     assert!(!root.join("slots/1/tree").exists());
     assert!(!reads.lock().unwrap().is_empty());
 
-    let (endpoint, reads) = recorded(&w.endpoint, false);
-    let output = wake(&endpoint)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    let (endpoint, reads) = recorded(&w.endpoint, Link::Normal);
     let tree = root.join("slots/1/tree");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !tree.join("seen").exists() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    let run = |tag: &str| {
+        let child = wake(&endpoint)
+            .env(tag, "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !fs::read_to_string(tree.join("seen.env"))
+            .is_ok_and(|env| env.lines().any(|line| line == tag))
+        {
+            assert!(std::time::Instant::now() < deadline, "the turn never began");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        fs::write(tree.join("go"), "").unwrap();
+        crate::success(child.wait_with_output().unwrap())
+    };
+    let result = run("TEST_FIRST_WAKE");
     let prompt = fs::read_to_string(tree.join("seen")).unwrap();
-    fs::write(tree.join("go"), "").unwrap();
-    let output = output.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["act"], "ran", "{result}");
-    assert_eq!(result["ready"], 1, "{result}");
+    assert_eq!(result["ready"], 0, "{result}");
     assert_eq!(result["ended"]["exit"], 7, "{result}");
     assert_eq!(result["route_return"], json!([]), "{result}");
-    let stopped = "continue the stopped task ws-request-task with its existing sortie ws-pickup";
+    let stopped = "First work on task ws-request-task with its existing sortie ws-pickup";
     assert!(prompt.contains(stopped), "{prompt}");
-    let takeable = format!("(first 1 of 1): {ready} (");
-    assert!(prompt.contains(&takeable), "{prompt}");
+    assert!(prompt.contains("Takeable now, none: the wake already took this turn's task."));
     assert_ne!(thread(&w, &finished)["session"], "worker-a");
     assert!(!reads.lock().unwrap().is_empty());
-    let full: Value = serde_json::from_slice(&wake(&endpoint).output().unwrap().stdout).unwrap();
-    assert_eq!(full["act"], "no_slot", "{full}");
-    assert_eq!(full["held"].as_array().unwrap().len(), 1, "{full}");
-    assert_eq!(full["held"][0]["token"], "1.1", "{full}");
+    let full = run("TEST_SECOND_WAKE");
+    assert_eq!(full["act"], "ran", "{full}");
+    assert_eq!(full["released"], true, "{full}");
+    assert!(
+        full["saved"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("saved/"))
+    );
+    assert!(tree.join("seen").exists());
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o644)).unwrap();
     let failed = wake(&endpoint).env("AC_SLOT_COUNT", "2").output().unwrap();
     let failed: Value = serde_json::from_slice(&failed.stdout).unwrap();
     assert_eq!(failed["act"], "no_cli", "{failed}");
-    assert_eq!(failed["held"][0]["token"], "1.1", "{failed}");
-    assert!(tree.join("seen").exists());
+    assert!(failed["held"].as_array().unwrap().is_empty(), "{failed}");
 }
 
 pub(in super::super::super) fn compare(w: &Workspace) {
@@ -214,7 +216,14 @@ fn read(w: &Workspace, route: &str) -> Value {
     w.read("worker-a", route, &[])
 }
 
-pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+#[derive(Clone, Copy)]
+pub(super) enum Link {
+    Whole,
+    Normal,
+    DropWriteReply,
+}
+
+pub(super) fn recorded(endpoint: &str, link: Link) -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     let (authority, path) = endpoint
@@ -227,6 +236,10 @@ pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<St
     let (server, kept) = (authority.to_owned(), heads.clone());
     std::thread::spawn(move || {
         for client in listener.incoming().flatten() {
+            let drop_reply = matches!(link, Link::DropWriteReply) && {
+                let mut first = [0];
+                client.peek(&mut first).unwrap() == 1 && first[0] == b'P'
+            };
             let (server, kept) = (TcpStream::connect(&server).unwrap(), kept.clone());
             let (mut from, mut to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
             std::thread::spawn(move || {
@@ -237,7 +250,9 @@ pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<St
                         kept.lock().unwrap().push(format!("GET {head}"));
                     }
                     let mut sent = bytes[..n].to_vec();
-                    if whole && let Some(at) = text.find("?wake=true") {
+                    if matches!(link, Link::Whole)
+                        && let Some(at) = text.find("?wake=true")
+                    {
                         sent[at + 1..at + 5].copy_from_slice(b"wakx");
                     }
                     if to.write_all(&sent).is_err() {
@@ -246,7 +261,14 @@ pub(super) fn recorded(endpoint: &str, whole: bool) -> (String, Arc<Mutex<Vec<St
                 }
             });
             let (mut from, mut to) = (server, client);
-            std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+            std::thread::spawn(move || {
+                if drop_reply {
+                    let _ = from.read_exact(&mut [0]);
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                } else {
+                    let _ = std::io::copy(&mut from, &mut to);
+                }
+            });
         }
     });
     (through, heads)

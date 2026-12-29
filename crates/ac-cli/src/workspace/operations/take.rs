@@ -184,7 +184,10 @@ pub(super) fn take(
     if let Some(commit) = taken.saved_commit() {
         result["continues"] = crate::workspace::worker::continue_from(commit).into();
     }
-    if route.reroute || route.resume {
+    if route.reroute
+        || route.resume
+        || company_work(&authority::held_by(db, &request.actor)?, &request.actor)
+    {
         threads::route(db, task, Some(&request.actor))?;
     }
     crate::workspace::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;
