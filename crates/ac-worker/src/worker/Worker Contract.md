@@ -655,6 +655,8 @@ Such a timestamp cannot block a later valid reading.
 Every roster host with a missing, invalid, failed or expired source reading shows unknown, including peers without a successful survey.
 The twenty-minute survey freshness rule applies.
 Fresh matching sources show no standing condition.
+An expired sample retains its previous result and observation time. A missing sample has neither.
+A snapshot does not establish when a mismatch began, so the board leaves its start time empty.
 The source files leave the `Survey` shape unchanged for Discover, Reserve and older controllers.
 
 ### Peer readings

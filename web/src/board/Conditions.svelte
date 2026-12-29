@@ -18,7 +18,7 @@
 {#if all.length}
   <section class="conditions" aria-label="Standing conditions">
     {#each all as c (`${c.session}/${c.subject}`)}
-      <p class="row" class:attention={c.level === 'attention'} data-level={c.level}><b>{c.subject}</b><span class="state">{state[c.level]}</span><span class="note">{note(c)}</span>{#if c.occurrence}<span class="duty" data-duty={c.occurrence.placement}>{c.occurrence.state} · since <time datetime={c.occurrence.began_at}>{clock(c.occurrence.began_at)}</time></span>{/if}<span class="muted">{#if !c.stale}since <time datetime={c.since}>{clock(c.since)}</time>{' · '}{/if}{actorName(data, c.session)}</span></p>
+      <p class="row" class:attention={c.level === 'attention'} data-level={c.level}><b>{c.subject}</b><span class="state">{state[c.level]}</span><span class="note">{note(c)}</span>{#if c.occurrence}<span class="duty" data-duty={c.occurrence.placement}>{c.occurrence.state} · since <time datetime={c.occurrence.began_at}>{clock(c.occurrence.began_at)}</time></span>{/if}<span class="muted">{#if !c.stale && c.since}since <time datetime={c.since}>{clock(c.since)}</time>{' · '}{/if}{actorName(data, c.session)}</span></p>
     {/each}
   </section>
 {/if}

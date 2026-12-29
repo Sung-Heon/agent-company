@@ -10,13 +10,16 @@ pub(super) fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
 }
 
 fn timestamp(ms: u64) -> String {
+    if ms == 0 {
+        return String::new();
+    }
     time::OffsetDateTime::from_unix_timestamp((ms / 1000) as i64)
         .ok()
         .and_then(|at| {
             at.format(&time::format_description::well_known::Rfc3339)
                 .ok()
         })
-        .unwrap_or_else(|| "1970-01-01T00:00:00Z".into())
+        .unwrap_or_default()
 }
 
 fn terminal_conditions(root: &Path) -> Vec<Condition> {
@@ -24,49 +27,41 @@ fn terminal_conditions(root: &Path) -> Vec<Condition> {
     crate::workspace::worker::machines::terminal_readings(root, now)
         .into_iter()
         .filter_map(|row| {
-            let (level, summary, stale) = match (
-                row.fresh,
-                row.installed.as_deref(),
-                row.running.as_deref(),
-            ) {
-                (true, Some(installed), Some(running)) if installed == running => return None,
-                (true, Some(installed), Some(running)) => (
-                    Level::Attention,
-                    format!(
-                        "Running terminal server differs from the installed build on {} (running {}, installed {}).",
-                        row.host,
-                        &running[..12],
-                        &installed[..12]
-                    ),
-                    false,
-                ),
-                (true, _, _) => (
-                    Level::Unknown,
-                    format!(
-                        "Terminal server source is unknown on {} (old or unreachable server, or refresh failure).",
-                        row.host
-                    ),
-                    false,
-                ),
-                (false, _, _) => (
-                    Level::Unknown,
-                    format!(
-                        "Terminal server source is unknown on {} ({} sample).",
-                        row.host,
-                        if row.checked_at == 0 { "missing" } else { "expired" }
-                    ),
-                    row.checked_at != 0,
-                ),
-            };
             let when = timestamp(row.checked_at);
+            let sources = row.installed.as_deref().zip(row.running.as_deref());
+            let reported = match sources {
+                None => Level::Unknown,
+                Some(_) if when.is_empty() => Level::Unknown,
+                Some((a, b)) if a == b => Level::Ok,
+                Some(_) => Level::Attention,
+            };
+            let stale = !row.fresh && !when.is_empty();
+            let level = if stale { Level::Unknown } else { reported };
+            let summary = match (level, sources) {
+                (Level::Ok, _) => return None,
+                (Level::Attention, Some((installed, running))) => format!(
+                    "Running terminal server differs from the installed build on {} (running {}, installed {}).",
+                    row.host, &running[..12], &installed[..12]
+                ),
+                _ => {
+                    let why = if when.is_empty() {
+                        "missing sample"
+                    } else if stale {
+                        "expired sample"
+                    } else {
+                        "old or unreachable server, or refresh failure"
+                    };
+                    format!("Terminal server source is unknown on {} ({why}).", row.host)
+                }
+            };
             Some(Condition {
                 session: "controller".into(),
                 subject: format!("Terminal server on {}", row.host),
                 level,
-                reported: level,
+                reported,
                 stale,
                 summary,
-                since: when.clone(),
+                since: String::new(),
                 observed_at: when,
                 report_sequence: None,
                 valid_seconds: 1200,
@@ -138,8 +133,10 @@ mod terminal_tests {
         write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":a,"checked_at":0}}).to_string());
         let missing = terminal_conditions(dir.path());
         assert_eq!((missing.len(), missing[0].level, missing[0].stale), (1, Level::Unknown, false));
-        write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":a,"checked_at":1}}).to_string());
-        assert!(terminal_conditions(dir.path())[0].stale);
+        assert!(missing[0].since.is_empty() && missing[0].observed_at.is_empty());
+        write("worker-peers-overlord.json", json!({"v":{"installed":a,"running":b,"checked_at":at-1_300_000}}).to_string());
+        let expired = terminal_conditions(dir.path());
+        assert_eq!((expired[0].level, expired[0].reported, expired[0].stale), (Level::Unknown, Level::Attention, true));
         write("worker-peers-overlord.json", "{}".into());
         write("worker-local-overlord.json", json!({"host":"local","installed":a,"running":b,"checked_at":at}).to_string());
         std::fs::create_dir_all(dir.path().join("runtime/current")).unwrap();
