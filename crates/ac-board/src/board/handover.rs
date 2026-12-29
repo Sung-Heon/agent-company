@@ -41,14 +41,13 @@ pub(super) fn project(
         return Ok(Vec::new());
     }
     let mut stmt = db.prepare(
-        "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at),
+        "SELECT c.id,c.thread,c.latest_body,c.latest_digest,COALESCE(c.latest_at,c.recorded_at),
                 json_extract(c.source,'$.record.main_route'),w.sequence,c.sequence
-         FROM workspace_comments c
+         FROM delivery_posts c
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
-         LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='handover'
-           AND json_extract(c.source,'$.record.main')=1
-           AND length(trim(COALESCE(a.body,c.body)))>0
+           AND c.main_author=1
+           AND length(trim(c.latest_body))>0
          ORDER BY c.sequence",
     )?;
     let rows = stmt.query_map(params![from, until, session], |r| {
@@ -96,13 +95,12 @@ pub(super) fn project(
         return Ok(marked);
     }
     let mut stmt = db.prepare(
-        "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at),
+        "SELECT c.id,c.thread,c.latest_body,c.latest_digest,COALESCE(c.latest_at,c.recorded_at),
                 json_extract(c.source,'$.record.main_route'),w.sequence,c.sequence
-         FROM workspace_comments c
+         FROM delivery_posts c
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
-         LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
          WHERE c.actor=?3 AND COALESCE(json_extract(c.source,'$.kind'),'message')='message'
-           AND json_extract(c.source,'$.record.main')=1
+           AND c.main_author=1
            AND json_extract(w.request,'$.command.operation')='comment'
            AND c.id NOT GLOB 'terminal-*' AND c.report IS NULL
            AND json_extract(w.request,'$.command.in_reply_to') IS NULL
@@ -112,7 +110,7 @@ pub(super) fn project(
            AND coalesce(json_extract(w.request,'$.command.opinion_only'),0)=0
            AND json_extract(w.request,'$.command.reply_digest') IS NULL
            AND json_extract(w.request,'$.command.reason') IS NULL
-           AND length(trim(COALESCE(a.body,c.body)))>0
+           AND length(trim(c.latest_body))>0
          ORDER BY c.sequence DESC",
     )?;
     let rows = stmt.query_map(params![from, until, session], |r| {
@@ -190,7 +188,7 @@ fn legacy_main_route(
                 && command["target"]["kind"].as_str() == Some("session");
             (sequence, command["session"].is_null() && !discuss_session)
         }
-        None => (0, true),
+        None => (0, target_kind.as_deref() == Some("main")),
     };
     let mut stmt = db.prepare(
         "SELECT sequence,key,request FROM workspace_requests

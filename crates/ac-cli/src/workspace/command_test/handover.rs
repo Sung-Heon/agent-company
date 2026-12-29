@@ -99,7 +99,7 @@ fn a_successor_reads_the_outgoing_mains_handover_only_as_the_bound_main() {
 
 #[test]
 fn an_unmarked_last_handover_surfaces_once_and_never_leaks_across_tenures() {
-    let w = Workspace::new();
+    let mut w = Workspace::new();
     let thread = crate::conversation::start(&w);
     w.apply(
         "legacy-handover",
@@ -129,21 +129,35 @@ fn an_unmarked_last_handover_surfaces_once_and_never_leaks_across_tenures() {
         .as_str()
         .unwrap()
         .to_owned();
-    let task_view = w.show();
-    let worker_thread = task_view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["target"]["kind"] == "task" && t["target"]["id"] == worker_task)
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let worker_thread = task_thread(&w, &worker_task);
     w.apply(
         "later-worker-comment",
         "worker-a",
         json!({"operation":"comment","thread":worker_thread,"body":"Routine note on a worker thread."}),
     );
+    let request = crate::requests::write(
+        w.directory.path(),
+        "direct-task",
+        "commander",
+        json!({"operation":"task","mission":"ws-worker-task-mission","mission_revision":1,
+            "title":"Direct task","requirements":"Keep it separate.","consumer":"worker-a","authority":"Fixture"}),
+    );
+    w.stop();
+    crate::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["journal", "apply"])
+            .arg(&w.store)
+            .arg(request)
+            .output()
+            .unwrap(),
+    );
+    w.start();
+    w.apply(
+        "later-direct-comment",
+        "worker-a",
+        json!({"operation":"comment","thread":"direct-task","body":"Ordinary task instructions."}),
+    );
+    forget_recorded_route(&w, "later-direct-comment");
     w.apply(
         "bind-b",
         "worker-b",
@@ -399,7 +413,17 @@ fn a_returned_worker_thread_does_not_replace_a_legacy_main_handover() {
         "worker-a",
         json!({"operation":"comment","thread":main_thread,"body":"Legacy handover on the main route."}),
     );
-    forget_recorded_route(&w, "legacy-main-handover");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let changed = db
+        .execute(
+            "UPDATE workspace_comments SET source=json_remove(source,'$.record.main_route','$.record.main')
+             WHERE id='legacy-main-handover'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    drop(db);
     let task = w.apply(
         "legacy-worker-task",
         "commander",
@@ -415,13 +439,7 @@ fn a_returned_worker_thread_does_not_replace_a_legacy_main_handover() {
         json!({"operation":"comment","thread":thread,"body":"Instruction for the worker."}),
     );
     forget_recorded_route(&w, "legacy-worker-instruction");
-    let generation = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()["generation"]
-        .clone();
+    let generation = crate::conversation::thread(&w, &thread)["generation"].clone();
     w.apply(
         "return-worker-thread",
         "commander",
@@ -458,14 +476,7 @@ fn a_later_assignment_does_not_hide_a_legacy_main_routed_handover() {
         json!({"operation":"comment","thread":thread,"body":"Legacy note on a main-routed task."}),
     );
     forget_recorded_route(&w, "legacy-task-note");
-    let current = w.show();
-    let row = current["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()
-        .clone();
+    let row = crate::conversation::thread(&w, &thread);
     w.apply(
         "assign-task-to-worker",
         "commander",
