@@ -21,7 +21,8 @@ fn a_reused_slot_shows_only_its_present_claim() {
         };
         let held = || holdings::held(&[]).unwrap();
         let tasks = || held().into_iter().map(|slot| slot.task).collect::<Vec<_>>();
-        let covers = |task, sortie| holdings::hold(&held(), task, Some(sortie)).is_some();
+        let covers =
+            |task: &str, sortie: &str| holdings::hold(&held(), task, Some(sortie)).is_some();
         let mut turn = std::process::Command::new("sleep")
             .arg("60")
             .current_dir("/")
