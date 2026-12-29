@@ -2,9 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use super::http_util::percent_decode;
-use super::input::{
-    check_idle, expected_session_refusal, idle_refusal, input_refusal, reported_input, runs_session,
-};
+use super::input::{check_idle, expected_session_refusal, idle_refusal, input_refusal, reported_input, runs_session};
 use super::scan::{Session, session_json};
 use super::seen::{IdleSettle, stop_fingerprint, sync_seen};
 use super::subproc::output_within;
@@ -460,6 +458,15 @@ fn api_schema_contract_matches_frontend_protocol() {
     for key in REQUIRED_SCREEN_KEYS {
         assert!(sobj.contains_key(*key), "missing required /api/screen key: {key}");
     }
+    let list = vec![serde_json::json!({"pane":"%1"})];
+    let one = super::routes::session_tag(&list, Some("a"));
+    assert_eq!(one, super::routes::session_tag(&list, Some("a")));
+    assert_ne!(one, super::routes::session_tag(&list, Some("b")));
+    assert_ne!(one, super::routes::session_tag(&list, None));
+    assert_ne!(
+        one,
+        super::routes::session_tag(&vec![serde_json::json!({"pane":"%2"})], Some("a"))
+    );
 }
 
 #[test]
