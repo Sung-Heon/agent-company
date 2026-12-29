@@ -147,10 +147,11 @@ pub fn roster(base: &str) -> Result<Roster> {
         if name == local {
             continue;
         }
-        if name.trim().is_empty() || url.trim().is_empty() {
+        if name.trim().is_empty() {
             incomplete = true;
             continue;
         }
+        incomplete |= url.trim().is_empty();
         let route = peers.entry(name).or_insert_with(|| url.clone());
         if *route != url {
             route.clear();

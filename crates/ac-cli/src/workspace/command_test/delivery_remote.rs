@@ -14,10 +14,8 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     let detail = |expected: &str| wait_receiver(&w, "worker-a", "busy", Some(expected));
     peer("build_node-1");
     let down = receiver(&w, "unanswered");
-    assert!(
-        down["detail"].as_str().unwrap().contains("build_node-1"),
-        "{down}"
-    );
+    let problem = down["detail"].as_str().unwrap();
+    assert!(problem.contains("build_node-1"), "{down}");
     let check_attempts = |w: &Workspace, count: usize| {
         let view = w.show();
         let attempts = view["delivery"]["attempts"].as_array().unwrap();
@@ -50,8 +48,12 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     detail("needs_you · Overlord build_node-1 %1");
     peer("build east");
     detail("needs_you");
+    let listed = |url: &str| json!({"name": "build east", "url": url});
+    stand.set_peers(vec![listed(&remote_base), listed(" ")]);
+    let conflict = "overlord roster: incomplete peer list";
+    wait_receiver(&w, "worker-a", "unanswered", Some(conflict));
     check_attempts(&w, 0);
-
+    peer("build east");
     remote.set(vec![remote_pane(json!({}))]);
     let first = remote.post(200, 0);
     let id = first["id"].as_str().unwrap();
@@ -60,10 +62,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     let view = w.show();
     let attempt = &view["delivery"]["attempts"][0];
     assert_eq!(attempt["id"], id);
-    assert_eq!(
-        attempt["host"], "build east",
-        "the record names the remote host"
-    );
+    assert_eq!(attempt["host"], "build east", "recorded remote host");
     assert!(attempt["seen_at"].is_null());
     assert_eq!(stand.posts(200).len(), 0, "nothing typed locally");
 
