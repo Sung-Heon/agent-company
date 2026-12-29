@@ -111,6 +111,47 @@ pub struct Acl {
     pub etag: String,
 }
 
+pub struct LoadedAcl {
+    pub token: String,
+    pub acl: Acl,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LoadError {
+    MissingCredentials,
+    Refused(String),
+    Uncertain(String),
+}
+
+impl From<Failure> for LoadError {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Refused(message) => Self::Refused(message),
+            Failure::Uncertain(message) => Self::Uncertain(message),
+        }
+    }
+}
+
+pub fn load_acl_from(home: &Path) -> Result<std::result::Result<LoadedAcl, LoadError>> {
+    let Some(credentials) = read_credentials(home)? else {
+        return Ok(Err(LoadError::MissingCredentials));
+    };
+    let token = match token(&credentials) {
+        Ok(token) => token,
+        Err(failure) => return Ok(Err(failure.into())),
+    };
+    let acl = match get_acl(&token) {
+        Ok(acl) => acl,
+        Err(failure) => return Ok(Err(failure.into())),
+    };
+    Ok(Ok(LoadedAcl { token, acl }))
+}
+
+pub fn load_acl() -> Result<std::result::Result<LoadedAcl, LoadError>> {
+    let home_value = env::var_os("HOME").ok_or("Missing HOME")?;
+    load_acl_from(Path::new(&home_value))
+}
+
 pub fn get_acl(access_token: &str) -> std::result::Result<Acl, Failure> {
     let url = format!("{}/api/v2/tailnet/-/acl", base());
     let response = agent(30)

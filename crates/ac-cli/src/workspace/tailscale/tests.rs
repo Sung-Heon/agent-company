@@ -1,8 +1,15 @@
 use super::{
-    AclEffect, Effect,
+    AclEffect, Effect, api,
+    plan::{Action, MAX_ATTEMPTS, PlanStatus, VAULT_RECIPE, repair_hint},
     policy::{self, APPROVE, DONE, LATER},
+    tick,
 };
 use serde_json::json;
+use std::{
+    env, fs,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 fn effect() -> AclEffect {
     AclEffect {
@@ -154,4 +161,205 @@ fn approval_preview_is_bound_to_the_policy_plan_and_displayed_lines() {
         )
         .is_err()
     );
+}
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = env::temp_dir().join(format!(
+            "ac-tailscale-test-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn load_acl_from_reports_missing_credentials_for_empty_home() {
+    let dir = TempDir::new("missing-creds");
+    let loaded = api::load_acl_from(&dir.0).unwrap();
+    assert!(matches!(loaded, Err(api::LoadError::MissingCredentials)));
+}
+
+#[test]
+fn missing_credentials_maps_to_vault_missing_for_setup_and_failed_for_acl_and_reconcile() {
+    let acl_messages = tick::test_acl_messages("tag:grokbot", "svc:ac", 10000);
+    let setup_messages = tick::test_setup_messages("tag:grokbot", "svc:ac", 10000);
+    let reconcile_messages = tick::test_reconcile_messages("tag:grokbot", "svc:ac", 10000);
+
+    match tick::map_load_error(1, api::LoadError::MissingCredentials, &setup_messages) {
+        Action::Set {
+            status,
+            attempts,
+            comment,
+        } => {
+            assert_eq!(status, PlanStatus::VaultMissing);
+            assert_eq!(attempts, 1);
+            let comment = comment.unwrap();
+            assert!(comment.contains(VAULT_RECIPE));
+        }
+        _ => panic!("expected Action::Set with VaultMissing"),
+    }
+
+    match tick::map_load_error(0, api::LoadError::MissingCredentials, &acl_messages) {
+        Action::Set {
+            status,
+            attempts,
+            comment,
+        } => {
+            assert_eq!(status, PlanStatus::Failed);
+            assert_eq!(attempts, 0);
+            let comment = comment.unwrap();
+            assert!(comment.contains(&repair_hint()));
+        }
+        _ => panic!("expected Action::Set with Failed"),
+    }
+
+    match tick::map_load_error(2, api::LoadError::MissingCredentials, &reconcile_messages) {
+        Action::Set {
+            status,
+            attempts,
+            comment,
+        } => {
+            assert_eq!(status, PlanStatus::Failed);
+            assert_eq!(attempts, 2);
+            let comment = comment.unwrap();
+            assert!(comment.contains("이전 승인 결과를 확인하지 못했습니다"));
+            assert!(comment.contains(&repair_hint()));
+        }
+        _ => panic!("expected Action::Set with Failed"),
+    }
+}
+
+#[test]
+fn refused_and_uncertain_errors_preserve_hint_and_retry_behavior() {
+    let acl_messages = tick::test_acl_messages("tag:grokbot", "svc:ac", 10000);
+    let reconcile_messages = tick::test_reconcile_messages("tag:grokbot", "svc:ac", 10000);
+
+    match tick::map_failure(0, api::Failure::Refused("HTTP 403".into()), &acl_messages) {
+        Action::Set {
+            status,
+            attempts,
+            comment,
+        } => {
+            assert_eq!(status, PlanStatus::Failed);
+            assert_eq!(attempts, 0);
+            assert_eq!(
+                comment.unwrap(),
+                format!("HTTP 403; 정책을 바꾸지 않았습니다.\n\n{}", repair_hint())
+            );
+        }
+        _ => panic!("expected Action::Set for acl Refused"),
+    }
+
+    match tick::map_load_error(
+        1,
+        api::LoadError::Refused("HTTP 401".into()),
+        &reconcile_messages,
+    ) {
+        Action::Set {
+            status,
+            attempts,
+            comment,
+        } => {
+            assert_eq!(status, PlanStatus::Failed);
+            assert_eq!(attempts, 1);
+            let comment = comment.unwrap();
+            assert_eq!(
+                comment,
+                "HTTP 401; 이전 승인 결과를 확인할 수 없어 정책을 바꾸지 않았습니다."
+            );
+            assert!(!comment.contains(&repair_hint()));
+        }
+        _ => panic!("expected Action::Set for reconcile Refused"),
+    }
+
+    match tick::map_load_error(
+        0,
+        api::LoadError::Uncertain("HTTP 503".into()),
+        &acl_messages,
+    ) {
+        Action::Retry { attempts } => assert_eq!(attempts, 1),
+        _ => panic!("expected Action::Retry for Uncertain below limit"),
+    }
+}
+
+#[test]
+fn retry_or_fail_retries_below_limit_and_fails_at_max_attempts() {
+    for attempts in 0..(MAX_ATTEMPTS - 1) {
+        match tick::test_retry_or_fail(attempts, "timeout".into()) {
+            Action::Retry { attempts: next } => assert_eq!(next, attempts + 1),
+            _ => panic!("expected Action::Retry for attempt {attempts}"),
+        }
+    }
+
+    match tick::test_retry_or_fail(MAX_ATTEMPTS - 1, "timeout".into()) {
+        Action::Set {
+            status,
+            attempts,
+            comment,
+        } => {
+            assert_eq!(status, PlanStatus::Failed);
+            assert_eq!(attempts, MAX_ATTEMPTS);
+            assert!(comment.unwrap().contains("timeout"));
+        }
+        _ => panic!("expected Action::Set at MAX_ATTEMPTS"),
+    }
+}
+
+#[test]
+fn plan_acl_maps_malformed_and_unchanged_policies() {
+    let acl_messages = tick::test_acl_messages("tag:grokbot", "svc:ac", 10000);
+    let malformed = api::Acl {
+        policy: json!({"grants": "not-an-array"}),
+        etag: "\"v1\"".into(),
+    };
+    match tick::plan_acl(0, &malformed, &effect(), &acl_messages) {
+        Err(Action::Set {
+            status,
+            attempts,
+            comment,
+        }) => {
+            assert_eq!(status, PlanStatus::Failed);
+            assert_eq!(attempts, 0);
+            assert!(
+                comment
+                    .unwrap()
+                    .starts_with("Tailscale 정책을 해석하지 못해 변경하지 않았습니다: ")
+            );
+        }
+        _ => panic!("expected Failed action for malformed policy"),
+    }
+
+    let already = api::Acl {
+        policy: json!({"grants": [{"src": ["tag:grokbot"], "dst": ["svc:ac"], "ip": ["tcp:10000"]}]}),
+        etag: "\"v2\"".into(),
+    };
+    match tick::plan_acl(1, &already, &effect(), &acl_messages) {
+        Err(Action::Set {
+            status,
+            attempts,
+            comment,
+        }) => {
+            assert_eq!(status, PlanStatus::Applied);
+            assert_eq!(attempts, 1);
+            assert_eq!(
+                comment.unwrap(),
+                "Tailscale 접근 규칙 `tag:grokbot` → `svc:ac` `tcp:10000`은 이미 적용되어 있습니다."
+            );
+        }
+        _ => panic!("expected Applied action for unchanged policy"),
+    }
 }

@@ -1,13 +1,15 @@
 use crate::workspace::tailscale::{
     AclEffect, Effect, Result, api,
-    plan::{Action, Candidate, MAX_ATTEMPTS, NewQuestion, PlanStatus, key, repair_hint},
+    plan::{
+        Action, Candidate, MAX_ATTEMPTS, NewQuestion, PlanStatus, VAULT_RECIPE, key, repair_hint,
+    },
     policy,
 };
-use std::{env, path::Path, time::Duration};
+use std::time::Duration;
 
 pub(super) const IDLE_DELAY: Duration = Duration::from_secs(60);
 
-pub(super) fn retry_or_fail(attempts: u32, message: String) -> Action {
+pub(in crate::workspace::tailscale) fn retry_or_fail(attempts: u32, message: String) -> Action {
     let next = attempts + 1;
     if next >= MAX_ATTEMPTS {
         Action::Set {
@@ -60,71 +62,181 @@ pub(super) fn fresh_action(
     Ok(followup(old, PlanStatus::Conflict, comment, effect))
 }
 
-pub(super) fn reconcile_legacy(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
-    let home_value = env::var_os("HOME").ok_or("Missing HOME")?;
-    let home = Path::new(&home_value);
-    let Some(credentials) = api::read_credentials(home)? else {
-        return Ok(Action::Set {
+pub(in crate::workspace::tailscale) struct PlanMessages {
+    pub(super) missing_status: PlanStatus,
+    pub(super) missing_comment: String,
+    pub(super) refused_suffix: &'static str,
+    pub(super) include_repair_hint: bool,
+    pub(super) plan_error_prefix: &'static str,
+    pub(super) unchanged_comment: String,
+}
+
+pub(super) struct LoadedPlan {
+    pub(super) token: String,
+    pub(super) acl: api::Acl,
+    pub(super) effect: AclEffect,
+    pub(super) planned: policy::Planned,
+}
+
+pub(in crate::workspace::tailscale) fn acl_messages(
+    source: &str,
+    service: &str,
+    port: u16,
+) -> PlanMessages {
+    PlanMessages {
+        missing_status: PlanStatus::Failed,
+        missing_comment: format!(
+            "볼트에 Tailscale OAuth 자격 증명이 없어 변경하지 않았습니다.\n\n{}",
+            repair_hint()
+        ),
+        refused_suffix: "정책을 바꾸지 않았습니다.",
+        include_repair_hint: true,
+        plan_error_prefix: "Tailscale 정책을 해석하지 못해 변경하지 않았습니다",
+        unchanged_comment: format!(
+            "Tailscale 접근 규칙 `{source}` → `{service}` `tcp:{port}`은 이미 적용되어 있습니다."
+        ),
+    }
+}
+
+pub(in crate::workspace::tailscale) fn setup_messages(
+    source: &str,
+    service: &str,
+    port: u16,
+) -> PlanMessages {
+    PlanMessages {
+        missing_status: PlanStatus::VaultMissing,
+        missing_comment: format!(
+            "볼트에 OAuth 자격 증명이 아직 없습니다. 아래를 실행한 뒤 `ac tailscale acl propose`를 다시 실행하세요.\n\n```sh\n{VAULT_RECIPE}\n```"
+        ),
+        ..acl_messages(source, service, port)
+    }
+}
+
+pub(in crate::workspace::tailscale) fn reconcile_messages(
+    source: &str,
+    service: &str,
+    port: u16,
+) -> PlanMessages {
+    PlanMessages {
+        missing_status: PlanStatus::Failed,
+        missing_comment: format!(
+            "볼트에 Tailscale OAuth 자격 증명이 없어 이전 승인 결과를 확인하지 못했습니다. 정책은 바꾸지 않았습니다.\n\n{}",
+            repair_hint()
+        ),
+        refused_suffix: "이전 승인 결과를 확인할 수 없어 정책을 바꾸지 않았습니다.",
+        include_repair_hint: false,
+        plan_error_prefix: "Tailscale 정책을 해석하지 못해 이전 승인 결과를 확인할 수 없었고, 정책을 바꾸지 않았습니다",
+        unchanged_comment: format!(
+            "이전에 승인한 Tailscale 접근 규칙 `{source}` → `{service}` `tcp:{port}`이 적용된 것을 확인했습니다."
+        ),
+    }
+}
+
+pub(in crate::workspace::tailscale) fn map_load_error(
+    attempts: u32,
+    error: api::LoadError,
+    messages: &PlanMessages,
+) -> Action {
+    match error {
+        api::LoadError::MissingCredentials => Action::Set {
+            status: messages.missing_status,
+            attempts,
+            comment: Some(messages.missing_comment.clone()),
+        },
+        api::LoadError::Refused(message) => Action::Set {
             status: PlanStatus::Failed,
-            attempts: candidate.plan.attempts,
-            comment: Some(format!(
-                "볼트에 Tailscale OAuth 자격 증명이 없어 이전 승인 결과를 확인하지 못했습니다. 정책은 바꾸지 않았습니다.\n\n{}",
-                repair_hint()
-            )),
-        });
-    };
-    let token = match api::token(&credentials) {
-        Ok(token) => token,
-        Err(api::Failure::Refused(message)) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "{message}; 이전 승인 결과를 확인할 수 없어 정책을 바꾸지 않았습니다."
-                )),
-            });
-        }
-        Err(api::Failure::Uncertain(message)) => {
-            return Ok(retry_or_fail(candidate.plan.attempts, message));
-        }
-    };
-    let acl = match api::get_acl(&token) {
-        Ok(acl) => acl,
-        Err(api::Failure::Refused(message)) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "{message}; 이전 승인 결과를 확인할 수 없어 정책을 바꾸지 않았습니다."
-                )),
-            });
-        }
-        Err(api::Failure::Uncertain(message)) => {
-            return Ok(retry_or_fail(candidate.plan.attempts, message));
-        }
-    };
+            attempts,
+            comment: Some(if messages.include_repair_hint {
+                format!(
+                    "{message}; {}\n\n{}",
+                    messages.refused_suffix,
+                    repair_hint()
+                )
+            } else {
+                format!("{message}; {}", messages.refused_suffix)
+            }),
+        },
+        api::LoadError::Uncertain(message) => retry_or_fail(attempts, message),
+    }
+}
+
+pub(in crate::workspace::tailscale) fn map_failure(
+    attempts: u32,
+    failure: api::Failure,
+    messages: &PlanMessages,
+) -> Action {
+    map_load_error(attempts, failure.into(), messages)
+}
+
+pub(in crate::workspace::tailscale) fn plan_acl(
+    attempts: u32,
+    acl: &api::Acl,
+    effect: &AclEffect,
+    messages: &PlanMessages,
+) -> std::result::Result<policy::Planned, Action> {
     let planned = match policy::plan(&acl.policy, effect) {
         Ok(planned) => planned,
         Err(error) => {
-            return Ok(Action::Set {
+            return Err(Action::Set {
                 status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "Tailscale 정책을 해석하지 못해 이전 승인 결과를 확인할 수 없었고, 정책을 바꾸지 않았습니다: {error}"
-                )),
+                attempts,
+                comment: Some(format!("{}: {error}", messages.plan_error_prefix)),
             });
         }
     };
     if !planned.changed {
-        return Ok(Action::Set {
+        return Err(Action::Set {
             status: PlanStatus::Applied,
-            attempts: candidate.plan.attempts,
-            comment: Some(format!(
-                "이전에 승인한 Tailscale 접근 규칙 `{}` → `{}` `tcp:{}`이 적용된 것을 확인했습니다.",
-                effect.source, effect.service, effect.port
-            )),
+            attempts,
+            comment: Some(messages.unchanged_comment.clone()),
         });
     }
+    Ok(planned)
+}
+
+pub(super) fn load_and_plan(
+    attempts: u32,
+    messages: &PlanMessages,
+    make_effect: impl FnOnce(&str) -> AclEffect,
+) -> Result<std::result::Result<LoadedPlan, Action>> {
+    let loaded = match api::load_acl()? {
+        Ok(loaded) => loaded,
+        Err(error) => return Ok(Err(map_load_error(attempts, error, messages))),
+    };
+    let effect = make_effect(&loaded.acl.etag);
+    let planned = match plan_acl(attempts, &loaded.acl, &effect, messages) {
+        Ok(planned) => planned,
+        Err(action) => return Ok(Err(action)),
+    };
+    Ok(Ok(LoadedPlan {
+        token: loaded.token,
+        acl: loaded.acl,
+        effect,
+        planned,
+    }))
+}
+
+pub(super) fn fetch_and_plan(
+    attempts: u32,
+    token: &str,
+    effect: &AclEffect,
+    messages: &PlanMessages,
+) -> std::result::Result<api::Acl, Action> {
+    let acl = match api::get_acl(token) {
+        Ok(acl) => acl,
+        Err(failure) => return Err(map_failure(attempts, failure, messages)),
+    };
+    plan_acl(attempts, &acl, effect, messages)?;
+    Ok(acl)
+}
+
+pub(super) fn reconcile_legacy(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
+    let messages = reconcile_messages(&effect.source, &effect.service, effect.port);
+    let LoadedPlan { acl, .. } =
+        match load_and_plan(candidate.plan.attempts, &messages, |_| effect.clone())? {
+            Ok(loaded) => loaded,
+            Err(action) => return Ok(action),
+        };
     fresh_action(
         candidate,
         &acl,

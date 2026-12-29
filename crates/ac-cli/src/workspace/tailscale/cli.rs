@@ -1,7 +1,7 @@
 use super::{AclEffect, Effect, Result, SetupEffect, api, plan::VAULT_RECIPE, policy};
 use crate::workspace::{client, credentials};
 use serde_json::{Value, json};
-use std::{env, path::Path};
+use std::path::Path;
 
 const HELP: &str =
     "usage: ac tailscale acl propose ENDPOINT CREDENTIAL_FILE THREAD SOURCE SERVICE PORT
@@ -123,29 +123,20 @@ fn propose_acl(
     policy::validate_source(source)?;
     policy::validate_service(service)?;
     policy::validate_port(port)?;
-    let home_value = env::var_os("HOME").ok_or("Missing HOME")?;
-    let home = Path::new(&home_value);
     let setup = SetupEffect {
         source: source.to_owned(),
         service: service.to_owned(),
         port,
     };
-    let Some(credentials) = api::read_credentials(home)? else {
-        return open_setup_card(endpoint, credential, thread, setup, None);
-    };
-    let token = match api::token(&credentials) {
-        Ok(token) => token,
-        Err(api::Failure::Refused(message)) => {
+    let acl = match api::load_acl()? {
+        Ok(loaded) => loaded.acl,
+        Err(api::LoadError::MissingCredentials) => {
+            return open_setup_card(endpoint, credential, thread, setup, None);
+        }
+        Err(api::LoadError::Refused(message)) => {
             return open_setup_card(endpoint, credential, thread, setup, Some(&message));
         }
-        Err(api::Failure::Uncertain(message)) => return Err(message.into()),
-    };
-    let acl = match api::get_acl(&token) {
-        Ok(acl) => acl,
-        Err(api::Failure::Refused(message)) => {
-            return open_setup_card(endpoint, credential, thread, setup, Some(&message));
-        }
-        Err(api::Failure::Uncertain(message)) => return Err(message.into()),
+        Err(api::LoadError::Uncertain(message)) => return Err(message.into()),
     };
     let effect = AclEffect {
         source: source.to_owned(),

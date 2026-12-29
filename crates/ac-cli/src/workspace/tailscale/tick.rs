@@ -1,15 +1,22 @@
 use super::{
     AclEffect, Effect, Result, SetupEffect, api,
-    plan::{Action, Candidate, MAX_ATTEMPTS, PlanRecord, PlanStatus, VAULT_RECIPE, repair_hint},
+    plan::{Action, Candidate, MAX_ATTEMPTS, PlanRecord, PlanStatus},
     policy,
 };
 use crate::workspace::{conversation, generated::Asking, session_list};
 use rusqlite::OptionalExtension;
-use std::{env, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 mod reconcile;
 use reconcile::{
-    IDLE_DELAY, conflict_action, followup, fresh_action, reconcile_legacy, retry_or_fail,
+    IDLE_DELAY, LoadedPlan, acl_messages, conflict_action, fetch_and_plan, followup, fresh_action,
+    load_and_plan, reconcile_legacy, retry_or_fail, setup_messages,
+};
+#[cfg(test)]
+pub(super) use reconcile::{
+    acl_messages as test_acl_messages, map_failure, map_load_error, plan_acl,
+    reconcile_messages as test_reconcile_messages, retry_or_fail as test_retry_or_fail,
+    setup_messages as test_setup_messages,
 };
 
 const RETRY_DELAY: Duration = Duration::from_secs(2);
@@ -79,72 +86,16 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
             )),
         });
     }
-    let home_value = env::var_os("HOME").ok_or("Missing HOME")?;
-    let home = Path::new(&home_value);
-    let Some(credentials) = api::read_credentials(home)? else {
-        return Ok(Action::Set {
-            status: PlanStatus::Failed,
-            attempts: candidate.plan.attempts,
-            comment: Some(format!(
-                "볼트에 Tailscale OAuth 자격 증명이 없어 변경하지 않았습니다.\n\n{}",
-                repair_hint()
-            )),
-        });
+    let messages = acl_messages(&effect.source, &effect.service, effect.port);
+    let LoadedPlan {
+        token,
+        acl,
+        planned,
+        ..
+    } = match load_and_plan(candidate.plan.attempts, &messages, |_| effect.clone())? {
+        Ok(loaded) => loaded,
+        Err(action) => return Ok(action),
     };
-    let token = match api::token(&credentials) {
-        Ok(token) => token,
-        Err(api::Failure::Refused(message)) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
-                    repair_hint()
-                )),
-            });
-        }
-        Err(api::Failure::Uncertain(message)) => {
-            return Ok(retry_or_fail(candidate.plan.attempts, message));
-        }
-    };
-    let acl = match api::get_acl(&token) {
-        Ok(acl) => acl,
-        Err(api::Failure::Refused(message)) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
-                    repair_hint()
-                )),
-            });
-        }
-        Err(api::Failure::Uncertain(message)) => {
-            return Ok(retry_or_fail(candidate.plan.attempts, message));
-        }
-    };
-    let planned = match policy::plan(&acl.policy, effect) {
-        Ok(planned) => planned,
-        Err(error) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "Tailscale 정책을 해석하지 못해 변경하지 않았습니다: {error}"
-                )),
-            });
-        }
-    };
-    if !planned.changed {
-        return Ok(Action::Set {
-            status: PlanStatus::Applied,
-            attempts: candidate.plan.attempts,
-            comment: Some(format!(
-                "Tailscale 접근 규칙 `{}` → `{}` `tcp:{}`은 이미 적용되어 있습니다.",
-                effect.source, effect.service, effect.port
-            )),
-        });
-    }
     if acl.etag != effect.base_etag {
         return conflict_action(
             candidate,
@@ -191,56 +142,32 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
                 effect.source, effect.service, effect.port
             )),
         }),
-        api::Posted::Conflict => match api::get_acl(&token) {
-            Ok(now) => {
-                let planned_now = match policy::plan(&now.policy, effect) {
-                    Ok(planned) => planned,
-                    Err(error) => {
-                        return Ok(Action::Set {
-                            status: PlanStatus::Failed,
-                            attempts: candidate.plan.attempts,
-                            comment: Some(format!(
-                                "Tailscale 정책을 해석하지 못해 변경하지 않았습니다: {error}"
-                            )),
-                        });
-                    }
+        api::Posted::Conflict => {
+            let mut conflict_messages = messages;
+            conflict_messages.unchanged_comment = format!(
+                "Tailscale 접근 규칙 `{}` → `{}` `tcp:{}`이 적용된 것을 확인했습니다.",
+                effect.source, effect.service, effect.port
+            );
+            let now =
+                match fetch_and_plan(candidate.plan.attempts, &token, effect, &conflict_messages) {
+                    Ok(now) => now,
+                    Err(action) => return Ok(action),
                 };
-                if !planned_now.changed {
-                    Ok(Action::Set {
-                        status: PlanStatus::Applied,
-                        attempts: candidate.plan.attempts,
-                        comment: Some(format!(
-                            "Tailscale 접근 규칙 `{}` → `{}` `tcp:{}`이 적용된 것을 확인했습니다.",
-                            effect.source, effect.service, effect.port
-                        )),
-                    })
-                } else if now.etag == effect.base_etag {
-                    Ok(retry_or_fail(
-                        candidate.plan.attempts,
-                        "Tailscale 정책 갱신이 충돌했지만 ETag가 같습니다".into(),
-                    ))
-                } else {
-                    conflict_action(
-                        candidate,
-                        &now,
-                        &effect.source,
-                        &effect.service,
-                        effect.port,
-                    )
-                }
+            if now.etag == effect.base_etag {
+                Ok(retry_or_fail(
+                    candidate.plan.attempts,
+                    "Tailscale 정책 갱신이 충돌했지만 ETag가 같습니다".into(),
+                ))
+            } else {
+                conflict_action(
+                    candidate,
+                    &now,
+                    &effect.source,
+                    &effect.service,
+                    effect.port,
+                )
             }
-            Err(api::Failure::Refused(message)) => Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
-                    repair_hint()
-                )),
-            }),
-            Err(api::Failure::Uncertain(message)) => {
-                Ok(retry_or_fail(candidate.plan.attempts, message))
-            }
-        },
+        }
         api::Posted::Refused(message) => Ok(Action::Set {
             status: PlanStatus::Failed,
             attempts: candidate.plan.attempts,
@@ -251,78 +178,22 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
 }
 
 fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action> {
-    let home_value = env::var_os("HOME").ok_or("Missing HOME")?;
-    let home = Path::new(&home_value);
-    let Some(credentials) = api::read_credentials(home)? else {
-        return Ok(Action::Set {
-            status: PlanStatus::VaultMissing,
-            attempts: candidate.plan.attempts,
-            comment: Some(format!(
-                "볼트에 OAuth 자격 증명이 아직 없습니다. 아래를 실행한 뒤 `ac tailscale acl propose`를 다시 실행하세요.\n\n```sh\n{VAULT_RECIPE}\n```"
-            )),
-        });
-    };
-    let token = match api::token(&credentials) {
-        Ok(token) => token,
-        Err(api::Failure::Refused(message)) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
-                    repair_hint()
-                )),
-            });
-        }
-        Err(api::Failure::Uncertain(message)) => {
-            return Ok(retry_or_fail(candidate.plan.attempts, message));
-        }
-    };
-    let acl = match api::get_acl(&token) {
-        Ok(acl) => acl,
-        Err(api::Failure::Refused(message)) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
-                    repair_hint()
-                )),
-            });
-        }
-        Err(api::Failure::Uncertain(message)) => {
-            return Ok(retry_or_fail(candidate.plan.attempts, message));
-        }
-    };
-    let acl_effect = AclEffect {
+    let messages = setup_messages(&effect.source, &effect.service, effect.port);
+    let LoadedPlan {
+        acl,
+        effect: acl_effect,
+        planned,
+        ..
+    } = match load_and_plan(candidate.plan.attempts, &messages, |etag| AclEffect {
         source: effect.source.clone(),
         service: effect.service.clone(),
         port: effect.port,
-        base_etag: acl.etag.clone(),
+        base_etag: etag.to_owned(),
         preview: None,
+    })? {
+        Ok(loaded) => loaded,
+        Err(action) => return Ok(action),
     };
-    let planned = match policy::plan(&acl.policy, &acl_effect) {
-        Ok(planned) => planned,
-        Err(error) => {
-            return Ok(Action::Set {
-                status: PlanStatus::Failed,
-                attempts: candidate.plan.attempts,
-                comment: Some(format!(
-                    "Tailscale 정책을 해석하지 못해 변경하지 않았습니다: {error}"
-                )),
-            });
-        }
-    };
-    if !planned.changed {
-        return Ok(Action::Set {
-            status: PlanStatus::Applied,
-            attempts: candidate.plan.attempts,
-            comment: Some(format!(
-                "Tailscale 접근 규칙 `{}` → `{}` `tcp:{}`은 이미 적용되어 있습니다.",
-                effect.source, effect.service, effect.port
-            )),
-        });
-    }
     let acl_effect = policy::bind_preview(&acl.policy, acl_effect, &planned)?;
     Ok(followup(
         &candidate.question,
