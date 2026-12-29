@@ -65,6 +65,7 @@ pub fn tick(
             checks,
             |missed| backlog.confirm_absent(&session, (started, finished), missed),
         ) {
+            let _ = backlog.confirm_absent(&session, (started, finished), None);
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
