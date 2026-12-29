@@ -67,6 +67,13 @@ fn a_posted_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
         assert_eq!(run(merge(), "questions", json!([])).unwrap()["ready"], true);
         let changes = run(review("Verdict: changes"), "questions", json!([])).unwrap_err();
         assert!(changes.is::<Blocker>() && changes.to_string().contains("Verdict: changes"));
+        let after_reply = run(
+            review("Verdict: changes"),
+            "reply",
+            json!({"id":13,"user":{"login":"worker"},"body":"New evidence."}),
+        )
+        .unwrap();
+        assert_eq!(after_reply["review_wait"], true);
         let question = json!([{"id":"q","thread":"task","actor":"commander","respondent":"commander",
             "state":"open","current":true,"options":[],"answer":null}]);
         for (field, value) in [

@@ -121,7 +121,6 @@ pub(super) fn snapshot(
             })
             .is_some_and(|h| revision(h).eq_ignore_ascii_case(head))
         {
-            // A single supported verdict can precede Base. Never search the prose for it.
             let early = lines.next_if(|line| line.starts_with("Verdict:"));
             selected = (author == "spilist"
                 && lines
