@@ -248,3 +248,31 @@ fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
         );
     });
 }
+
+#[test]
+fn a_typed_limit_pauses_only_its_own_allowance_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("turn.log");
+    let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
+    fs::write(&log, format!("{refused}\n")).unwrap();
+    let until =
+        super::super::cron_limit::record(dir.path(), "agy", Some("claude-x"), &log).unwrap();
+    assert!(super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("claude-x"),
+        until - 1
+    ));
+    assert!(!super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("gemini-x"),
+        until - 1
+    ));
+    assert!(!super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("claude-x"),
+        until
+    ));
+}

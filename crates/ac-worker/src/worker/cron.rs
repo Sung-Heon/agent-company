@@ -203,7 +203,11 @@ pub(super) fn tick(
             "route_return": early, "opened": opened,
         }));
     }
-    let (base_url, cursor) = (this_machine::base().ok(), read_cursor(state));
+    let (base_url, cursor, now_seconds) = (
+        this_machine::base().ok(),
+        read_cursor(state),
+        now_ms() / 1000,
+    );
     let snap = super::admission::quotas(base_url.as_deref());
     let gate = |board: Result<&Value>, cli: &str, snap: &Value| -> Result<_> {
         let settings = parse_starts(board).map_err(|e| e.to_string());
@@ -219,7 +223,9 @@ pub(super) fn tick(
             credits: credits.as_ref(),
             automatic: true,
         };
-        let admitted = facts.admit(cli, Some(&account))?;
+        let paused =
+            |model: Option<&str>| super::cron_limit::limited(state, cli, model, now_seconds);
+        let admitted = facts.admit_unpaused(cli, Some(&account), paused)?;
         Ok((admitted, account, secret))
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
@@ -421,6 +427,10 @@ pub(super) fn tick(
     );
     drop(credential);
     guard.take();
+    let limit = match &ended {
+        Ok(Ended::Exit(Some(0))) => None,
+        _ => super::cron_limit::record(state, cli, admitted.model(), &log),
+    };
     let guard = super::cron_recovery::lock();
     let disposition = match &guard {
         Ok(_) => super::cron_recovery::settle(&token),
@@ -432,7 +442,7 @@ pub(super) fn tick(
         super::cron_work::give_back(endpoint, &key, &board, &routes)
     });
     Ok(json!({
-        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log, "opened": opened,
+        "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),

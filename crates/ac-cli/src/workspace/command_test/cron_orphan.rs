@@ -319,4 +319,12 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let turns = fs::read_dir(root.join("state")).unwrap();
     let turns = turns.filter(|e| e.as_ref().unwrap().path().extension().is_some());
     assert_eq!(turns.count(), 1, "no refused wake starts a turn");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let again = woke["limited_until"].as_u64().unwrap();
+    assert!(now < again && again <= now + 3600, "{woke}");
+    let skipped = machine.wake(&w);
+    assert_eq!(skipped["act"], "no_cli", "{skipped}");
 }
