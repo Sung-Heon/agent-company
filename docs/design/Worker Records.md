@@ -28,7 +28,10 @@ Dropping only the local task list leaves the member display with a second bindin
 |---|---|---|
 | Selection `expected`, take receipt, current sortie | Controller to wake, member and board | The journal supplies the claim basis, current owner and saved commit |
 | `cron-wake.tasks`, `cron-member.json`, `AC_CRON_TASKS`, `AC_CRON_MEMBER` | Omit the apply client's intent log and member binding from recovery and surveys | A committed take is in the journal even when its reply is lost |
-| `cron-offered-*`, `cron-handed` | Omit the wake's per-message counts and last handed task | The server supplies current unread messages and the cursor rotates among eligible sorties |
+| `cron-handed` | Retire the wake's last task name | The current sortie and cursor select the next continuation |
+| `cron-offered-*` | Wake to next wake | Count local launch attempts for each unread message version. The journal cannot observe attempts interrupted before a reply |
+| `worker-seat.lock`, `network-hold` | Seat loop and network checks to local starters | Serialize reservations and stop launches while network access is restricted |
+| `prompt.txt`, `usage.sqlite3` | Window preparation to CLI entry, usage collection to allowance checks | Keep local launch input and measured usage separate from journal ownership |
 | `cron-wake.json`, `cron-wake.group`, `AC_CRON_OWNER` | Wake and supervisor to recovery, survey and take client | Keep claim identity, launch snapshot, journal pointers and log location to match processes to current sorties |
 | `turn-*.log`, `cron-progress.json`, `progress.json` | Launcher and sampler to member survey and stall check | Current CPU, log size and HEAD are observable locally, their history is not |
 | `cron-cursor`, `cron-limit-*` | Wake to next wake | Keep rotation position and the local [one-hour pause](../../crates/ac-worker/src/worker/cron_limit.rs#record) after a typed refusal, separate for agy's Gemini and other models |

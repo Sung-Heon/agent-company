@@ -20,19 +20,24 @@ enum Place {
 pub(super) struct Hold {
     pub owner: String,
     pub task: Option<String>,
-    turn: Option<(String, String)>,
+    turn: Option<(String, cron_recovery::Cover)>,
     since: Option<i64>,
     place: Place,
     live: bool,
 }
 
-fn pane_live(files: &Path, record: &Value) -> bool {
+fn pane_live(files: &Path, record: &Value, panes: &[super::overlord::Pane]) -> bool {
     let recorded = record["pid"]
         .as_i64()
         .and_then(|pid| i32::try_from(pid).ok());
-    let agent = fs::read_to_string(files.join("agent"))
-        .ok()
-        .and_then(|text| text.trim().parse().ok());
+    let child = fs::read_to_string(files.join("agent")).ok();
+    if panes
+        .iter()
+        .any(|p| super::pane::recorded(record, child.as_deref(), p))
+    {
+        return true;
+    }
+    let agent = child.and_then(|text| text.trim().parse().ok());
     let mut pids = recorded
         .into_iter()
         .chain(agent)
@@ -43,7 +48,7 @@ fn pane_live(files: &Path, record: &Value) -> bool {
         || pids.any(|pid| rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH))
 }
 
-fn in_slots(list: &Value) -> Result<Vec<Hold>> {
+fn in_slots(list: &Value, panes: &[super::overlord::Pane]) -> Result<Vec<Hold>> {
     let mut found = Vec::new();
     for slot in list["slots"].as_array().into_iter().flatten() {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
@@ -52,8 +57,8 @@ fn in_slots(list: &Value) -> Result<Vec<Hold>> {
         let mut live = true;
         let (task, turn, since) = if owner.starts_with("cron2-") {
             match cron_recovery::holding(slot) {
-                Some((task, Some(id))) => (None, Some((task, id)), None),
-                Some((task, None)) => (Some(task), None, None),
+                Some((task, cover)) if cover.sortie.is_some() => (None, Some((task, cover)), None),
+                Some((task, _)) => (Some(task), None, None),
                 None => (None, None, None),
             }
         } else {
@@ -62,7 +67,7 @@ fn in_slots(list: &Value) -> Result<Vec<Hold>> {
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                 .unwrap_or_default();
-            live = pane_live(&files, &record);
+            live = pane_live(&files, &record, panes);
             (
                 record["task"].as_str().map(str::to_owned),
                 None,
@@ -83,7 +88,7 @@ fn in_slots(list: &Value) -> Result<Vec<Hold>> {
 
 fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
     let peers = ledger::open(store)?;
-    let mut held = in_slots(list)?;
+    let mut held = in_slots(list, &[])?;
     held.retain(|slot| {
         let same = |peer: &ledger::Reservation| {
             peer.name == slot.owner && slot.task.as_ref().is_none_or(|task| *task == peer.task)
@@ -101,8 +106,8 @@ fn with_peers(store: &Path, list: &Value) -> Result<Vec<Hold>> {
     Ok(held)
 }
 
-pub(super) fn held() -> Result<Vec<Hold>> {
-    in_slots(&slots::list()?)
+pub(super) fn held(panes: &[super::overlord::Pane]) -> Result<Vec<Hold>> {
+    in_slots(&slots::list()?, panes)
 }
 
 /// Local slots and open peer reservations: every starter on the controller must see both.
@@ -131,7 +136,7 @@ fn holder<'a>(held: &'a [Hold], task: &str, current: Option<&str>) -> Option<&'a
     held.iter().filter(|h| h.live).find(|hold| {
         hold.owner.starts_with(&prefix)
             || hold.task.as_deref() == Some(task)
-            || matches!(&hold.turn, Some((id, s)) if id == task && current == Some(s))
+            || matches!((&hold.turn, current), (Some((_, c)),Some(s)) if c.names(s))
     })
 }
 
@@ -153,7 +158,9 @@ pub(super) fn launch_lock(store: &Path, task: &str) -> Result<FileLock> {
 /// What a board's validator reads of the slots: the record, whose generations only grow, and each
 /// held slot's worker record, which names its task and start time.
 pub(super) fn tag(root: &Path) -> impl Serialize + use<> {
-    let held = slots::peek().ok().and_then(|list| in_slots(&list).ok());
+    let held = slots::peek()
+        .ok()
+        .and_then(|list| in_slots(&list, &[]).ok());
     (slots::stamp(), held, ledger::tag(root))
 }
 

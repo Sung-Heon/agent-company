@@ -291,9 +291,9 @@ pub(in crate::worker) fn tick(
     let store = fs::canonicalize(store)?;
     // Overlapping ticks would both be handed the same replayed reservation; one runs at a time.
     let _tick = holdings::serialize_launches(&store)?;
-    overlord::sessions(&base)?;
+    let panes = overlord::sessions(&base)?;
     let mut workers = Vec::new();
-    for holdings::Hold { owner, .. } in holdings::held()? {
+    for holdings::Hold { owner, .. } in holdings::held(&panes)? {
         if held(&owner).is_ok_and(|(_, _, _, record)| record["peer"] == true) {
             workers.push(
                 follow(&store, endpoint, &base, command, &owner).unwrap_or_else(
@@ -302,7 +302,7 @@ pub(in crate::worker) fn tick(
             );
         }
     }
-    let reserve = start(&store, endpoint, target, &base, command)
+    let reserve = start(&store, endpoint, target, &base, command, &panes)
         .unwrap_or_else(|error| json!({"act":"look","says":format!("Look: {error}")}));
     let looking: Vec<&str> = workers
         .iter()
@@ -325,6 +325,7 @@ fn start(
     target: &str,
     base: &str,
     command: &[&str],
+    panes: &[overlord::Pane],
 ) -> Result<Value> {
     let free = seat::free_slots()?;
     if free == 0 {
@@ -338,7 +339,7 @@ fn start(
     let request = json!({"op":"discover","survey":&survey,"free_slots":free});
     let mut reply = ask(command, &request)?;
     if reply["act"] == "offers" {
-        let local = holdings::held()?;
+        let local = holdings::held(panes)?;
         let mapped = repositories::checkouts();
         let mut blocked = None;
         let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
@@ -387,7 +388,7 @@ fn start(
         return Ok(reply);
     }
     let name = reply["name"].as_str().unwrap_or_default().to_owned();
-    let holding = holdings::held()?;
+    let holding = holdings::held(panes)?;
     if holding.iter().any(|hold| hold.owner == name) {
         if held(&name).is_ok() {
             return Ok(json!({"act":"following","name":name,"task":reply["task"]}));
@@ -412,7 +413,7 @@ fn start(
         Err(error) => {
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
-            if holdings::held()?.iter().all(|hold| hold.owner != name) {
+            if holdings::held(panes)?.iter().all(|hold| hold.owner != name) {
                 finish(store, command, &name, "")?;
             }
             Err(error)

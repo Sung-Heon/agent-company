@@ -1,6 +1,6 @@
 use super::admission::Stop;
 use super::cron_recovery::Disposition;
-use super::cron_work::{Stopped, Turn, prompt};
+use super::cron_work::{OFFERS, Stopped, prompt};
 use super::this_machine::now_ms;
 use super::{Result, accounts, generated, slots, this_machine, wake_files};
 use serde_json::{Value, json};
@@ -18,13 +18,11 @@ pub(super) fn argv(admitted: &super::admission::Admitted, prompt: &str) -> Optio
     let spec = ac_agents::worker::turn(admitted.cli())?;
     let mut argv = vec![spec.argv[0].to_owned()];
     if let Some(flag) = spec.prompt_flag {
-        argv.push(flag.to_owned());
-        argv.push(prompt.to_owned());
+        argv.extend([flag.to_owned(), prompt.to_owned()]);
     }
     argv.extend(spec.argv[1..].iter().map(|word| (*word).to_owned()));
     if let Some(model) = admitted.model() {
-        argv.push("--model".to_owned());
-        argv.push(model.to_owned());
+        argv.extend(["--model".to_owned(), model.to_owned()]);
     }
     if spec.prompt_flag.is_none() {
         argv.push(prompt.to_owned());
@@ -118,17 +116,6 @@ pub(super) fn continuable(
         .collect()
 }
 
-fn cursor_path(state: &Path) -> std::path::PathBuf {
-    state.join("cron-cursor")
-}
-
-fn read_cursor(state: &Path) -> usize {
-    fs::read_to_string(cursor_path(state))
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .unwrap_or(0)
-}
-
 fn at_cursor<T>(items: &[T], cursor: usize, ready: bool) -> Option<&T> {
     items.get(cursor.checked_rem(items.len() + usize::from(ready))?)
 }
@@ -170,7 +157,15 @@ pub(super) fn tick(
     let admission = judged(Ok(current));
     let (mut tasks, mut not_now) = super::cron_work::ready(&recovery.free(current));
     let mut rest = current["rest"].clone();
-    let stopped = continuable(&recovery, current);
+    let mut spent = Vec::new();
+    let mut stopped = continuable(&recovery, current);
+    stopped.retain(|s| {
+        let next = s.offers(state, None).unwrap_or(false);
+        if !next {
+            spent.push(format!("{}: {}", s.task, s.unread.join(", ")))
+        }
+        next
+    });
     let (owned, pending) = (stopped.len() as u64, recovery.pending as u64);
     let admit = |ready: usize| generated::cron_admit(owned, ready as u64, pending);
     let mut opened = Value::Null;
@@ -183,7 +178,7 @@ pub(super) fn tick(
         }
     }
     if admission.stop.is_some() || !admit(tasks) {
-        early.extend(super::cron_work::give_back_or_say(endpoint, key, &board, &later).1);
+        early.extend(super::cron_work::give_back(endpoint, key, &board, &later).1);
         guard.take();
         return Ok(json!({
             "act": match &admission.stop {
@@ -197,16 +192,17 @@ pub(super) fn tick(
             },
             "reason": admission.stop.as_ref().map(Stop::says),
             "ready": tasks,
-            "not_now": not_now, "rest": rest,
+            "not_now": not_now, "rest": rest, "offers_spent": spent,
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "recovered_saved": recovery.saved, "held": recovery.held,
             "route_return": early, "opened": opened,
         }));
     }
-    let (base_url, cursor, now_seconds) = (
-        this_machine::base().ok(),
-        read_cursor(state),
-        now_ms() / 1000,
-    );
+    let cursor_path = state.join("cron-cursor");
+    let cursor = fs::read_to_string(&cursor_path)
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0);
+    let base_url = this_machine::base().ok();
     let snap = super::admission::quotas(base_url.as_deref());
     let gate = |board: Result<&Value>, cli: &str, snap: &Value| -> Result<_> {
         let settings = parse_starts(board).map_err(|e| e.to_string());
@@ -223,7 +219,7 @@ pub(super) fn tick(
             automatic: true,
         };
         let paused =
-            |model: Option<&str>| super::cron_limit::limited(state, cli, model, now_seconds);
+            |model: Option<&str>| super::cron_limit::limited(state, cli, model, now_ms() / 1000);
         let admitted = facts.admit_unpaused(cli, Some(&account), paused)?;
         Ok((admitted, account, secret))
     };
@@ -284,25 +280,23 @@ pub(super) fn tick(
     }
     let now = now?;
     let mut live = continuable(&recovery, &now);
-    live.retain(|s| stopped.iter().any(|prior| prior.sortie == s.sortie));
+    live.retain(|s| {
+        stopped.iter().any(|prior| prior.sortie == s.sortie)
+            && s.offers(state, None).unwrap_or(false)
+    });
     let free = recovery.free(&now);
     let candidate = super::cron_work::candidates(&free)
         .next()
         .filter(|_| tasks > 0);
     let continued = at_cursor(&live, cursor, candidate.is_some());
-    let fresh = super::admission::quotas(base_url.as_deref());
-    let (admitted, account, secret) = match gate(Ok(&now), cli, &fresh) {
-        Ok(ready) => ready,
-        Err(refusal) => {
-            slots::release(token, false)?;
-            return Ok(refused(&admission, "no_cli", Some(refusal.to_string())));
-        }
-    };
     let tree = Path::new(field("tree")?);
-    let actor = now["actor"].as_str().ok_or("Missing wake actor")?;
-    let handed = match (continued, candidate) {
-        (Some(task), _) => task.clone(),
-        (None, Some(row)) => match super::cron_work::take(&owner, actor, endpoint, &key, row) {
+    let actor = now["actor"]
+        .as_str()
+        .ok_or("Missing wake actor")?
+        .to_owned();
+    let (handed, now) = match (continued, candidate) {
+        (Some(task), _) => (task.clone(), now),
+        (None, Some(row)) => match super::cron_work::take(&owner, &actor, endpoint, &key, row) {
             Ok(task) => task,
             Err(error) => {
                 let mut result = refused(&admission, "take_failed", Some(error.to_string()));
@@ -315,18 +309,22 @@ pub(super) fn tick(
             return Ok(refused(&admission, "idle", None));
         }
     };
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
+    let final_check = judged(Ok(&now));
+    if final_check.stop.is_some() {
+        slots::release(token, false)?;
+        return Ok(refused(&final_check, "no_cli", None));
+    }
+    let fresh = super::admission::quotas(base_url.as_deref());
+    let (admitted, account, secret) = match gate(Ok(&now), cli, &fresh) {
+        Ok(ready) => ready,
+        Err(refusal) => {
+            slots::release(token, false)?;
+            return Ok(refused(&final_check, "no_cli", Some(refusal.to_string())));
+        }
+    };
+    let nonce = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
     let log = state.join(format!("turn-{token}-{nonce}.log"));
-    let prompt = prompt(&Turn {
-        ac: &ac,
-        endpoint,
-        key: &key,
-        scratch: field("scratch")?,
-        stopped: &handed,
-        not_now: &not_now,
-    });
+    let prompt = prompt(&ac, endpoint, &key, field("scratch")?, &handed, &not_now);
     let mut os_argv: Vec<std::ffi::OsString> = argv(&admitted, &prompt)
         .ok_or("unsupported CLI")?
         .into_iter()
@@ -340,19 +338,15 @@ pub(super) fn tick(
         &mut os_argv,
         &mut command,
     )?;
-    let mut before = super::cron_work::sorties(&now);
-    if continued.is_none() {
-        before.push(handed.sortie.clone());
-    }
     super::cron_recovery::starting(
         tree,
         token,
         &owner,
-        Some((&handed.task, &handed.sortie, actor)),
-        &before,
+        Some((&handed.task, &handed.sortie, &actor)),
+        &super::cron_work::sorties(&now),
         &log,
     )?;
-    let _ = fs::write(cursor_path(state), cursor.saturating_add(1).to_string());
+    let _ = fs::write(cursor_path, cursor.saturating_add(1).to_string());
     let group = wake_files::group_file(tree)?;
     command
         .args(["worker", "cron-supervise"])
@@ -362,6 +356,7 @@ pub(super) fn tick(
         .current_dir(tree);
     let record = wake_files::progress_file(tree)?;
     let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
+    let counted = handed.offers(state, Some(|n| n + 1));
     let ended = run_bounded(
         command,
         &log,
@@ -394,13 +389,25 @@ pub(super) fn tick(
         Err(error) => Err(error.to_string().into()),
     };
     let after = crate::next_work::cron_call(endpoint, &key);
-    let returned = after.and_then(|board| {
+    let answered = after.as_ref().is_ok_and(|board| {
+        super::cron_work::rows(&board["journal"]["tasks"])
+            .any(|t| t["id"] == handed.task && t["latest_report"] != handed.report)
+    });
+    let offered = match ended {
+        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) if answered => {
+            handed.offers(state, Some(|_| OFFERS))
+        }
+        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) => counted,
+        _ => handed.offers(state, Some(|n| n.saturating_sub(1))),
+    };
+    let returned = after.map(|board| {
         let routes = super::cron_work::returnable(&board);
         super::cron_work::give_back(endpoint, &key, &board, &routes)
     });
     Ok(json!({
         "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks, "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
+        "offers_spent": spent,"offer_unsaved":offered.err().map(|error|error.to_string()),
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },

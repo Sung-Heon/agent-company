@@ -10,15 +10,13 @@ fn limits(wall: u64, stall: u64) -> Limits {
 #[test]
 fn the_installed_unit_gives_the_wake_its_slot_count_and_runs_this_command() {
     let unit = include_str!("../../../../deploy/agent-company-member@.service");
-    assert!(
-        unit.lines()
-            .any(|line| line == "Environment=AC_SLOT_COUNT=16")
-    );
+    for setting in [
+        "Environment=AC_SLOT_COUNT=16",
+        "Environment=AC_OVERLORD=http://127.0.0.1:7378",
+    ] {
+        assert!(unit.lines().any(|line| line == setting), "{setting}");
+    }
     assert!(unit.contains(" worker cron "));
-    assert!(
-        unit.lines()
-            .any(|line| line == "Environment=AC_OVERLORD=http://127.0.0.1:7378")
-    );
     let timer = include_str!("../../../../deploy/agent-company-member@.timer");
     assert!(
         timer
@@ -33,24 +31,14 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
     let board = json!({"actor":"cron","journal":{"tasks":[
         {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}
     ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
-    let recovery = |covers| Recovery {
-        released: Vec::new(),
-        saved: Vec::new(),
-        held: Vec::new(),
-        live: 0,
-        unknown: 0,
-        pending: 0,
-        covers,
-    };
-    let free = continuable(&recovery(Vec::new()), &board);
+    let mut recovery = Recovery::default();
+    let free = continuable(&recovery, &board);
     assert_eq!(free[0].handoff, super::super::handoff_branch("cron", "r"));
-    for unknown in [false, true] {
-        let cover = Cover {
-            unknown,
-            ..Cover::default()
-        };
-        assert!(continuable(&recovery(vec![cover]), &board).is_empty());
-    }
+    recovery.covers.push(Cover::default());
+    assert!(continuable(&recovery, &board).is_empty());
+    recovery.covers.clear();
+    recovery.unknown = 1;
+    assert!(continuable(&recovery, &board).is_empty());
 }
 
 #[test]
@@ -151,63 +139,43 @@ fn evidence_stop(log: &Path, bound_ms: u64) -> impl FnMut(i32, u64) -> bool + us
     }
 }
 
-#[test]
-fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
+fn silence(command: &str, wall: u64) -> Ended {
     let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("a");
-    let mut silent = Command::new("sleep");
-    silent.arg("30");
-    let began = Instant::now();
-    let ended = run_bounded(
-        silent,
+    let log = dir.path().join("log");
+    let mut args = command.split_whitespace();
+    let mut child = Command::new(args.next().unwrap());
+    child.args(args);
+    run_bounded(
+        child,
         &log,
-        &limits(if cfg!(target_os = "linux") { 20 } else { 4 }, 1),
+        &limits(wall, 1),
         || (),
         evidence_stop(&log, 1000),
     )
-    .unwrap();
-    assert_eq!(
-        ended,
-        if cfg!(target_os = "linux") {
-            Ended::Stalled
-        } else {
-            Ended::Wall
-        }
-    );
+    .unwrap()
+}
+
+#[test]
+fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
+    let began = Instant::now();
+    let (wall, expected) = if cfg!(target_os = "linux") {
+        (20, Ended::Stalled)
+    } else {
+        (4, Ended::Wall)
+    };
+    assert_eq!(silence("sleep 30", wall), expected);
     assert!(began.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
 fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
-    let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("wait");
     let waiting = if cfg!(target_os = "linux") {
-        let mut command = Command::new("timeout");
-        command.args([
-            "--foreground",
-            "30",
-            "timeout",
-            "--foreground",
-            "30",
-            "sleep",
-            "30",
-        ]);
-        command
+        "timeout --foreground 30 timeout --foreground 30 sleep 30"
     } else {
-        let mut command = Command::new("sleep");
-        command.arg("30");
-        command
+        "sleep 30"
     };
-    let ended = run_bounded(
-        waiting,
-        &log,
-        &limits(4, 1),
-        || (),
-        evidence_stop(&log, 1000),
-    )
-    .unwrap();
     assert_eq!(
-        ended,
+        silence(waiting, 4),
         Ended::Wall,
         "silence alone never stops a turn with a live process"
     );

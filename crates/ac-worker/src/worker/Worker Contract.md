@@ -46,7 +46,7 @@ OpenCode cannot report a clear composer, so guarded tmux typing is refused for i
 During active work the worker follows its prompt (in ac, the member skill) and reads corrections at explicit checkpoints using `ac workspace task`, then acknowledges each text with its session credential.
 A cron wake reads `GET /api/state?wake=true` before selection, after returning routes or opening a task, after claiming a slot and after the turn.
 The server supplies task phases, sorties, conversation routes, the uncovered condition this session may open and unread messages for eligible waits.
-The wake can offer the same eligible unread message until the session acknowledges its current text.
+The wake offers an eligible unread version at most three times. Acknowledgement or a new report after a completed turn ends these offers. A failed CLI exit restores the attempt.
 A candidate that [a live or unknown slot](<../../../../docs/design/Cron Wake.md#what-a-live-slot-covers>) may still cover is `start_held` in `not_now`.
 
 Each wake hands finished work back to main, one command for each conversation. It sends [at most five](cron_work.rs) before it claims a slot, ready work first because nobody else is started for it while it names this session, and the rest after the turn, or at once when no work waits for it, so a session that holds hundreds still starts. A wake that found work but no slot, no usable CLI or no way to observe its worker (`no_slot`, `no_cli`, `unobservable`) sends only those five. The controller refuses a session's own return of work it is running: the wake may have read the board before the session took that work again.

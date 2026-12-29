@@ -26,7 +26,9 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
    Return up to five finished conversation routes to main, ready tasks first, then read again after a successful return.
 2. Find stopped running sorties and eligible waits of this session that [no other turn covers](#what-a-live-slot-covers).
    The server supplies unread messages, including corrections, and checks [prerequisites and grants](<../../crates/ac-worker/src/worker/Worker Contract.md#whose-authority>).
-   An eligible unread message may return until acknowledged.
+   Each unread version can start up to three resumed turns. The wake counts it before launch so an interrupted wake counts.
+   A failed CLI exit restores the attempt. A completed turn that changes the report exhausts its offered versions.
+   Acknowledging a version ends its eligibility. New messages and corrections have their own counts.
    The local cursor rotates among eligible sorties and reserves one place in each rotation for ready work when available.
    A released prerequisite wait goes through selection for a new take.
 3. With no work to continue or take and no withheld work, an admitted wake can open one `uncovered` goal condition.
@@ -38,6 +40,7 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
    Recheck admission and require a continuation to remain eligible on the same sortie.
    Otherwise, when ready work was available, use the first free candidate's `expected` basis for [take](../../crates/ac-worker/src/worker/cron_work.rs#take).
    After a take, reread the wake view and require the same running sortie, actor, route and permission before launching.
+   Recheck start settings on that read. A stop releases the slot and leaves the committed sortie for the next admitted wake.
    A failed, superseded or uncertain take starts no CLI and returns `take_failed`.
    The next wake reads the journal to discover whether the take committed.
 5. Record the handed task, sortie, session and launch snapshot in the [slot marker](<Worker Records.md#inventory>).
