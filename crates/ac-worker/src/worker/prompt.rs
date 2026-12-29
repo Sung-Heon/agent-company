@@ -41,9 +41,8 @@ pub(super) fn prompt_tail(view: &Value, task: &str, slug: &str) -> String {
         prompt.push_str("Commit on the handoff branch your take receipt names, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
     }
     let known = named(&view["journal"]["tasks"], "id", &json!(task));
-    if let Some(commit) = known.and_then(|t| t["continues"].as_str()) {
-        prompt.push_str(&continue_from(commit));
-        prompt.push('\n');
+    if known.is_some_and(|t| t["continues"].is_string()) {
+        prompt.push_str("Only after a successful take, follow result.continues in that receipt to fetch the saved commit before working.\n");
     }
     if let Some(t) = known
         && let Some(a) = t["assessments"]
@@ -105,7 +104,7 @@ fn publication_route_comes_only_from_the_controller() {
     let other = json!({"seat":{"automatic_queue":true},
         "journal":{"tasks":[{"id":"task","continues":"c1"}]}});
     let other = prompt_tail(&other, "task", "other");
-    assert!(other.contains("Continue from c1: git fetch"));
+    assert!(other.contains("result.continues") && !other.contains("c1"));
     assert!(other.contains("another machine"));
     assert!(!other.contains("ac:queue"));
 }

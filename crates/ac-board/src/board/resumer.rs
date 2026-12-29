@@ -5,7 +5,6 @@ use crate::board::{
     types::{Target, Thread},
 };
 use crate::journal::{
-    Journal,
     generated::Phase,
     prerequisites::{self, By},
     types::{Outcome, Task},
@@ -13,16 +12,6 @@ use crate::journal::{
 use std::collections::{HashMap, HashSet};
 
 impl super::GoalWork {
-    pub(crate) fn with_wait_step(mut self, task: &Task, journal: &Journal) -> Self {
-        if !self.undecided
-            && let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
-        {
-            self.standing = step.text;
-            self.resumes_by = Some(step.by);
-        }
-        self
-    }
-
     pub(super) fn resumer_or(&self, session: Option<String>) -> Option<String> {
         match &self.resumer {
             Some(None) if self.resumes_by == Some(By::Main) => session,
@@ -37,13 +26,14 @@ impl super::GoalWork {
         records: &HashMap<&str, &Task>,
     ) -> bool {
         let prose = record.is_some_and(|task| prose(task, records));
-        self.why = if self.resumes_by.is_some() && !prose {
-            Some(self.standing.clone())
-        } else if next == super::generated::Next::Resume {
-            record.and_then(|task| task.reports.last()?.resume_when.clone())
-        } else {
-            None
-        };
+        self.why =
+            if self.held && self.phase == Phase::Waiting || self.resumes_by.is_some() && !prose {
+                Some(self.standing.clone())
+            } else if next == super::generated::Next::Resume {
+                record.and_then(|task| task.reports.last()?.resume_when.clone())
+            } else {
+                None
+            };
         prose
     }
 }

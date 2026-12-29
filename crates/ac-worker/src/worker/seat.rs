@@ -2,9 +2,16 @@ use super::{Result, generated};
 use crate::slots;
 use serde_json::Value;
 
+pub(crate) type SeatView = fn(&rusqlite::Connection, &std::path::Path, &str) -> Result<Value>;
 pub(crate) type LandingLoad = fn(&rusqlite::Connection) -> Result<u64>;
 
 pub(super) const STATE: &str = "state?seat=true";
+
+pub(super) fn waiting(task: &Value) -> Option<&str> {
+    task["latest_report"]
+        .as_str()
+        .filter(|_| task["state"]["phase"] == "waiting")
+}
 
 pub(super) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
@@ -24,8 +31,12 @@ pub(super) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for task in tasks {
         let id = task["id"].as_str().unwrap_or("");
-        let ready = task["state"]["phase"] == "ready";
-        let taken = !task["current_sortie"].is_null();
+        let released = waiting(task).is_some()
+            && view["released"]
+                .as_array()
+                .is_some_and(|ids| ids.contains(&task["id"]));
+        let ready = task["state"]["phase"] == "ready" || released;
+        let taken = !released && !task["current_sortie"].is_null();
         if id.is_empty() || !generated::seat_candidate(ready, taken, false, false, true, true) {
             continue;
         }
@@ -54,7 +65,7 @@ pub(super) fn candidates(view: &Value, main: &str) -> Vec<String> {
         });
         let routed = match thread["session"].as_str() {
             None => true,
-            Some(session) => session == main || !registered.contains(session),
+            Some(session) => released || session == main || !registered.contains(session),
         };
         if generated::seat_candidate(ready, taken, held, predecessor, routed, goal_ok) {
             out.push(id.to_owned());
@@ -91,7 +102,10 @@ pub(super) fn attempt_basis(task: &Value) -> &str {
         .filter(|a| a["verdict"] == "reject")
         .and_then(|a| a["report"].as_str());
     let latest = task["latest_report"].as_str();
-    latest.or(rejected).unwrap_or_default()
+    latest
+        .or_else(|| task["reports"].as_array()?.last()?["id"].as_str())
+        .or(rejected)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
