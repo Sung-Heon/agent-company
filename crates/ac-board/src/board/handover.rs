@@ -313,7 +313,8 @@ fn requested_returns(db: &Connection, thread: &str, before: i64) -> Result<HashS
         };
         let through: i64 = db.query_row(
             "SELECT COALESCE(MAX(c.sequence),0) FROM workspace_comments c
-             WHERE c.thread=?1 AND c.recorded_at<=?2 AND c.id NOT GLOB 'auto-close-*'
+             WHERE c.thread=?1 AND c.recorded_at<=?2
+               AND (c.id NOT GLOB 'auto-close-*' OR c.recorded_at<?2)
                AND NOT EXISTS(SELECT 1 FROM workspace_requests w
                    WHERE w.key=c.id AND w.sequence>?3)",
             params![thread, at, sequence],
