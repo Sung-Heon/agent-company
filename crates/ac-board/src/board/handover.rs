@@ -42,7 +42,7 @@ pub(super) fn project(
     }
     let mut stmt = db.prepare(
         "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at),
-                json_extract(c.source,'$.record.main_route'),w.sequence
+                json_extract(c.source,'$.record.main_route'),w.sequence,c.sequence
          FROM workspace_comments c
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
          LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
@@ -60,15 +60,27 @@ pub(super) fn project(
             r.get::<_, String>(4)?,
             r.get::<_, Option<i64>>(5)?,
             r.get::<_, i64>(6)?,
+            r.get::<_, i64>(7)?,
         ))
     })?;
     let mut marked = Vec::new();
     for row in rows {
-        let (id, thread, body, digest, recorded_at, recorded_route, request_sequence) = row?;
+        let (
+            id,
+            thread,
+            body,
+            digest,
+            recorded_at,
+            recorded_route,
+            request_sequence,
+            comment_sequence,
+        ) = row?;
         if recorded_route == Some(0) {
             continue;
         }
-        if recorded_route.is_none() && !legacy_main_route(db, &thread, request_sequence)? {
+        if recorded_route.is_none()
+            && !legacy_main_route(db, &thread, comment_sequence, request_sequence)?
+        {
             continue;
         }
         marked.push(Handover {
@@ -85,7 +97,7 @@ pub(super) fn project(
     }
     let mut stmt = db.prepare(
         "SELECT c.id,c.thread,COALESCE(a.body,c.body),COALESCE(a.digest,c.digest),COALESCE(a.recorded_at,c.recorded_at),
-                json_extract(c.source,'$.record.main_route'),w.sequence
+                json_extract(c.source,'$.record.main_route'),w.sequence,c.sequence
          FROM workspace_comments c
          JOIN workspace_requests w ON w.key=c.id AND w.sequence>?1 AND w.sequence<?2
          LEFT JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
@@ -111,14 +123,26 @@ pub(super) fn project(
             r.get::<_, String>(4)?,
             r.get::<_, Option<i64>>(5)?,
             r.get::<_, i64>(6)?,
+            r.get::<_, i64>(7)?,
         ))
     })?;
     for row in rows {
-        let (id, thread, body, digest, recorded_at, recorded_route, request_sequence) = row?;
+        let (
+            id,
+            thread,
+            body,
+            digest,
+            recorded_at,
+            recorded_route,
+            request_sequence,
+            comment_sequence,
+        ) = row?;
         if recorded_route == Some(0) {
             continue;
         }
-        if recorded_route.is_none() && !legacy_main_route(db, &thread, request_sequence)? {
+        if recorded_route.is_none()
+            && !legacy_main_route(db, &thread, comment_sequence, request_sequence)?
+        {
             continue;
         }
         return Ok(vec![Handover {
@@ -133,7 +157,12 @@ pub(super) fn project(
     Ok(Vec::new())
 }
 
-fn legacy_main_route(db: &Connection, thread: &str, before: i64) -> Result<bool> {
+fn legacy_main_route(
+    db: &Connection,
+    thread: &str,
+    comment_sequence: i64,
+    before: i64,
+) -> Result<bool> {
     let target_kind: Option<String> = db
         .query_row(
             "SELECT json_extract(target,'$.kind') FROM workspace_threads WHERE id=?1",
@@ -200,7 +229,62 @@ fn legacy_main_route(db: &Connection, thread: &str, before: i64) -> Result<bool>
             _ => (),
         }
     }
+    let returned: Option<i64> = db
+        .query_row(
+            "SELECT MAX(through_sequence) FROM workspace_returns WHERE thread=?1 AND through_sequence<?2",
+            params![thread, comment_sequence],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    if let Some(through) = returned {
+        let anchor: i64 = db.query_row(
+            "SELECT COALESCE(MAX(w.sequence),0) FROM workspace_comments c
+             JOIN workspace_requests w ON w.key=c.id
+             WHERE c.thread=?1 AND c.sequence<=?2",
+            params![thread, through],
+            |r| r.get(0),
+        )?;
+        if !route_request_between(db, thread, anchor, before)? {
+            main = true;
+        } else if !route_request_after(db, thread, before)? {
+            main = db
+                .query_row(
+                    "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+                    [thread],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(false);
+        } else {
+            main = true;
+        }
+    }
     Ok(main)
+}
+
+fn route_request_between(db: &Connection, thread: &str, after: i64, before: i64) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE sequence>?2 AND sequence<?3 AND (
+             (json_extract(request,'$.command.operation') IN ('assign','return_thread')
+                AND json_extract(request,'$.command.thread')=?1)
+             OR (json_extract(request,'$.command.operation')='take'
+                AND json_extract(request,'$.command.task')=?1)))",
+        params![thread, after, before],
+        |r| r.get(0),
+    )?)
+}
+
+fn route_request_after(db: &Connection, thread: &str, after: i64) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE sequence>?2 AND (
+             (json_extract(request,'$.command.operation') IN ('assign','return_thread')
+                AND json_extract(request,'$.command.thread')=?1)
+             OR (json_extract(request,'$.command.operation')='take'
+                AND json_extract(request,'$.command.task')=?1)))",
+        params![thread, after],
+        |r| r.get(0),
+    )?)
 }
 
 fn task_was_waiting(db: &Connection, task: &str, before: i64) -> Result<bool> {
