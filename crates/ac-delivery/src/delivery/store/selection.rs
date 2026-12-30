@@ -4,48 +4,81 @@ pub(super) const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.eng
 
 // An answer to a question that a session asked while it was bound main, for the current main.
 macro_rules! main_answer {
-    () => {
-        r#"EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question
-        JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2
+    ($session:literal) => {
+        concat!(
+            r#"EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question
+        JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session="#,
+            $session,
+            r#"
         WHERE a.id=c.id AND EXISTS(
             SELECT 1 FROM main_binds b JOIN workspace_requests r ON r.key=q.id
             WHERE b.session=json_extract(q.document,'$.actor') AND b.sequence<r.sequence AND r.sequence<b.until))"#
+        )
     };
 }
 
 // A provisional send counts for delivery, never for a worker read.
 macro_rules! selected {
-    ($missing:literal, $current:literal) => {
-        concat!(r#"
-FROM delivery_posts c
-WHERE thread=?1 AND not_own(c.actor,?2)
-AND "#, $missing, r#"
+    ($from:literal, $session:literal, $missing:expr, $current:expr) => {
+        concat!(
+            "\n",
+            $from,
+            " not_own(c.actor,",
+            $session,
+            ")\nAND ",
+            $missing,
+            r#"
 AND selected(
-    COALESCE(c.receiver=?2,0),
-    "#, main_answer!(), r#",
+    COALESCE(c.receiver="#,
+            $session,
+            r#",0),
+    "#,
+            main_answer!($session),
+            r#",
     EXISTS(SELECT 1 FROM workspace_returns x
-        JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session=?2
+        JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session="#,
+            $session,
+            r#"
         WHERE x.thread=c.thread AND c.sequence<=x.through_sequence
         AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=x.session),c.latest)),
     worker_authored(session_actor(c.actor,EXISTS(SELECT 1 FROM workspace_sessions WHERE id=c.actor)), c.main_author,
         COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')),
-    EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session=?2),
+    EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session="#,
+            $session,
+            r#"),
     notice_kind(COALESCE(json_extract(c.source,'$.kind'),'message'))
         AND EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session
         AND m.role='main' WHERE a.comment=c.id),
     COALESCE(json_extract(c.source,'$.kind'),'message'))
-AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS ?2,COALESCE(c.receiver=?2,0),"#, main_answer!(), r#"),
+AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS "#,
+            $session,
+            r#",COALESCE(c.receiver="#,
+            $session,
+            r#",0),"#,
+            main_answer!($session),
+            r#"),
     c.main_author,EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest
         AND received(c.route_role IS 'main',p.evidence)))
-"#, $current)
+"#,
+            $current
+        )
     };
 }
 
-// Reverse the verdict key for an indexed lookup, then verify the complete key,
-// task and workspace timestamp. A later take can reuse an older post.
-pub(super) const UNREAD: &str = selected!(
-    r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)"#,
-    r#"AND NOT EXISTS(SELECT 1 FROM live_connections k WHERE k.thread=c.thread AND k.session=?2
+macro_rules! unread_query {
+    ($from:literal, $session:literal) => {
+        selected!(
+            $from,
+            $session,
+            concat!(
+                r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session="#,
+                $session,
+                r#"),c.latest)"#
+            ),
+            concat!(
+                r#"AND NOT EXISTS(SELECT 1 FROM live_connections k WHERE k.thread=c.thread AND k.session="#,
+                $session,
+                r#"
     AND coalesce(c.latest_at,c.recorded_at)<k.since AND (c.actor<>'commander' OR EXISTS(
         SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND NOT outstanding(a.amendment,c.latest))))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
@@ -57,7 +90,9 @@ AND (c.actor<>'controller' OR c.id NOT GLOB 'promise-due-*' OR EXISTS(
     SELECT 1 FROM workspace_comments src JOIN workspace_promises p ON p.id=src.id
     WHERE src.thread=c.thread AND src.sequence=CAST(substr(c.id,1+length('promise-due-')) AS INTEGER)
     AND p.resolution IS NULL AND p.outcome_kind IS NULL
-    AND EXISTS(SELECT 1 FROM workspace_commissions m WHERE m.role='main' AND m.revoked_at IS NULL AND m.session=?2)))
+    AND EXISTS(SELECT 1 FROM workspace_commissions m WHERE m.role='main' AND m.revoked_at IS NULL AND m.session="#,
+                $session,
+                r#")))
 AND (c.id NOT GLOB 'worker-idle-*' OR c.latest<>0 OR json_extract(c.source,'$.kind') IS NOT 'wait_notice'
     OR NOT EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id
         AND json_extract(r.request,'$.command.worker_idle.stage')='alert')
@@ -87,9 +122,23 @@ AND NOT retire_notice(c.latest<>0,
             EXISTS(SELECT 1 FROM main_reviews own WHERE own.report='ws-'||c.id))
         FROM tasks t WHERE t.id=c.thread
         AND EXISTS(SELECT 1 FROM json_each(t.document,'$.reports') filed WHERE json_extract(filed.value,'$.id')='ws-'||c.id)),0) ELSE 0 END)"#
+            )
+        )
+    };
+}
+
+// Reverse the verdict key for an indexed lookup, then verify the complete key,
+// task and workspace timestamp. A later take can reuse an older post.
+pub(super) const UNREAD: &str = unread_query!("FROM delivery_posts c WHERE thread=?1 AND", "?2");
+
+pub(super) const UNREAD_BATCH: &str = unread_query!(
+    "FROM unread_targets target JOIN delivery_posts c ON c.thread=target.thread WHERE",
+    "target.session"
 );
 
 const UNCONFIRMED: &str = selected!(
+    "FROM delivery_posts c WHERE thread=?1 AND",
+    "?2",
     "NOT EXISTS(SELECT 1 FROM main_events e
     WHERE e.operation='acknowledge' AND e.session=?2 AND e.thread=c.thread
     AND e.comment=c.id AND e.digest=c.latest_digest)",

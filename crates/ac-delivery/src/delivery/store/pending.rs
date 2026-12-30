@@ -2,7 +2,7 @@ use super::{
     Connection, Result,
     observation::receivers_of,
     prior,
-    selection::{ENGINE, UNREAD, rules},
+    selection::{ENGINE, UNREAD, UNREAD_BATCH, rules},
     threads::{self, connection},
 };
 use crate::delivery::{
@@ -70,8 +70,8 @@ pub(in crate::delivery) fn targets(
     let columns = "MAX(c.actor='commander'),json_group_array(json_object('id',c.id,'digest',c.latest_digest))";
     visit_unread(db, session, &routes, None, columns, |_, id, row| {
         let held = waiting.entry(id.to_owned()).or_default();
-        *held = generated::pending_commander(*held, row.get(1)?);
-        let versions: Vec<Message> = serde_json::from_str(&row.get::<_, String>(2)?)?;
+        *held = generated::pending_commander(*held, row.get(3)?);
+        let versions: Vec<Message> = serde_json::from_str(&row.get::<_, String>(4)?)?;
         targets.entry(id.to_owned()).or_default().extend(versions);
         Ok(())
     })?;
@@ -155,11 +155,13 @@ fn pending_refreshed<C>(
 ) -> Result<Vec<Pending>> {
     let mut pending = vec![];
     let details = if matches!(view, View::Board { detail: true }) {
-        "json_group_array(json_object('id',c.id,'actor',c.actor,'recorded_at',c.recorded_at,'body',c.latest_body,'digest',c.latest_digest,'amended_at',c.latest_at))"
+        "json_group_array(json_object('id',c.id,'actor',c.actor,'recorded_at',c.recorded_at,'body',c.latest_body,'digest',c.latest_digest,'amended_at',c.latest_at) ORDER BY c.sequence)"
     } else {
         "'[]'"
     };
-    let columns = format!("json_group_array(c.id) FILTER (WHERE c.actor='commander'),{details}");
+    let columns = format!(
+        "json_group_array(c.id ORDER BY c.sequence) FILTER (WHERE c.actor='commander'),{details}"
+    );
     visit_unread(
         db,
         session,
@@ -168,9 +170,9 @@ fn pending_refreshed<C>(
         &columns,
         |thread, session, row| {
             pending.push(Pending {
-                count: usize::try_from(row.get::<_, i64>(0)?)?,
-                commander: serde_json::from_str(&row.get::<_, String>(1)?)?,
-                messages: serde_json::from_str(&row.get::<_, String>(2)?)?,
+                count: usize::try_from(row.get::<_, i64>(2)?)?,
+                commander: serde_json::from_str(&row.get::<_, String>(3)?)?,
+                messages: serde_json::from_str(&row.get::<_, String>(4)?)?,
                 due_at: match view {
                     View::Board { .. } => due(db, thread, session)?,
                     View::Count => None,
@@ -184,6 +186,11 @@ fn pending_refreshed<C>(
     Ok(pending)
 }
 
+#[cfg(test)]
+thread_local! {
+    static UNREAD_BATCH_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn visit_unread<C>(
     db: &Connection,
     session: Option<&str>,
@@ -193,9 +200,17 @@ fn visit_unread<C>(
     mut visit: impl FnMut(&str, &str, &rusqlite::Row<'_>) -> Result<()>,
 ) -> Result<()> {
     let main = crate::threads::lifecycle::main_session(db)?;
-    let mut unread = db.prepare(&format!(
-        "SELECT COUNT(*),{columns} {UNREAD} HAVING COUNT(*)>0"
-    ))?;
+    db.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS unread_targets(
+            ord INTEGER PRIMARY KEY, thread TEXT NOT NULL, session TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS temp.unread_targets_thread
+            ON unread_targets(thread, ord, session);
+        DELETE FROM unread_targets;",
+    )?;
+    let mut insert =
+        db.prepare_cached("INSERT INTO unread_targets(ord, thread, session) VALUES (?1, ?2, ?3)")?;
+    let mut ord = 0_i64;
     for thread in every
         .iter()
         .filter(|thread| only.is_none_or(|only| only.threads.contains(&thread.id)))
@@ -213,10 +228,23 @@ fn visit_unread<C>(
             .into_iter()
             .filter(|recipient| session.is_none_or(|s| s == *recipient))
         {
-            if let Some(row) = unread.query(params![thread.id, session])?.next()? {
-                visit(&thread.id, session, row)?;
-            }
+            insert.execute(params![ord, thread.id, session])?;
+            ord += 1;
         }
+    }
+    if ord == 0 {
+        return Ok(());
+    }
+    #[cfg(test)]
+    UNREAD_BATCH_CALLS.with(|calls| calls.set(calls.get() + 1));
+    let mut unread = db.prepare(&format!(
+        "SELECT target.thread,target.session,COUNT(*),{columns} {UNREAD_BATCH} GROUP BY target.ord ORDER BY target.ord"
+    ))?;
+    let mut rows = unread.query([])?;
+    while let Some(row) = rows.next()? {
+        let thread: String = row.get(0)?;
+        let session: String = row.get(1)?;
+        visit(&thread, &session, row)?;
     }
     Ok(())
 }
@@ -264,3 +292,7 @@ pub fn receipt_fact_selected_ids(
         .collect::<rusqlite::Result<Vec<String>>>()?;
     Ok(selected)
 }
+
+#[cfg(test)]
+#[path = "pending_tests.rs"]
+mod tests;

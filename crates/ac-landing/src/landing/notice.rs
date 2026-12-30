@@ -98,24 +98,91 @@ fn live<C>(db: &Connection, threads: &[Thread<C>]) -> Result<Vec<String>> {
     Ok(live)
 }
 
+fn hash_value(hasher: &mut impl std::hash::Hasher, value: rusqlite::types::ValueRef<'_>) {
+    use rusqlite::types::ValueRef;
+    match value {
+        ValueRef::Null => hasher.write_u8(0),
+        ValueRef::Integer(n) => {
+            hasher.write_u8(1);
+            hasher.write_i64(n);
+        }
+        ValueRef::Real(f) => {
+            hasher.write_u8(2);
+            hasher.write_u64(f.to_bits());
+        }
+        ValueRef::Text(bytes) => {
+            hasher.write_u8(3);
+            hasher.write_usize(bytes.len());
+            hasher.write(bytes);
+        }
+        ValueRef::Blob(bytes) => {
+            hasher.write_u8(4);
+            hasher.write_usize(bytes.len());
+            hasher.write(bytes);
+        }
+    }
+}
+
+fn active_checks_digest(db: &Connection) -> Result<String> {
+    use std::hash::Hasher;
+    let mut stmt = db.prepare_cached(
+        "SELECT l.report,l.snapshot FROM landing_checks l
+         JOIN landing_progress p ON p.report=l.report AND p.status<>'done'",
+    )?;
+    let mut rows = stmt.query([])?;
+    let (mut count, mut xor, mut sum) = (0_u64, 0_u64, 0_u64);
+    while let Some(row) = rows.next()? {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        hash_value(&mut hasher, row.get_ref(0)?);
+        hash_value(&mut hasher, row.get_ref(1)?);
+        let hash = hasher.finish();
+        count += 1;
+        xor ^= hash;
+        sum = sum.wrapping_add(hash);
+    }
+    Ok(format!("{count}:{xor:016x}:{sum:016x}"))
+}
+
 fn sources(db: &Connection) -> Result<Vec<String>> {
     let mut seen = Vec::new();
-    for (table, rows) in [
+    let has_progress = db.table_exists(None, "landing_progress")?;
+    for (table, sql) in [
         (
             "workspace_schedule_runs",
-            "json_array(COUNT(finished_at),MAX(finished_at))",
+            "SELECT json_array(COUNT(finished_at),MAX(finished_at)) FROM workspace_schedule_runs",
         ),
         (
             "landing_progress",
-            "json_group_array(json_array(task,report,status))",
+            "SELECT json_array(
+                COUNT(*),
+                MAX(rowid),
+                COUNT(*) FILTER (WHERE status='active'),
+                COUNT(*) FILTER (WHERE status='done'),
+                COUNT(*) FILTER (WHERE status='retry'),
+                (SELECT json_group_array(json_array(task,report,status))
+                 FROM landing_progress WHERE status<>'done')
+            ) FROM landing_progress",
         ),
         (
             "landing_checks",
-            "json_group_array(json_array(report,snapshot))",
+            "SELECT json_array(
+                COUNT(*),
+                MAX(rowid),
+                COALESCE(SUM(octet_length(snapshot)),0),
+                COALESCE(SUM(unicode(snapshot)),0)
+            ) FROM landing_checks",
         ),
     ] {
-        if db.table_exists(None, table)? {
-            seen.push(db.query_row(&format!("SELECT {rows} FROM {table}"), [], |r| r.get(0))?);
+        let exists = if table == "landing_progress" {
+            has_progress
+        } else {
+            db.table_exists(None, table)?
+        };
+        if exists {
+            seen.push(db.query_row(sql, [], |r| r.get(0))?);
+            if table == "landing_checks" && has_progress {
+                seen.push(active_checks_digest(db)?);
+            }
         }
     }
     Ok(seen)
