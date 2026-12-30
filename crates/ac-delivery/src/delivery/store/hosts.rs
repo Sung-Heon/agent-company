@@ -1,5 +1,11 @@
 use super::{Delivery, Receiver, Result, generated, overlord};
 use rusqlite::Connection;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+
+const MAX_HOST_READS: usize = 8;
 
 pub mod reach;
 
@@ -55,6 +61,50 @@ pub(super) fn read_host(base: String, name: String) -> HostRead {
         problem,
     }
 }
+fn read_listed(listed: Vec<(String, String)>) -> Vec<HostRead> {
+    let workers = listed.len().min(MAX_HOST_READS);
+    if workers <= 1 {
+        return listed
+            .into_iter()
+            .map(|(name, url)| read_host(url, name))
+            .collect();
+    }
+    let next = AtomicUsize::new(0);
+    let results: Vec<Mutex<Option<HostRead>>> =
+        (0..listed.len()).map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((name, url)) = listed.get(index) else {
+                        break;
+                    };
+                    let read = read_host(url.clone(), name.clone());
+                    if let Ok(mut slot) = results[index].lock() {
+                        *slot = Some(read);
+                    }
+                }
+            });
+        }
+    });
+    listed
+        .into_iter()
+        .zip(results)
+        .map(|((name, url), slot)| {
+            slot.into_inner()
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| HostRead {
+                    name,
+                    base: url,
+                    panes: None,
+                    problem: "the read of this machine failed inside the workspace".into(),
+                })
+        })
+        .collect()
+}
+
 /// The controller's own host first, then each peer overlord lists over the tailnet.
 pub(super) fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
     let Some(base) = base else {
@@ -68,10 +118,7 @@ pub(super) fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
             format!("overlord roster: {}", overlord::problem(error.as_ref())),
         ),
     };
-    let mut hosts: Vec<HostRead> = listed
-        .into_iter()
-        .map(|(name, url)| read_host(url, name))
-        .collect();
+    let mut hosts = read_listed(listed);
     if !problem.is_empty() {
         hosts.push(HostRead {
             name: String::new(),
