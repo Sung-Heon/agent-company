@@ -289,6 +289,8 @@ pub(super) fn claim(
 pub use pending::receipt_fact_selected_ids;
 
 #[cfg(test)]
+mod parallel_tests;
+#[cfg(test)]
 mod refusal_tests;
 #[cfg(test)]
 mod tests;
