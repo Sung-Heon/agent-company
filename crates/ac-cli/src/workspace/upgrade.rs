@@ -185,6 +185,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         fs::copy(std::env::current_exe()?, staging.join("ac"))?;
         copy(assets, &staging.join("workspace"))?;
         fs::write(staging.join("revision"), format!("{revision}\n"))?;
+        if let Some(source) = super::worker::machines::binary_overlord_source() {
+            fs::write(staging.join("overlord-source"), format!("{source}\n"))?;
+        }
         fs::rename(&staging, &release)?;
     }
     if fs::read_to_string(release.join("revision"))?.trim() != *revision {
@@ -223,7 +226,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         format!("{}\n", before.as_deref().unwrap_or("")),
     )?;
     fs::copy(settings, backup.join("workspace.env"))?;
-    if let Some(path) = path_ac {
+    if let Some(path) = path_ac
+        && !path.starts_with(releases.canonicalize()?)
+    {
         install_path_ac(&path, &release.join("ac"), &backup)?;
     }
     let assets_dir = release.join("workspace").display().to_string();

@@ -59,7 +59,11 @@ fn request_head(stream: &mut impl Read) -> String {
 }
 
 fn close_refusing(listener: TcpListener) {
-    rustix::net::shutdown(&listener, rustix::net::Shutdown::Read).unwrap();
+    match rustix::net::shutdown(&listener, rustix::net::Shutdown::Read) {
+        Ok(()) => {}
+        Err(error) if cfg!(target_os = "macos") && error == rustix::io::Errno::NOTCONN => {}
+        Err(error) => panic!("cannot shut down listener: {error}"),
+    }
     drop(listener);
 }
 
@@ -126,7 +130,8 @@ fn pass_on(root: &Path, peer: Option<&str>, answers: Vec<Answer>) -> Projection 
         hosts.insert(0, own);
     }
     let mut db = storage::database(&root.join("journal.sqlite3")).unwrap();
-    serve(&mut db, root, &hosts, ("worker-a", None), &Checks::NONE).unwrap();
+    let local = ("worker-a", None, None);
+    serve(&mut db, root, &hosts, local, &Checks::NONE, |_| Ok(false)).unwrap();
     serving.join().unwrap();
     let threads = threads::all(&db).unwrap();
     let own = project(&db, Some("worker-a"), &threads, None, true, &Notices::NONE).unwrap();

@@ -1,5 +1,5 @@
 use super::{Application, Path, screens};
-use crate::{authority, journal, lifecycle, messages, promises, storage};
+use crate::{authority, commands, journal, lifecycle, messages, storage};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -44,12 +44,13 @@ impl Board {
     }
 
     pub fn app(&self) -> Application<'_> {
-        let execute = |db: &Connection, _: &Path, request: &crate::types::Request, at: &str| {
-            promises::comment(db, request, at)
-        };
         Application {
             root: self.root(),
-            execute,
+            execute: |db, root, opening| {
+                commands::ask(db, opening)?
+                    .admit(db)?
+                    .run(db, root, commands::needs_above)
+            },
             stage: screens::Stage {
                 seed: |_| unreachable!("no comparison is made"),
                 node: || unreachable!("no comparison is made"),

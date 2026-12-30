@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test, expect, type Locator } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, recordState } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
@@ -84,8 +84,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: first, kind: 'answered', reference: answeredBy });
     const second = await start('commander', 'Second message'), topic = await start('fixture-codex', 'Agent started a topic');
     await comment('commander', topic, '- 100 USD (fee)');
-    const phone = await context.newPage(), boards: string[] = [];
-    phone.on('request', r => { if (r.headers()['ac-view'] === 'board') boards.push(r.headers()['ac-scope'] ?? 'whole'); });
+    const phone = await context.newPage(), reads = await recordState(phone);
     await f.openAuthenticated(phone, '/agent-company/');
     const recent = phone.getByRole('region', { name: 'Recent conversations' }), said = (id: string) => recent.locator(`[data-said="${id}"]`), of = (id: string) => recent.locator(`[data-recent="${id}"]`);
     const tab = phone.getByRole('button', { name: 'Recent', exact: true });
@@ -99,7 +98,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     await comment('fixture-codex', thread, 'The other is fixed too.');
     await expect.poll(() => parts(said(also)), { timeout: 15000 }).toEqual(['First message', 'Also fix the other', '● The other is fixed too.']);
     await expect(of(original), 'an accepted row folds only after its answer was seen').toBeVisible();
-    expect(boards).toEqual([]);
+    expect(reads.filter(read => read.view === 'board')).toEqual([]);
 
     await said(first).tap();
     const pane = phone.getByRole('complementary', { name: 'Selected conversation' }), answer = pane.getByRole('article', { name: 'Message from main', exact: true }).first(), box = pane.locator('.pane-body');
@@ -130,7 +129,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     await tab.tap();
     await recent.getByText('1 accepted', { exact: true }).tap();
     expect((await parts(of(original)))[0]).toBe('Make it and tell me.');
-    expect(boards).not.toContain('whole');
+    expect(reads.filter(read => read.view === 'board' && !read.scope)).toEqual([]);
     await phone.getByLabel('Find a conversation').fill('One more thing');
     await expect(phone.getByLabel('Matching conversations').getByRole('link')).toContainText('One more thing.');
   } finally { await context.close(); await f.close(); }
@@ -144,7 +143,7 @@ test('a reply on a report above a long conversation opens from its row, and each
     await page.close();
     const comment = async (actor: string, body: string, more = {}) => (await f.apply(actor, { operation: 'comment', thread: task, body, ...more })).key as string;
     const asked = await comment('commander', 'Is the report right?');
-    for (const body of ['I will read it.', 'I will read it twice.']) await f.apply('fixture-codex', { operation: 'promise', thread: task, source: asked, body, deadline: '2099-12-20T00:00:00Z' });
+    const vows: string[] = []; for (const body of ['I will read it.', 'I will read it twice.']) vows.push((await f.apply('fixture-codex', { operation: 'promise', thread: task, source: asked, body, deadline: '2099-12-20T00:00:00Z' })).key);
     const reply = await comment('fixture-codex', 'It is right at this commit.', { in_reply_to: asked, report: (await f.state()).journal.tasks.find(t => t.id === task)!.latest_report! });
     for (let n = 0; n < 12; n++) await comment('fixture-claude', `Note ${n} ${'word '.repeat(300)}`);
     await comment('commander', 'And the next one?');
@@ -165,6 +164,15 @@ test('a reply on a report above a long conversation opens from its row, and each
     await phone.unrouteAll({ behavior: 'ignoreErrors' });
     await expect(phone.locator(`[data-entry="message:${reply}"]`)).toBeInViewport();
     await expect.poll(async () => (await f.said(task, 'Is the report right?')).answer!.unseen).toBe(false);
+    // A promise repeats no words: its text is a message here, a kept one says no more, and only the bookkeeping of a kept one is left out.
+    await expect(phone.locator('p.promise')).toHaveCount(2);
+    await expect(phone.locator('p.promise').first()).not.toContainText('I will read it.');
+    const resolve = async (n: number, how: object) => (await f.apply('fixture-codex', { operation: 'resolve_promise', thread: task, promise: vows[n], evidence: null, reason: null, ...how })).key as string;
+    const kept = await resolve(0, { evidence: await comment('fixture-codex', 'Read.') }), left = await resolve(1, { reason: 'No need.' });
+    await expect(phone.locator(`[data-entry="message:${left}"]`)).toHaveCount(1);
+    await expect(phone.locator(`[data-entry="message:${kept}"]`)).toHaveCount(0);
+    await expect(phone.locator('p.promise')).toHaveText(/Withdrawn/);
+    await expect(phone.locator('p.outcome')).toContainText('It is right at this commit.');
   } finally { await context.close(); await f.close(); }
 });
 
@@ -232,7 +240,7 @@ test('a tap on a waiting row opens its question under later messages, when the r
   } finally { await context.close(); await f.close(); }
 });
 
-test('Recent keeps the terminal conversation in one unfolded row at its newest words, beside its own limit of web posts and without deliveries', async ({ browser }) => {
+test('Recent gives each terminal utterance its own row and thread beside its own limit of web posts and without deliveries', async ({ browser }) => {
   const f = new Fixture();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
@@ -254,38 +262,32 @@ test('Recent keeps the terminal conversation in one unfolded row at its newest w
     await f.openAuthenticated(page, '/agent-company/');
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     const rows = page.locator('[data-recent]');
-    await expect(rows).toHaveCount(2, { timeout: 15000 });
+    const done = page.locator('details.done summary', { hasText: '1 done' });
+    await expect(done, 'an answered terminal utterance folds on its own').toBeVisible({ timeout: 15000 });
+    await done.click();
+    await expect(rows).toHaveCount(2);
     const terminal = rows.filter({ hasText: 'Say this in the terminal' });
-    await expect(terminal).toContainText('Done. The list now opens on the newest item.');
     expect(await parts(terminal)).toEqual(['In the terminal', 'Say this in the terminal', 'Done. The list now opens on the newest item.']);
-    await expect(terminal, 'an answered terminal conversation goes on').toBeVisible();
     const box = await terminal.locator('.said').boundingBox(); expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    await done.click();
     const web = rows.filter({ hasText: 'Said on the web' });
     expect(await parts(web)).toEqual(['Said on the web', 'No answer yet · Reply due from main']);
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
     const more = Array.from({ length: 60 }, (_, n) => row(`later-${n}`, 4 + n, `Terminal order ${n}`));
     const archive = (lines: string[]) => { writeFileSync(log, lines.join('\n') + '\n'); execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]); };
     archive(more);
-    const words = page.getByRole('button', { name: 'In the terminal, 50 messages' });
-    await expect(words).toBeVisible({ timeout: 15000 });
-    await expect(rows).toHaveCount(2);
-    expect(await parts(rows.first())).toEqual(['Terminal order 59', 'No answer yet']);
-    await expect(web, 'terminal words use up no web place').toBeInViewport({ ratio: 1 });
+    await expect(rows.filter({ hasText: 'Terminal order 59' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: /In the terminal, \d+ messages/ })).toHaveCount(0);
+    await expect(web, 'terminal words use up no web place').toBeVisible();
     await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Later on the web', session: 'fixture-codex' });
-    const order = () => rows.locator('.said').allTextContents();
-    await expect(rows).toHaveCount(3, { timeout: 15000 });
-    const before = await order();
+    await expect(rows.filter({ hasText: 'Later on the web' })).toBeVisible({ timeout: 15000 });
     archive([...more, reply('r2', 70_000)]);
+    const allDone = page.locator('details.done summary', { hasText: '50 done' });
+    await expect(allDone).toBeVisible({ timeout: 15000 });
+    await expect(web, 'web post stays in view once terminal replies clear').toBeInViewport({ ratio: 1 });
+    await allDone.click();
     const newest = rows.filter({ hasText: 'Terminal order 59' });
-    await expect(newest).toContainText('Done. The list now opens on the newest item.', { timeout: 15000 });
-    await expect(newest).toBeVisible();
-    expect(await order(), 'an answer moves no row').toEqual(before);
-    expect(before).toEqual(['Later on the web', 'Terminal order 59', 'Said on the web']);
-    await words.click();
-    await expect(rows).toHaveCount(52);
-    expect((await order()).filter(text => text.startsWith('Terminal')).slice(0, 3)).toEqual(['Terminal order 59', 'Terminal order 58', 'Terminal order 57']);
-    await words.click();
-    await expect(rows).toHaveCount(3);
+    await expect(newest).toContainText('Done. The list now opens on the newest item.');
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
   } finally { await page.close(); await f.close(); }
 });

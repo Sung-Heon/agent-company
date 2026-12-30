@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterLayout, stood } from './comment-fixture.ts';
-import { expectState, Fixture, hurry, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
+import { expectState, Fixture, hurry, pauseClock, recordState, watchState, workspaceTest } from './workspace-fixture.ts';
 import { mergeScreen } from '../src/threads/screenMerge.ts';
 import type { Workspace } from '../src/page/workspace.ts';
 
@@ -25,7 +25,6 @@ async function hold(page: Page, view?: string) {
   });
   return held.resolve;
 }
-
 for (const pressing of [false, true]) test(`a choice on a phone stays put when the whole conversation replaces its preview${pressing ? ' under a finger' : ''}`, async ({ browser }) => {
   const f = new Fixture();
   const phone = await browser.newContext(handset);
@@ -35,7 +34,7 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     await login(page, f);
     await f.whole(page);
     // Written after the phone loaded, so the page holds the conversation only as a preview.
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: pressing ? 'Keep the installer log?' : 'Keep the installer log? '.repeat(200), session: 'fixture-codex' })).result.thread as string;
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Keep the installer log? '.repeat(200), session: 'fixture-codex' })).result.thread as string;
     await f.enroll();
     const question = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the installer log after a successful run?', options: ['Keep for a week', 'Keep the last three'], respondent: 'commander', affects: [], supersedes: null })).key as string;
     await expect(cards(page)).toHaveCount(1);
@@ -61,6 +60,11 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     });
     expect(covered).toBeLessThanOrEqual(0);
     await expect.poll(() => choice.boundingBox().then(box => box!.y)).toBe(before!.y);
+    const place = () => page.evaluate(id => { const card = document.querySelector(`[data-decision-target="${id}"]`)!, button = [...card.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Keep the last three')!, body = button.closest('.pane-body')! as HTMLElement, articles = [...body.querySelectorAll('article')], above = articles[articles.indexOf(card as HTMLElement) - 1]!, y = button.getBoundingClientRect().top;
+      return { y, doc: y + body.scrollTop, scroll: body.scrollTop, shiftBase: above.getBoundingClientRect().height, focus: document.activeElement?.tagName + ':' + (document.activeElement?.getAttribute('aria-label') ?? '') }; }, question);
+    const check = (pre: Awaited<ReturnType<typeof place>>, post: Awaited<ReturnType<typeof place>>) => { const shift = post.shiftBase - pre.shiftBase, delta = post.scroll - pre.scroll;
+      expect(post.doc - pre.doc).toBe(shift); expect(Number.isInteger(delta)).toBe(true); expect(Math.abs(delta - shift)).toBeLessThanOrEqual(0.5 + 1e-9); expect(post.y).toBe(pre.y + shift - delta); expect(post.focus).toBe(pre.focus); };
+    const pre = await place();
     if (pressing) {
       // A choice counts only once it has stood still, and the look under the loading line just scrolled it.
       await stood(choice);
@@ -69,17 +73,16 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: before!.x + before!.width / 2, y: before!.y + before!.height / 2 }] });
       release();
       await expect(previews).toHaveCount(0);
+      const post = await place(); check(pre, post);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect.poll(() => answers).toBe(1);
       await expect(cards(page)).toHaveCount(0);
       expect(answers).toBe(1);
     } else {
-      release(); await expect(previews).toHaveCount(0);
-      expect(await afterLayout(page).then(async () => (await choice.boundingBox())!.y)).toBe(before!.y);
+      release(); await expect(previews).toHaveCount(0); await afterLayout(page); check(pre, await place());
     }
   } finally { await phone.close(); await f.close(); }
 });
-
 test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }) => {
   test.setTimeout(120000);
   const f = new Fixture();
@@ -278,7 +281,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     }
   } finally { await phone.close(); await f.close(); }
 });
-
 test('a decision, a page name and a source question lead to the exact publication or conversation', async ({ page, browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
@@ -453,7 +455,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     // Finish the receiver write before measuring an unchanged first-view poll.
     await f.receiverRecorded();
     const touch = await phone.newPage();
-    const reads = recordState(touch);
+    const reads = await recordState(touch);
     await login(touch, f);
     const decisions = touch.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const card = decisions.locator(`[data-decision="${id}"]`);
@@ -562,11 +564,9 @@ test('a long decision list keeps the goals one open away from the phone first re
       const own = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title: `Choice ${n}`, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
       await f.apply('fixture-codex', { operation: 'question', thread: own, basis: (await f.thread(own)).basis, body: `Decision ${n}: which of the two installation paths should the company keep once the failed caller is retained and the cause is named?`, options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
     }
-
     for (const context of [phone, desk]) {
       const page = await context.newPage();
-      const reads: string[] = [];
-      page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
+      const reads = await recordState(page);
       await pauseClock(page);
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
@@ -578,11 +578,10 @@ test('a long decision list keeps the goals one open away from the phone first re
       await goals.scrollIntoViewIfNeeded();
       await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
       await expect(first).toBeInViewport({ ratio: 1 });
-      await expect(goals.getByText('Nothing accepted yet', { exact: false }).first()).toBeInViewport({ ratio: 1 });
       if (context === phone) {
         const deferredWorkBeforeNextPollMs = 1000;
         await page.clock.runFor(deferredWorkBeforeNextPollMs);
-        expect(reads).toEqual(['first']);
+        expect(reads.map(read => read.view)).toEqual(['first']);
       }
       const goalHref = await first.getAttribute('href');
       await first.click();
@@ -621,7 +620,7 @@ test('a long decision list keeps the goals one open away from the phone first re
         await oldDriver.click();
         await expect(page.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
         await Promise.all([boardRequest, boardIntercepted]);
-        await expect.poll(() => reads.slice(before)).toEqual(['board']);
+        await expect.poll(() => reads.slice(before).map(read => read.view)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
         await page.goto('about:blank');
@@ -633,7 +632,6 @@ test('a long decision list keeps the goals one open away from the phone first re
     }
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
-
 test('a widened screen reads the full board, a failed read recovers, and a refused key leaves nothing for another identity', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
@@ -650,7 +648,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
 
     // A first view still on its way when the screen widens is not drawn; the full board is read next.
     const touch = await phone.newPage();
-    const reads = recordState(touch);
+    const reads = await recordState(touch);
     const release = await hold(touch, 'first');
     await touch.goto(`${f.origin}/agent-company/`);
     await touch.getByLabel('Access key', { exact: true }).fill(f.token);
@@ -794,7 +792,6 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(other.getByRole('button', { name: 'History', exact: true })).toHaveAttribute('aria-expanded', 'false');
   } finally { await phone.close(); await f.close(); }
 });
-
 test.describe('answering where the grounds are open', () => {
   const test = workspaceTest;
   async function asked(f: Fixture, grounds?: string) {
@@ -810,7 +807,7 @@ test.describe('answering where the grounds are open', () => {
 
   for (const lost of [false, true]) test(`a phone answers where the grounds are open, without the full board, and says where the answer went${lost ? ' after Retry' : ''}`, async ({ page, workspace: f }) => {
     const { thread, question } = await asked(f, '두 번째 기기는 어제부터 준비되어 있습니다.\n\n오늘 켜면 밀린 일 세 건이 바로 시작됩니다.');
-    const reads = recordState(page), sent: string[] = [];
+    const reads = await recordState(page), sent: string[] = [];
     page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.postDataJSON().command.operation); });
     await f.openAuthenticated(page);
     await expect(card(page, question).getByRole('link', { name: 'Read grounds' })).toBeVisible();
@@ -910,7 +907,7 @@ test.describe('answering where the grounds are open', () => {
     const first = await stood(page.locator(`[data-decision-target="${question}"]`).getByRole('button', { name: '오늘 밤 켠다', exact: true }));
     await first.focus();
     await first.evaluate((button: HTMLButtonElement) => new MutationObserver(() => { if (button.disabled) document.body.dataset.off = 'yes'; }).observe(button, { attributes: true }));
-    const reads = recordState(page);
+    const reads = watchState(page);
     for (let n = 0; n < 3; n++) {
       const seen = reads.length;
       await f.apply('fixture-codex', { operation: 'comment', thread: other, body: `다른 대화의 새 소식 ${n}` });

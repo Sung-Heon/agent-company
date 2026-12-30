@@ -189,42 +189,31 @@ pub fn replies(root: &Path, session: &str, asked: &[&str]) -> Result<HashMap<Str
         .query_map([session], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     sequences.sort_unstable();
-    let mut own = db.prepare(
-        "SELECT sequence, event_json FROM events WHERE session_id = ?1 AND event_id = ?2",
-    )?;
+    let mut own =
+        db.prepare("SELECT sequence FROM events WHERE session_id = ?1 AND event_id = ?2")?;
     let mut by_seq = db.prepare("SELECT event_json FROM events WHERE sequence = ?1")?;
     let mut replies = HashMap::new();
     for &id in asked {
-        let (sequence, event): (i64, String) =
-            own.query_row([session, id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let sequence: i64 = own.query_row([session, id], |row| row.get(0))?;
         let Ok(pos) = sequences.binary_search(&sequence) else {
             continue;
         };
-        if ac_agents::joins(&serde_json::from_str(&event)?)
-            && closing(sequences[..pos].iter().rev().copied(), &mut by_seq, true)?.is_some()
-        {
-            continue;
-        }
-        if let Some(reply) = closing(sequences[pos + 1..].iter().copied(), &mut by_seq, false)? {
+        if let Some(reply) = closing(&sequences[pos + 1..], &mut by_seq)? {
             replies.insert(id.to_owned(), reply);
         }
     }
     Ok(replies)
 }
 
-fn closing(
-    sequences: impl IntoIterator<Item = i64>,
-    by_seq: &mut rusqlite::Statement<'_>,
-    past_joined: bool,
-) -> Result<Option<Reply>> {
-    for sequence in sequences {
+fn closing(sequences: &[i64], by_seq: &mut rusqlite::Statement<'_>) -> Result<Option<Reply>> {
+    for &sequence in sequences {
         let encoded: String = by_seq.query_row([sequence], |row| row.get(0))?;
         let event: Event = serde_json::from_str(&encoded)?;
         if event.kind != "message" {
             continue;
         }
         if event.role == "user" {
-            if past_joined && ac_agents::joins(&event) {
+            if ac_agents::joins(&event) {
                 continue;
             }
             break;

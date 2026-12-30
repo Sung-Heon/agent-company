@@ -24,6 +24,9 @@ async function freeOrigin() {
 
 export interface StateRead {
   view: string;
+  scope: string;
+  thread?: string;
+  known: boolean;
   status: number;
   bytes: number;
   startedOrder: number;
@@ -36,14 +39,21 @@ export interface StateRead {
   whole: boolean;
 }
 
-/** Every state read from request start, in start order, with what crossed the wire and when it completed. */
-export function recordState(page: Page) {
+/** Leaves the page first, so a poll of what is open never counts as a read of what opens next. */
+export async function recordState(page: Page) {
+  await page.goto('about:blank');
+  return watchState(page);
+}
+
+/** Every state read of the open page from request start, in start order, with what crossed the wire and when it completed. */
+export function watchState(page: Page) {
   const reads: StateRead[] = [];
   const pending = new Map<Request, StateRead>();
   let order = 0;
   page.on('request', request => {
     if (!request.url().endsWith('/api/state')) return;
-    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, cancelled: false, stale: false, whole: request.headers()['ac-view'] === 'board' && !request.headers()['ac-refresh'] };
+    const headers = request.headers();
+    const read: StateRead = { view: headers['ac-view'] ?? 'full', scope: headers['ac-scope'] ?? '', thread: headers['ac-thread'], known: !!headers['if-none-match'], status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, cancelled: false, stale: false, whole: headers['ac-view'] === 'board' && headers['ac-refresh'] !== '1' };
     pending.set(request, read);
     reads.push(read);
   });
@@ -60,7 +70,6 @@ export function recordState(page: Page) {
       read.bytes = sizes.responseBodySize + sizes.responseHeadersSize;
     }).catch(() => {
       read.failed = true;
-      read.status = 0;
     }).finally(() => { read.settled = true; });
   });
   page.on('requestfailed', request => {
@@ -70,7 +79,6 @@ export function recordState(page: Page) {
     read.completedOrder = ++order;
     read.cancelled = request.failure()?.errorText === 'net::ERR_ABORTED';
     read.failed = !read.cancelled;
-    read.status = 0;
     read.settled = true;
   });
   return reads;
@@ -398,3 +406,76 @@ export const workspaceTest = base.extend<{ workspace: Fixture; workspaceSessions
     try { await use(fixture); } finally { await fixture.close(); }
   },
 });
+
+export const lockedFileError = 'Repository file access requires descriptor-relative Linux APIs';
+export const linuxFiles = process.platform === 'linux';
+export type FileFixture = { repo: string; path: string; text?: string; json?: Record<string, unknown> };
+export type ListFixture = { repo: string; dir?: string; q?: string; entries: { name: string; rel: string; path: string; is_dir: boolean; previewable: boolean }[]; truncated?: boolean };
+const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export function fixtureMarkdown(markdown: string) {
+  const body = markdown.replace(/^---\n[\s\S]*?\n---\n/, ''), html: string[] = [];
+  let paragraph: string[] = [], list: string[] = [], code: string[] = [], fence = '';
+  const inline = (line: string) => { let out = '', at = 0; const token = /`([^`]+)`|\[([^\]]+)\]\((?:<([^>]+)>|([^)]+))\)|\*\*([^*]+)\*\*/g;
+    for (const match of line.matchAll(token)) { out += escape(line.slice(at, match.index)); const href = match[3] ?? match[4];
+      out += match[1] !== undefined ? `<code>${escape(match[1])}</code>` : match[2] !== undefined ? (/^[a-z][a-z0-9+.-]*:/i.test(href!) ? `<a href="${escape(href!)}" rel="noopener noreferrer">${escape(match[2])}</a>` : `<a data-reference="${escape(href!)}">${escape(match[2])}</a>`) : `<strong>${escape(match[5])}</strong>`;
+      at = match.index! + match[0].length; }
+    return out + escape(line.slice(at)); };
+  const flushParagraph = () => { if (paragraph.length) html.push(`<p>${paragraph.map(inline).join(' ')}</p>`); paragraph = []; };
+  const flushList = () => { if (list.length) html.push(`<ul>${list.map(item => `<li>${inline(item)}</li>`).join('')}</ul>`); list = []; };
+  for (const line of body.split('\n')) {
+    if (fence) { if (line.startsWith(fence)) { html.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`); code = []; fence = ''; } else code.push(line); continue; }
+    const opening = /^(`{3,}|~{3,})/.exec(line);
+    if (opening) { flushParagraph(); flushList(); fence = opening[1][0].repeat(3); continue; }
+    flushList(); const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) { flushParagraph(); html.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`); continue; }
+    if (!line.trim()) { flushParagraph(); continue; }
+    const item = /^\s*[-*+]\s+(.*)$/.exec(line);
+    if (item) { flushParagraph(); list.push(item[1]); continue; }
+    if (line.trim().startsWith('|')) { flushParagraph(); html.push(`<p>${inline(line.trim())}</p>`); continue; }
+    paragraph.push(line.trim());
+  }
+  if (fence && code.length) html.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`);
+  flushParagraph(); flushList(); return html.join('\n');
+}
+export function checkoutFile(root: string, repo: string, path: string): FileFixture { return { repo, path, text: readFileSync(join(root, path), 'utf8') }; }
+export async function expectLockedFiles(f: Fixture, repo: string, path: string) {
+  const headers = { Authorization: `Bearer ${f.token}` };
+  for (const route of [`repo-files?repo=${encodeURIComponent(repo)}`, `repo-file?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`, `repo-file?repo=${encodeURIComponent(repo)}&path=docs%2FMissing.md`]) {
+    const response = await fetch(`${f.origin}/agent-company/api/${route}`, { headers });
+    expect(response.status, route).toBe(409); expect(await response.json(), route).toEqual({ error: lockedFileError });
+  }
+}
+export async function serveFiles(page: Page, f: Fixture, files: FileFixture[] = [], lists: ListFixture[] = []) {
+  const fileKey = (repo: string, path: string) => `${repo}\u0000${path}`, listKey = (repo: string, dir: string, q: string) => `${repo}\u0000${dir}\u0000${q}`;
+  const fileMap = new Map(files.map(file => [fileKey(file.repo, file.path), file])), listMap = new Map(lists.map(list => [listKey(list.repo, list.dir ?? '', list.q ?? ''), list]));
+  await page.route('**/api/repo-file*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== f.origin || url.pathname !== '/agent-company/api/repo-file') return route.fallback();
+    const file = fileMap.get(fileKey(url.searchParams.get('repo') ?? '', url.searchParams.get('path') ?? ''));
+    if (!file) return route.fallback();
+    if (file.json) return route.fulfill({ json: file.json });
+    const body: Record<string, unknown> = { text: file.text ?? '' };
+    if (url.searchParams.get('path')!.toLowerCase().endsWith('.md')) body.html = fixtureMarkdown(file.text ?? '');
+    return route.fulfill({ json: body });
+  });
+  await page.route('**/api/repo-files*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== f.origin || url.pathname !== '/agent-company/api/repo-files') return route.fallback();
+    const list = listMap.get(listKey(url.searchParams.get('repo') ?? '', url.searchParams.get('dir') ?? '', url.searchParams.get('q') ?? ''));
+    if (!list) return route.fallback();
+    return route.fulfill({ json: { dir: list.dir ?? '', entries: list.entries, truncated: list.truncated ?? false } });
+  });
+}
+export async function refusedFile(page: Page) {
+  const rejected = page.getByRole('article', { name: 'Repository document' });
+  await expect(rejected.getByRole('alert')).toContainText('Unable to read files (409).');
+  await expect(rejected.locator('.markdown')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Copy Markdown' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Source' })).toHaveCount(0);
+}
+export async function expectRefusal(f: Fixture, page: Page, repo: string, path: string) {
+  await expectLockedFiles(f, repo, path);
+  await page.goto(`${f.origin}/agent-company/?read=file&repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`);
+  await refusedFile(page);
+  await page.getByRole('link', { name: '← Links' }).click();
+}

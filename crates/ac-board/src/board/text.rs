@@ -248,10 +248,14 @@ pub fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec<String
         TEXT_CAP,
         |c| {
             format!(
-                "condition {} {} since {} {}",
+                "condition {} {}{} {}",
                 text(&c["subject"]),
                 text(&c["level"]),
-                text(&c["since"]),
+                c["since"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| format!(" since {s}"))
+                    .unwrap_or_default(),
                 text(&c["summary"])
             )
         },

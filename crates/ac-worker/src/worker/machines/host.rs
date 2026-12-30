@@ -12,6 +12,7 @@ use crate::{
     client, credentials, storage,
     worker::{reclaim, seat::LandingLoad, seat_settings, trust_alert, view::named, view::source},
 };
+use ac_agents::file_lock::FileLock;
 use controller::Controller;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
@@ -80,19 +81,6 @@ impl Controller<'_> {
         let thread = row
             .as_ref()
             .and_then(|r| named(&self.view["threads"], "id", &json!(r.task)));
-        let routable = thread.is_some_and(|t| match t["session"].as_str() {
-            None => true,
-            Some(holder) => {
-                holder == self.main
-                    || holder == name
-                    || named(&self.view["sessions"], "id", &json!(holder)).is_none()
-            }
-        });
-        let basis_same = routable
-            && row.as_ref().zip(thread).is_some_and(|(r, t)| {
-                t["basis"]["task"]["expected"] == r.expected
-                    && (t["generation"] == json!(r.generation) || t["session"] == json!(name))
-            });
         // Only a complete registration replays; a partial one passes every gate again, so a
         // conversation main moved meanwhile is never taken back.
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
@@ -116,6 +104,13 @@ impl Controller<'_> {
             .iter()
             .any(|s| s == agent)
             || ac_agents::worker::worker(agent).is_none();
+        let (Some(row), Some(thread)) = (row, thread) else {
+            return Ok(
+                json!({"act":"refused","name":name,"reason":"No open reservation of this host"}),
+            );
+        };
+        let basis_same =
+            owned && same && !registered && self.registration_current(journal, &row, thread)?;
         let act = rules::peer_register(
             owned && same,
             registered,
@@ -123,11 +118,6 @@ impl Controller<'_> {
             skipped,
             basis_same,
         );
-        let (Some(row), Some(thread)) = (row, thread) else {
-            return Ok(
-                json!({"act":"refused","name":name,"reason":"No open reservation of this host"}),
-            );
-        };
         if act == rules::PeerRegister::Refuse {
             return Ok(json!({"act":"refused","name":name,
                 "reason":"The start switch, the CLI skip list, the task or its route changed, or another host holds it"}));
@@ -147,10 +137,17 @@ impl Controller<'_> {
             )?;
         }
         if thread["session"] != json!(name) {
-            self.command(
-                format!("{name}-assign"),
-                json!({"operation":"assign","thread":thread["id"],"generation":row.generation,"expected":row.expected,"session":name,"seat_ready":true,"reason":format!("Started as a worker for this task on {}", self.host)}),
-            )?;
+            let mut assign = json!({"operation":"assign","thread":thread["id"],"generation":row.generation,
+                "expected":thread["basis"]["task"]["expected"],"session":name,"seat_ready":true,
+                "reason":format!("Started as a worker for this task on {}", self.host)});
+            if let Some(report) = row
+                .expected
+                .get("resume_report")
+                .or_else(|| row.expected.get("attempt_basis"))
+            {
+                assign["resume_report"] = report.clone();
+            }
+            self.command(format!("{name}-assign"), assign)?;
         }
         history::save(
             self.root,
@@ -226,8 +223,9 @@ pub(in crate::worker) fn serve(
     endpoint: &str,
     host: &str,
     landing: LandingLoad,
+    seat_view: seat::SeatView,
 ) -> Result<Value> {
-    let reply = answer(root, endpoint, host, landing);
+    let reply = answer(root, endpoint, host, landing, seat_view);
     // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
     if super::readings(root).1.contains_key(host) {
         let problem = reply.as_ref().err().map(|e| e.to_string());
@@ -242,21 +240,36 @@ pub(in crate::worker) fn serve(
     reply
 }
 
-fn answer(root: &Path, endpoint: &str, host: &str, landing: LandingLoad) -> Result<Value> {
+fn answer(
+    root: &Path,
+    endpoint: &str,
+    host: &str,
+    landing: LandingLoad,
+    seat_view: seat::SeatView,
+) -> Result<Value> {
     // Never wait for a peer to send its request while holding the controller's seat lock.
     let request: Request = input()?;
     client::patrol();
-    let lock = fs::File::create(root.join("worker-seat.lock"))?;
-    lock.lock()?;
+    let _seat = FileLock::wait(fs::File::create(root.join("worker-seat.lock"))?)?;
     let _launch = holdings::serialize_launches(root)?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let (main, key) = credentials::main_key(root)?.ok_or("No current main")?;
     // Only selection reads the narrow board. Registration and recovery need full authority records.
-    let route = match &request {
-        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => {
-            client::WORKERS
-        }
-        _ => seat::STATE,
+    let (route, nomination) = match &request {
+        Request::Discover { .. } => (seat::STATE, None),
+        Request::Reserve {
+            choice,
+            repositories,
+            ..
+        } => (
+            seat::STATE,
+            Some((
+                choice,
+                repositories.as_slice(),
+                offers::journal_version(&db)?,
+            )),
+        ),
+        _ => (client::WORKERS, None),
     };
     let controller = Controller {
         root,
@@ -268,27 +281,22 @@ fn answer(root: &Path, endpoint: &str, host: &str, landing: LandingLoad) -> Resu
         main,
         landing,
     };
-    match request {
-        Request::Discover { survey, free_slots } => {
-            controller.reserve(&db, &survey, None, free_slots)
-        }
-        Request::Reserve {
-            choice,
-            survey,
-            repositories,
-            free_slots,
-        } => controller.reserve(&db, &survey, Some((&choice, &repositories)), free_slots),
+    match &request {
+        Request::Discover { survey, free_slots }
+        | Request::Reserve {
+            survey, free_slots, ..
+        } => controller.reserve(&db, survey, nomination, *free_slots, seat_view),
         Request::Register {
             name,
             agent,
             provider_session,
-        } => controller.register(&db, &name, &agent, &provider_session),
+        } => controller.register(&db, name, agent, provider_session),
         Request::Trust {
             name,
             agent,
             request,
-        } => controller.trust(&name, &agent, &request),
-        Request::Finish { name, gone } => controller.finish(&name, gone),
+        } => controller.trust(name, agent, request),
+        Request::Finish { name, gone } => controller.finish(name, *gone),
     }
 }
 

@@ -1,9 +1,9 @@
 use super::generated;
 use crate::journal::{
-    Journal,
+    self, Expected, Journal,
     generated::Phase,
     prerequisites,
-    types::{Task, Verdict},
+    types::{Mission, Task, Verdict},
 };
 use crate::{
     Result,
@@ -87,6 +87,38 @@ fn routed(route: &str, taker: Taker, released: bool) -> bool {
         "main" => company,
         _ => false,
     }
+}
+
+pub fn recovery_basis(
+    db: &rusqlite::Connection,
+    task: &Task,
+    worker: &str,
+    report: &str,
+) -> Result<Option<Expected>> {
+    let eligible = match task.state.phase {
+        Phase::Waiting => {
+            task.latest_report.as_deref() == Some(report)
+                && prerequisites::released(
+                    task,
+                    prerequisites::among(&prerequisites::named(db, task)?),
+                )
+        }
+        Phase::Ready => {
+            task.current_sortie.is_none() && task.reports.last().is_some_and(|r| r.id == report)
+        }
+        _ => false,
+    };
+    let target = format!("task:{}", task.id);
+    if !eligible || crate::authority::find(db, worker, Some(&target), Capability::Work)?.is_none() {
+        return Ok(None);
+    }
+    let mission: Mission = journal::store::load(
+        db,
+        "SELECT document FROM missions WHERE id=?1",
+        &task.mission,
+    )?;
+    let revision = mission.current().revision;
+    Ok((task.requirements().mission_revision == revision).then(|| task.basis(revision)))
 }
 
 pub fn unread(
@@ -272,6 +304,7 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
             "title": revision.map_or("", |r| r.title.as_str()),
             "repository": repository,
             "phase": task.state.phase,
+            "expected": revision.map(|r| task.basis(r.mission_revision)),
             "candidate": candidate,
             "rank": rank,
             "ground": GROUNDS[rank.min(3) as usize],

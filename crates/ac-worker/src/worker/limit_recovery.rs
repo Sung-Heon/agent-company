@@ -6,6 +6,7 @@ use super::{
     view,
 };
 use crate::types::WorkerLimit;
+use ac_agents::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -59,10 +60,8 @@ fn save(ctx: &Context<'_>, state: &Saved) -> bool {
         .is_ok_and(|bytes| slot_files::write(ctx.token, ctx.files.join(STATE), bytes).is_ok())
 }
 
-fn lock(files: &Path) -> Option<fs::File> {
-    let file = fs::File::create(files.join(LOCK)).ok()?;
-    file.try_lock().ok()?;
-    Some(file)
+fn lock(files: &Path) -> Option<FileLock> {
+    FileLock::attempt(fs::File::create(files.join(LOCK)).ok()?).ok()
 }
 
 fn rows(ctx: &Context<'_>, work: &str) -> super::Result<Value> {
@@ -116,7 +115,7 @@ pub(super) fn release_guard(
     key: &Path,
     name: &str,
     read: impl FnOnce() -> super::Result<Option<u64>>,
-) -> super::Result<fs::File> {
+) -> super::Result<FileLock> {
     let guard = lock(files).ok_or("Free-limit cleanup is busy")?;
     if let Some(sequence) = read()? {
         reclaim::retract_limit(endpoint, key, name, sequence)?;
@@ -253,9 +252,20 @@ fn ready(
             .map_err(|_| "no automatic OpenCode login is recorded")?;
     let snapshot = super::overlord::quotas(ctx.base).ok();
     let task = record["task"].as_str().ok_or("the worker has no task")?;
-    let view =
-        rows(ctx, task).map_err(|_| "the workspace state could not be read before recovery")?;
-    authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
+    if record["peer"] == true && sortie["id"].is_null() && sortie["resume_report"].is_string() {
+        super::machines::peer::transport::confirm_recovery(
+            ctx.endpoint,
+            ctx.key,
+            &record["task"],
+            ctx.name,
+            &limit.provider_session,
+            sortie,
+        )?;
+    } else {
+        let view =
+            rows(ctx, task).map_err(|_| "the workspace state could not be read before recovery")?;
+        authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
+    }
     binding
         .verify(accounts::PROVIDER_KEYS)
         .map_err(|_| "the OpenCode login no longer matches the start")?;

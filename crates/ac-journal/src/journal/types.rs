@@ -1,3 +1,4 @@
+pub use super::generated::GoalOutcome;
 use super::generated::{Phase, State};
 use crate::conversations::Event;
 use serde::{Deserialize, Serialize};
@@ -123,14 +124,6 @@ pub struct Evidence {
 pub enum Verdict {
     Accept,
     Reject,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum GoalOutcome {
-    Achieved,
-    Stopped,
-    Legacy,
 }
 
 impl GoalOutcome {

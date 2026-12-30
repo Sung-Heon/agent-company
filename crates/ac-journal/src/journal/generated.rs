@@ -257,6 +257,28 @@ pub fn work_finished(work: &[Phase]) -> bool {
     work.iter().all(|&a| finished(a))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalOutcome {
+    Achieved,
+    Stopped,
+    Legacy,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn goal_closed(outcome: Option<GoalOutcome>, work: &[Phase]) -> bool {
+    outcome.is_some() && work_finished(work)
+}
+
+/// Whether a new goal may open below the open-goal WIP limit: only while the open count is
+/// below the limit. Work under an existing goal is not a new goal and is not gated by this.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn wip_room(open_count: u64, max_open: u64) -> bool {
+    open_count < max_open
+}
+
 /// A recorded ended worker grant can recover its task route only if no later assignment
 /// supersedes the end. The identity and scoped grant are facts read from the store.
 #[rustfmt::skip]
@@ -410,6 +432,26 @@ impl crate::test_lean::Case for Refusal {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for GoalOutcome {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Achieved" => Self::Achieved,
+            "Stopped" => Self::Stopped,
+            "Legacy" => Self::Legacy,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Achieved => serde_json::json!(["Achieved"]),
+            Self::Stopped => serde_json::json!(["Stopped"]),
+            Self::Legacy => serde_json::json!(["Legacy"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -428,6 +470,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "refusal_message" => refusal_message(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finished" => finished(Case::read(&args[0])).show(),
         "work_finished" => work_finished(&<Vec<Phase>>::read(&args[0])).show(),
+        "goal_closed" => goal_closed(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
+        "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "recover_worker_route" => recover_worker_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         _ => return None,
     })

@@ -10,15 +10,13 @@ fn limits(wall: u64, stall: u64) -> Limits {
 #[test]
 fn the_installed_unit_gives_the_wake_its_slot_count_and_runs_this_command() {
     let unit = include_str!("../../../../deploy/agent-company-member@.service");
-    assert!(
-        unit.lines()
-            .any(|line| line == "Environment=AC_SLOT_COUNT=16")
-    );
+    for setting in [
+        "Environment=AC_SLOT_COUNT=16",
+        "Environment=AC_OVERLORD=http://127.0.0.1:7378",
+    ] {
+        assert!(unit.lines().any(|line| line == setting), "{setting}");
+    }
     assert!(unit.contains(" worker cron "));
-    assert!(
-        unit.lines()
-            .any(|line| line == "Environment=AC_OVERLORD=http://127.0.0.1:7378")
-    );
     let timer = include_str!("../../../../deploy/agent-company-member@.timer");
     assert!(
         timer
@@ -32,69 +30,26 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
     use super::super::cron_recovery::{Cover, Recovery};
     let board = json!({"actor":"cron","journal":{"tasks":[
         {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}
-    ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
-    let recovery = |covers| Recovery {
-        released: Vec::new(),
-        held: Vec::new(),
-        live: 0,
-        unknown: 0,
-        pending: 0,
-        covers,
-    };
-    let free = continuable(&recovery(Vec::new()), &board);
+    ]},"threads":[{"id":"r","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
+    let mut recovery = Recovery::default();
+    let free = continuable(&recovery, &board);
     assert_eq!(free[0].handoff, super::super::handoff_branch("cron", "r"));
-    for unknown in [false, true] {
-        let cover = Cover {
-            unknown,
-            ..Cover::default()
-        };
-        assert!(continuable(&recovery(vec![cover]), &board).is_empty());
-    }
+    recovery.covers.push(Cover::default());
+    assert!(continuable(&recovery, &board).is_empty());
+    recovery.covers.clear();
+    recovery.unknown = 1;
+    assert!(continuable(&recovery, &board).is_empty());
 }
 
 #[test]
-fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
-    let tasks = ["ready-one (goal, ac)".to_owned()];
-    let not_now = ["held-one (thread_held)".to_owned()];
-    let stopped = ["a", "b"].map(|id| Stopped {
-        task: id.to_owned(),
-        sortie: format!("s-{id}"),
-        handoff: format!("h-{id}"),
-        fresh: false,
-        unread: vec![],
-        report: None,
-        continues: Some("c1".to_owned()),
-    });
-    let turn = |stopped| {
-        prompt(&Turn {
-            ac: Path::new("/bin/ac"),
-            endpoint: "http://endpoint",
-            key: Path::new("/key"),
-            scratch: "/scratch",
-            stopped,
-            tasks: &tasks,
-            not_now: &not_now,
-        })
-    };
-    let handed = turn(stopped.first());
-    assert!(handed.contains("continue the stopped task a with its existing sortie s-a"));
-    assert!(!handed.contains("s-b"));
-    assert!(handed.contains("from its saved commit c1: git fetch, then use the tip of its handoff branch h-a only if `git merge-base --is-ancestor c1 origin/h-a` succeeds, else check out c1"));
-    let none = turn(None);
-    assert!(none.contains("Take only a ready task."));
-    assert!(!none.contains("continue one that stopped"));
-    assert!(none.contains("acknowledge each incoming current digest before"));
-    for said in [handed, none] {
-        assert!(said.contains("Leave every other running or waiting task alone"));
-        assert!(said.contains("ready-one (goal, ac)"));
-        assert!(said.contains("do not take: held-one (thread_held)"));
-        assert!(said.contains("/bin/ac workspace select http://endpoint /key"));
+fn the_cursor_rotates_stopped_work_even_with_one_cli() {
+    let stopped = ["a", "b", "c"];
+    for (cursor, expected) in stopped.iter().cycle().take(6).enumerate() {
+        assert_eq!(at_cursor(&stopped, cursor, false), Some(expected));
     }
-    let next = |last| next_stopped(&stopped, last).map(|s| s.task.as_str());
-    assert_eq!(next(""), Some("a"));
-    assert_eq!(next("a"), Some("b"));
-    assert_eq!(next("b"), Some("a"));
-    assert_eq!(next_stopped(&[], "a"), None);
+    assert_eq!(at_cursor::<&str>(&[], 3, false), None);
+    assert_eq!(at_cursor(&stopped, 3, true), None);
+    assert_eq!(at_cursor(&stopped, 4, true), Some(&"a"));
 }
 
 #[test]
@@ -105,11 +60,11 @@ fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
     );
     let all = [first, "unsupported", second];
     let here = |cli: &str| cli != first;
-    assert_eq!(choose(&all, 0, &here), Some((2, second)));
-    assert_eq!(choose(&all, 1, &here), Some((2, second)));
-    assert_eq!(choose(&all, 0, &|_| true), Some((0, first)));
-    assert_eq!(choose(&all, 1, &|_| true), Some((2, second)));
-    assert_eq!(choose(&all, 0, &|_| false), None);
+    assert_eq!(choose(&all, 0, here), Some((2, second)));
+    assert_eq!(choose(&all, 1, here), Some((2, second)));
+    assert_eq!(choose(&all, 0, |_| true), Some((0, first)));
+    assert_eq!(choose(&all, 1, |_| true), Some((2, second)));
+    assert_eq!(choose(&all, 0, |_| false), None);
 }
 
 #[test]
@@ -184,49 +139,43 @@ fn evidence_stop(log: &Path, bound_ms: u64) -> impl FnMut(i32, u64) -> bool + us
     }
 }
 
-#[test]
-fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
+fn silence(command: &str, wall: u64) -> Ended {
     let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("a");
-    let mut silent = Command::new("sleep");
-    silent.arg("30");
-    let began = Instant::now();
-    let ended = run_bounded(
-        silent,
+    let log = dir.path().join("log");
+    let mut args = command.split_whitespace();
+    let mut child = Command::new(args.next().unwrap());
+    child.args(args);
+    run_bounded(
+        child,
         &log,
-        &limits(20, 1),
+        &limits(wall, 1),
         || (),
         evidence_stop(&log, 1000),
     )
-    .unwrap();
-    assert_eq!(ended, Ended::Stalled);
+    .unwrap()
+}
+
+#[test]
+fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
+    let began = Instant::now();
+    let (wall, expected) = if cfg!(target_os = "linux") {
+        (20, Ended::Stalled)
+    } else {
+        (4, Ended::Wall)
+    };
+    assert_eq!(silence("sleep 30", wall), expected);
     assert!(began.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
 fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
-    let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("wait");
-    let mut waiting = Command::new("timeout");
-    waiting.args([
-        "--foreground",
-        "30",
-        "timeout",
-        "--foreground",
-        "30",
-        "sleep",
-        "30",
-    ]);
-    let ended = run_bounded(
-        waiting,
-        &log,
-        &limits(4, 1),
-        || (),
-        evidence_stop(&log, 1000),
-    )
-    .unwrap();
+    let waiting = if cfg!(target_os = "linux") {
+        "timeout --foreground 30 timeout --foreground 30 sleep 30"
+    } else {
+        "sleep 30"
+    };
     assert_eq!(
-        ended,
+        silence(waiting, 4),
         Ended::Wall,
         "silence alone never stops a turn with a live process"
     );
@@ -255,65 +204,41 @@ fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
         silent.wait().unwrap();
         assert_eq!(
             (first, second),
-            (false, true),
-            "a baseline stops nothing and a second quiet sample does"
+            (false, cfg!(target_os = "linux")),
+            "only a readable quiet process sample permits a stall stop"
         );
     });
 }
 
 #[test]
-fn agy_cron_limit_pauses_only_the_refused_allowance_group() {
+fn a_typed_limit_pauses_only_its_own_allowance_group() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("turn.log");
     let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
     fs::write(&log, format!("{refused}\n")).unwrap();
-    let until =
-        super::super::cron_limit::record(dir.path(), "agy", Some("claude-sonnet-5-5-high"), &log)
-            .unwrap();
-    let now = until - 1;
-    assert!(super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("claude-opus-5-5-high"),
-        now
-    ));
-    assert!(!super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("gemini-helium-high"),
-        now
-    ));
-    assert!(!super::super::cron_limit::limited(
-        dir.path(),
-        "agy",
-        Some("claude-sonnet-5-5-high"),
-        until
-    ));
-    let claude =
-        super::super::cron_limit::record(dir.path(), "claude", Some("sonnet"), &log).unwrap();
-    assert!(super::super::cron_limit::limited(
-        dir.path(),
-        "claude",
-        Some("opus"),
-        claude - 1
-    ));
-    let paused =
-        |model: Option<&str>| super::super::cron_limit::limited(dir.path(), "agy", model, now);
-    let mut allowances = vec![
-        crate::worker::rotation_generated::Allowance::Left,
-        crate::worker::rotation_generated::Allowance::Left,
-    ];
-    let models = vec![
-        "claude-sonnet-5-5-high".to_owned(),
-        "gemini-helium-high".to_owned(),
-    ];
-    crate::worker::admission::apply_pauses(&models, &mut allowances, paused);
-    let admitted = crate::worker::admission::admit(
-        "agy",
-        crate::worker::rotation_generated::Switch::On,
-        &models,
-        &allowances,
-    )
-    .unwrap();
-    assert_eq!(admitted.model(), Some("gemini-helium-high"));
+    use super::super::cron_limit::{limited, record};
+    let until = record(dir.path(), "agy", Some("claude-x"), &log).unwrap();
+    let paused = |model, at| limited(dir.path(), "agy", Some(model), at);
+    assert!(paused("claude-x", until - 1));
+    assert!(!paused("gemini-x", until - 1));
+    assert!(!paused("claude-x", until));
+    use crate::worker::{
+        admission::{admit, apply_pauses},
+        rotation_generated::{Allowance, Switch},
+    };
+    let models = ["claude-x".to_owned(), "gemini-x".to_owned()];
+    let mut left = [Allowance::Left; 2];
+    apply_pauses(&models, &mut left, |model| {
+        limited(dir.path(), "agy", model, until - 1)
+    });
+    assert_eq!(
+        admit("agy", Switch::On, &models, &left).unwrap().model(),
+        Some("gemini-x")
+    );
+    let candidates = ["agy", "claude"];
+    let usable = |cli: &str| !limited(dir.path(), cli, Some("claude-x"), until - 1);
+    assert_eq!(choose(&candidates, 0, usable), Some((1, "claude")));
+    assert_eq!(choose(&candidates[..1], 0, usable), None);
+    let end = record(dir.path(), "claude", Some("sonnet"), &log).unwrap();
+    assert!(limited(dir.path(), "claude", Some("opus"), end - 1));
 }

@@ -18,13 +18,13 @@ pub mod text;
 mod text_tests;
 mod time;
 mod waiting;
-pub mod wip;
 pub use landing::queue_steps;
 pub use landing::{Landing, Queued, ReportWait};
 pub use stops::{requests, stops};
 pub use waiting::assess_key;
 pub use waiting::{Wait, pulse, waiting};
 mod fold;
+mod handover;
 mod home;
 pub use home::*;
 mod mark;
@@ -48,7 +48,7 @@ use ac_threads::threads::{
     task_time, terminal,
     types::{self, *},
     wiki::{self, Wiki},
-    work_sources,
+    wip, work_sources,
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -438,11 +438,11 @@ pub fn goals<C>(
                         starts.remove(&task.id),
                         mains,
                     )
-                    .with_wait_step(task, journal)
+                    .with_wait_step(task, journal, threads)
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
-            let closed = generated::goal_closed(outcome, &phases);
+            let closed = crate::journal::generated::goal_closed(outcome, &phases);
             let awaiting =
                 !closed && !phases.is_empty() && crate::journal::generated::work_finished(&phases);
             let area = placements.remove(&mission.id);

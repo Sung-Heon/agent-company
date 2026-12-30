@@ -1,4 +1,5 @@
 use super::Fixture;
+use ac_agents::file_lock::FileLock;
 use serde_json::Value;
 use std::{fs, process::Command};
 
@@ -36,8 +37,7 @@ fn a_claim_removes_only_idle_unused_builds_outside_the_slots() {
     let external = build("external", "ac-cli");
     let record = format!("{}\n{}\n", external.display(), project.display());
     fs::write(registry.join("external"), record).unwrap();
-    let lock = fs::File::open(locked.join(".cargo-lock")).unwrap();
-    lock.lock().unwrap();
+    let _lock = FileLock::wait(fs::File::open(locked.join(".cargo-lock")).unwrap()).unwrap();
     let mut process = Command::new("sleep")
         .arg("60")
         .current_dir(fixture.root.path().join("실행중"))

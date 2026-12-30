@@ -78,6 +78,9 @@ rust_module translated where
   emit_fn Refusal.message
   emit_fn finished
   emit_fn workFinished
+  emit_type GoalOutcome "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn goalClosed
+  emit_fn wipRoom
   emit_fn recoverWorkerRoute
 
 def rustSource : String :=

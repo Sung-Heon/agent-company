@@ -22,7 +22,7 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
         .unwrap()["open"][&p.draft];
     assert_eq!(
         open["standing"],
-        format!("Waits for {} · Running", p.composer)
+        "Waits for Repair the observed journey · Running"
     );
     let resumable = |sample: &Value| {
         sample["checks"]

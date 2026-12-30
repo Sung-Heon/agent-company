@@ -1,4 +1,5 @@
 use super::*;
+use ac_agents::file_lock::FileLock;
 
 #[test]
 fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host() {
@@ -37,7 +38,7 @@ fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host
     let basis = &crate::conversation::thread(&q.w, &lane.task())["basis"];
     let install = format!("Install {}", lane.head);
     let passes = fs::File::open(q.w.store.join("landing.lock")).unwrap();
-    passes.lock().unwrap();
+    let passes = FileLock::wait(passes).unwrap();
     let asked = ask(
         "accept",
         json!({"operation":"question","thread":lane.task(),"basis":basis,

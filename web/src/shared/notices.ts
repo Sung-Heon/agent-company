@@ -1,4 +1,4 @@
-import catalog from '../notices.json';
+import catalog from './notices.json';
 
 export type NoticeRole = 'alert' | 'status' | 'none';
 export type NoticeTrigger = { kind: 'time'; ms: number } | { kind: 'next-input' };

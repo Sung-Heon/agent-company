@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { stood } from './comment-fixture.ts';
-import { Fixture, nextPoll, pauseClock, wake } from './workspace-fixture.ts';
+import { Fixture, nextPoll, pauseClock, wake, watchState } from './workspace-fixture.ts';
 
 test('search finds an earlier message and still finds boards', async ({ page }) => {
   const f = new Fixture();
@@ -103,8 +103,7 @@ for (const viewport of sizes) {
       }
       let release = () => {};
       const gate = new Promise<void>(done => { release = done; });
-      let whole = 0;
-      page.on('request', r => { const h = r.headers(); if (h['ac-view'] === 'board' && !h['ac-refresh']) whole++; });
+      const reads = watchState(page), whole = () => reads.filter(read => read.whole).length;
       await page.route('**/api/find?*', async route => { await gate; await route.continue().catch(() => {}); });
       await search.fill('overnight');
       await expect(matches.getByRole('link')).toContainText('overnight');
@@ -121,7 +120,7 @@ for (const viewport of sizes) {
       }
       await search.fill('nowhere at all');
       await expect(matches).toContainText('Nothing matches.');
-      expect(whole, 'the loaded board is never read whole again').toBe(0);
+      expect(whole(), 'the loaded board is never read whole again').toBe(0);
       await expect(page.getByRole('button', { name: /Reconnect/ })).toHaveCount(0);
     } finally { await f.closeRouted(page); }
   });
@@ -143,9 +142,9 @@ for (const viewport of sizes) {
       await expect(matches).toContainText('Nothing matches.');
 
       // A controller's notice moves no coverage and is not in a refresh, but its sequence marks the conversation, which is then read again.
-      let release = () => {}, whole = 0;
+      let release = () => {};
+      const reads = watchState(page);
       const gate = new Promise<void>(done => { release = done; });
-      page.on('request', r => { const h = r.headers(); if (h['ac-view'] === 'board' && !h['ac-refresh']) whole++; });
       await page.route('**/api/find?*', async route => { await gate; await route.continue().catch(() => {}); });
       const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
@@ -163,7 +162,7 @@ for (const viewport of sizes) {
       await expect(matches).not.toContainText('Nothing matches.');
       release();
       await expect(matches.getByRole('link')).toContainText('saffron');
-      expect(whole).toBe(0);
+      expect(reads.filter(read => read.whole)).toEqual([]);
 
       // Recent lists each message of the commander, not the last one of a conversation.
       const notes = ['Note alpha.', 'Note bravo.', 'Note charlie.', 'Note delta.', 'Note echo.'];
@@ -181,8 +180,7 @@ for (const viewport of sizes) {
     const f = new Fixture();
     try {
       const { talk, mine, search, matches } = await heldInPart(f, page, viewport);
-      let whole = 0;
-      page.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board' && !h['ac-refresh']) whole++; });
+      const reads = watchState(page), whole = () => reads.filter(read => read.whole).length;
       const arrive = async (thread: string, actor: string, body: string) => {
         for (const part of [`${body} first.`, `${body} middle.`, `${body} third.`, `${body} fourth.`, `${body} last.`]) await f.apply(actor, { operation: 'comment', thread, body: part });
         await wake(page);
@@ -190,22 +188,22 @@ for (const viewport of sizes) {
       await page.getByRole('button', { name: 'Recent', exact: true }).click();
       const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
       await expect(recent).toContainText('Collect my notes.'); await expect(recent).not.toContainText('Loading conversations…');
-      const opened = whole; expect(opened).toBeLessThanOrEqual(1);
+      const opened = whole(); expect(opened).toBeLessThanOrEqual(1);
       for (const word of ['Amber', 'Birch', 'Cedar']) {
         await arrive(mine, 'commander', word);
         await expect(recent.locator(`[data-recent="${mine}"]`).filter({ hasText: `${word} middle.` })).toHaveCount(1);
       }
-      expect(whole, 'Recent reads no whole board').toBe(opened);
+      expect(whole(), 'Recent reads no whole board').toBe(opened);
       await search.fill('dahlia middle');
       await expect(matches).toContainText('Nothing matches.');
-      const asked = whole;
+      const asked = whole();
       expect(asked).toBeLessThanOrEqual(opened + 1);
       for (const word of ['Dahlia', 'Elder']) {
         await arrive(talk, 'fixture-codex', word);
         await search.fill(`${word} middle`);
         await expect(matches.getByRole('link')).toContainText(`${word} middle.`);
       }
-      expect(whole, 'an open search reads no whole board').toBe(asked);
+      expect(whole(), 'an open search reads no whole board').toBe(asked);
     } finally { await f.closeRouted(page); }
   });
 }

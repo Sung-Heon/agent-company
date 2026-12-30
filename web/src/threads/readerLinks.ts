@@ -1,4 +1,4 @@
-import { codeReference, home, inferPage } from '../repository.generated.ts';
+import { codeReference, home, inferPage } from './repository.generated.ts';
 import { oneLine } from '../shared/messageText.ts';
 import { excerpt } from './publicationReading.ts';
 import { conversation, mentions, subjects, wikiAddress } from './wikiLinks.ts';

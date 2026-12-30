@@ -49,6 +49,7 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     assert!(!available(&view, "main-1", || Ok(2)).unwrap().1);
     assert!(available(&view, "main-1", || Ok(3)).unwrap().1);
     view["journal"]["tasks"][0]["repository"] = json!("other");
+    view["journal"]["missions"] = json!([{"id":"m1","repository":"ac"}]);
     assert_eq!(
         available(&view, "main-1", || Ok(3)).unwrap(),
         (vec!["wb-ready".into()], false)
@@ -77,4 +78,11 @@ fn a_new_rejection_changes_only_the_ready_attempt_basis() {
     assert!(claim(dir.path(), &row).is_some());
     row["latest_report"] = json!("r3");
     assert_eq!(attempt_basis(&row), "r3");
+    row["latest_report"] = Value::Null;
+    row["reports"] = json!([{"id":"r2"},{"id":"r3"}]);
+    assert_eq!(attempt_basis(&row), "r3");
+    assert!(claim(dir.path(), &row).is_some());
+    assert!(claim(dir.path(), &row).is_some());
+    row["state"] = json!({"revision":3});
+    assert_eq!(claim(dir.path(), &row), None);
 }

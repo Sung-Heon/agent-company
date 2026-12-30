@@ -22,6 +22,9 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
+  | ["cases"] =>
+    (← IO.getStdout).putStrLn "[]"
+    return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: workspacespec generate | check-generated"
+    (← IO.getStderr).putStrLn "usage: workspacespec generate | check-generated | cases"
     return 2

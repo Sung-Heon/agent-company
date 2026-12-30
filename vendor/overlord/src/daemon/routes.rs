@@ -416,16 +416,20 @@ impl Http {
             crate::quota::touch();
         }
         let list = self.local_session_values();
-        let tag = serde_json::to_vec(&list)
-            .map(|b| crate::files::etag(&b))
-            .unwrap_or_default();
+        let source = crate::build_source();
+        let tag = session_tag(&list, source);
         if !tag.is_empty() && client_tag == Some(tag.as_str()) {
             return with_headers(
                 Response::from_data(Vec::new()).with_status_code(304),
                 &[("ETag", tag.as_str()), ("Access-Control-Expose-Headers", "ETag")],
             );
         }
-        let body = json!({ "host": self.cfg.name, "now": crate::now_ms(), "sessions": list });
+        let body = json!({
+            "host": self.cfg.name,
+            "now": crate::now_ms(),
+            "sessions": list,
+            "source": source,
+        });
         with_headers(
             json_resp(200, &body),
             &[("ETag", tag.as_str()), ("Access-Control-Expose-Headers", "ETag")],
@@ -543,4 +547,12 @@ impl Http {
             }
         })
     }
+}
+
+/// The sessions ETag covers both the list and the verified server source, so a source change
+/// cannot be hidden by a matching sessions array.
+pub(super) fn session_tag(list: &[Value], source: Option<&str>) -> String {
+    serde_json::to_vec(&(list, source))
+        .map(|bytes| crate::files::etag(&bytes))
+        .unwrap_or_default()
 }

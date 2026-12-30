@@ -22,6 +22,8 @@ mod network;
 mod keys;
 #[path = "peer_offers.rs"]
 mod offers;
+#[path = "peer_resume.rs"]
+mod resume;
 
 #[test]
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {

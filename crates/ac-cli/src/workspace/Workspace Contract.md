@@ -295,11 +295,12 @@ Context updates preserve the target key, check the observed revision and append 
 Conversations without an explicit receiver follow main.
 Session boards address their session, and input stays visibly unassigned when no main is bound.
 
-Routing provenance is separate from session identity; historical routes are never inferred or rewritten.
+Routing provenance is separate from session identity; historical routes are never rewritten (legacy handover notes without a recorded route determine their write-time route from history without changing stored routes).
 
 - `open` preserves the exact body and atomically creates mission, task, conversation and receipt. Delegated creation keeps it an assistant message and takes the mission's user source from the grant.
 - `discuss` opens a non-task conversation. `comment` and `acknowledge` identify `thread`, and an acknowledgement names the digest its session read. It records receipt of that text only and never lowers what it holds.
 - In a main-routed conversation another registered session may set `request_reply: true` on a comment, checked by the [rule](../../../ac-threads/src/threads/spec/Workspace.lean).
+- A `handover: true` comment is a standalone note with a nonblank body accepted only from the current main on a main-routed conversation; `main_brief.handover` shows the previous completed tenure's notes to the bound main only, falling back to its last standalone main-authored comment written on a main-routed conversation (`origin: "last"`, by write-time route, excluding explicit `handover: false` and automatic landing comments) when no marked note exists.
 - A request stays owed across vacancy, is not owed to a sender that becomes main, and is owed again to another main. [reply obligations](../../../ac-threads/src/threads/owed.rs) name sender `actor` and receiver `session`.
 - An MCP quote or goal proposal without `request_reply` is owed the same while main-routed with a non-main author, staying unverified and never becoming a mission or approval.
 - Decisions shows a pending session goal proposal once in place of its reply card, its key reproducing the comment ID, adding no commander question and linking to its conversation.
@@ -380,9 +381,13 @@ It may also carry `uncertain: true`, empty reason and resume and no commit.
 The controller commits the typed notice without changing the journal.
 A plain `wait` may name prerequisites in `after`.
 Once accepted, the route holder or a session with company `work` grant may take it, moving the route.
+An automatic seat can assign the conversation for that exact released wait or the latest report on a ready repair.
+This keeps the task revision and any prerequisites intact.
+While that assignment is current only its named worker can take the task, with the same report, task basis, effective work grant and route.
+A hold or open question prevents pickup.
 
 A task-only grant without the route is refused.
-An open question about the wait refuses the take and keeps cron from seeing it ready; automatic `assign` cannot restart it, and cron lists it as takeable.
+An open question about the wait blocks automatic assignment, pickup and selection by cron.
 The board names the next step and actor.
 Released waits belong to any member, and open prerequisites to their own task row (reviewer while reported, nobody while ready, worker while running).
 Revised, cancelled or missing prerequisites, uncertain waits and waits without `after` belong to main.
@@ -586,6 +591,10 @@ Rollback to an older release and backup requires preservation and reconciliation
 
 The local installer owns a persistent **Workspace upgrade** condition while `runtime/upgrade-pending` exists or cannot be read, with no interval, expiry or duty occurrence.
 The [upgrade procedure](../../../../docs/Landing.md#installation-and-recovery) owns recovery.
+The controller also computes one **Terminal server on HOST** condition per machine whose fresh
+`worker-local-overlord.json` or `worker-peers-overlord.json` reading differs from that machine's
+installed vendor source (`attention`) or is old, refresh-failed, unreadable or expired (`unknown`,
+`stale` when expired); matching machines emit no condition. The [Worker Contract](../../../ac-worker/src/worker/Worker Contract.md#terminal-server-source) owns the reading files.
 `observe` replaces the authenticated identity's readings.
 Only a registered identity reports, so the commander credential cannot, and an identity changes only its own.
 A reading is present state replaced by the next report, not [evidence](<../../../../docs/Company Vocabulary.yaml>), which is a retained observation of one revision.
@@ -677,11 +686,12 @@ The round interval may be one second because rounds report only on change, valid
 
 Known open limits: a delayed report follows the late level, possibly ending or falsely opening an occurrence.
 Two reporters on one credential overwrite each other.
-Any registered identity can comment anywhere under its name.
+Any registered identity can comment anywhere under its name; only the current main can mark a `handover` note.
 
 ## Upgrade
 
 `ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION` installs the running executable and assets as a release and is the tracked way to change the installed revision.
+It writes the installed executable's vendor source hash to `overlord-source` only when it stages that release's executable for the terminal-server standing reading; a reused release keeps its own stamp or reads unknown.
 In `./install.sh` the context hook build runs alone, because it selects a local generation and may run Cargo cleanup.
 
 It stops the active `agent-company-*` user units before touching the store.

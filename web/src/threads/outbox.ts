@@ -1,4 +1,4 @@
-import { echo, keyAction } from '../compose.generated.ts';
+import { echo, keyAction } from './compose.generated.ts';
 import type { ImageRef } from '../shared/basics.ts';
 import { targetKey, type Draft, type ThreadsState } from './threads.ts';
 
@@ -33,30 +33,5 @@ export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.meta
 /** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it, and `reason` says why the last one was not. */
 export interface Outbox { written: string; actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; held(key: string): boolean; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
 export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null; draft?: Sent }
-/** Draft requests and receipt storage are scoped to the identity that started them. */
-export function draftStore(endpoint: string, token: () => string, connection: () => number, changed: () => void,
-  warn: (message: string) => void, fail: (message: string, reread: boolean) => void) {
-  function forget(item: SavedSubmission) {
-    if (loadPending(item.actor)?.input.key === item.input.key) localStorage.removeItem(`ac.pending.actor.${item.actor}`);
-  }
-  function loadPending(actor: string): SavedSubmission | null {
-    try { return JSON.parse(localStorage.getItem(`ac.pending.actor.${actor}`) ?? 'null'); }
-    catch { warn('A saved submission could not be decoded. Its original record is retained.'); return null; }
-  }
-  // Keeps a draft with the workspace, or removes it when no command is given; a refusal leaves its reason for the input that asked and the current drafts are read again.
-  async function draft(id: string, revision: number, command?: Draft['command']): Promise<Draft | null> {
-    const epoch = connection();
-    try {
-      const response = await fetch(`${endpoint}/drafts/${id}${command ? '' : `?revision=${revision}`}`, { method: command ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` }, body: command && JSON.stringify({ revision, command }), signal: AbortSignal.timeout(15000) });
-      const result = await response.json();
-      if (epoch !== connection()) return null;
-      changed();
-      if (response.ok) return result;
-      fail(result.error ?? 'The workspace refused it.', true);
-    } catch (cause) { if (epoch === connection()) fail(`The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`, false); }
-    return null;
-  }
-  return { loadPending, forget, draft };
-}
 export type Sent = { key: string; body: string; images: ImageRef[] };
 export type Submit = (command: Record<string, unknown>, key?: string, draft?: Sent) => Promise<boolean>;

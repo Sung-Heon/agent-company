@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { reviewLine, type Comment, type Thread } from '../src/threads/threads.ts';
 import type { Workspace } from '../src/page/workspace.ts';
 import { shot } from './comment-fixture.ts';
+import { recordState } from './workspace-fixture.ts';
 
 const head = 'a'.repeat(40);
 const basis = { context_revision: 1, coverage: { count: 1, digest: 'source', last_message: 'request' }, previous: null, task: null, mission_revision: null };
@@ -137,12 +138,11 @@ test('landing review records fold apart from replies and say nothing in previews
   const record = data.comments[4]!;
   const original = record.body;
   const corrected = 'Corrected evidence — no Independent review for this head';
-  const reads: string[] = [];
+  const reads = await recordState(page);
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
     if (path === 'api/state') {
       const view = route.request().headers()['ac-view'] ?? 'full';
-      reads.push(view);
       await route.fulfill({ json: view === 'first' ? { ...data, view, written: 0, comments: openings } : data });
     } else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path === 'api/commands') {
@@ -167,7 +167,7 @@ test('landing review records fold apart from replies and say nothing in previews
   };
   await checkTitles();
   await shot(page, info, 'p390-landing-first');
-  expect([...new Set(reads)]).toEqual(['first']);
+  expect([...new Set(reads.map(read => read.view))]).toEqual(['first']);
   await page.getByRole('button', { name: /goals and conversations/i }).click();
   await checkTitles();
   await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();

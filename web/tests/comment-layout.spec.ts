@@ -25,7 +25,6 @@ async function conversation(page: Page, bodies = ['Alpha plan']) {
   const decision = async () => (await f.state()).questions.findLast(q => q.thread === thread)?.state;
   return { f, thread, ask, closed, said, decision };
 }
-
 test('a keyboard that overlays the page ends the conversation pane where the visible page ends', async ({ page }) => {
   // Chromium has no overlaying keyboard to raise here, so the visual viewport the page reads is replaced by one the test moves.
   await page.addInitScript(() => { const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0 }); Object.defineProperty(window, 'visualViewport', { value: view }); });
@@ -298,10 +297,11 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       expect(page.url()).toBe(plain);
       await page.reload();
       await expect(message(page)).toHaveValue('For main: ');
-      await at(page, await box(message(page)));
-      await message(page).press('End');
-      await page.keyboard.type('what does it cost?');
-      await send(page).click();
+      const field = await box(message(page)), expected = await page.evaluate(([x, y]) => document.caretPositionFromPoint(x!, y!)!.offset, [field.x + field.width / 2, field.y + field.height / 2]);
+      await at(page, field);
+      expect(await message(page).evaluate((el: HTMLTextAreaElement) => [document.activeElement === el, el.selectionStart, el.selectionEnd])).toEqual([true, expected, expected]);
+      const length = await message(page).evaluate((el: HTMLTextAreaElement) => el.value.length); await message(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length)); expect(await message(page).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([length, length]);
+      await page.keyboard.type('what does it cost?'); await send(page).click();
       await expect.poll(said).toEqual(['Alpha plan', 'For main: what does it cost?']);
       expect(await decision()).toBe('yours');
       await page.goto(named);
@@ -412,7 +412,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const answer = pane(page).getByRole('button', { name: 'Answer the decision', exact: true }), back = pane(page).getByRole('button', { name: 'Write a message', exact: true });
       await expect(answer).toBeEnabled();
       await twice(page, answer);
-      if (touch) await hide(page);
+      if (touch && await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).isVisible()) await hide(page);
       await expect(back).toBeEnabled();
       await twice(page, back);
       await expect(answer).toBeEnabled();

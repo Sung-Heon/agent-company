@@ -3,6 +3,7 @@ use super::{
     measure::{Pair, bind_side, candidate_rules, record, validate_side},
 };
 use crate::{Result as WorkspaceResult, host_output, landing::Result, landing::generated, look};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
@@ -213,8 +214,7 @@ impl std::error::Error for NoSlot {}
 
 // Lock only admission. A completed rename frees a place without discarding evidence.
 fn admit(parent: &Path, merge: &str) -> WorkspaceResult<tempfile::TempDir> {
-    let lock = fs::File::open(parent)?;
-    lock.lock()?;
+    let _lock = FileLock::wait(fs::File::open(parent)?)?;
     let dir = parent.join(merge);
     if dir.try_exists()? {
         return Err(format!("Inspect existing evidence at {}", dir.display()).into());

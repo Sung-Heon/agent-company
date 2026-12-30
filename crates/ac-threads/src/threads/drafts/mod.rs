@@ -150,7 +150,7 @@ pub fn remove(root: &Path, actor: &str, id: &str, expected: u64) -> Result<Value
 
 /// A request posted under a draft's id sends that draft: it must be its author's and equal to
 /// what is stored, and it removes the draft in the transaction that records the message.
-pub fn leave(db: &Connection, request: &Request) -> Result<()> {
+pub(crate) fn leave(db: &Connection, request: &Request) -> Result<()> {
     let Some((owner, _, command)) = stored(db, &request.key)? else {
         return accepted(generated::post(false, false, false));
     };

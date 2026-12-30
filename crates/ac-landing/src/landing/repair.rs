@@ -1,32 +1,24 @@
 use super::{Application, Result, Work};
 use crate::{
-    authority, drafts, messages, storage,
+    commands, messages, storage,
     types::{Command, Request},
     worker::resume::repair_key,
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
-
-const REPLAY: &str = "SELECT request,receipt FROM workspace_requests WHERE key=?1";
+use serde_json::Value;
 
 pub(super) fn submit(db: &Connection, app: Application, request: &Request) -> Result<()> {
     let encoded = serde_json::to_string(request)?;
-    if storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?.is_some() {
+    if commands::replay(db, &request.key, &encoded)?.is_some() {
         return Ok(());
     }
     record(db, app, request, &encoded)
 }
 
 fn record(db: &Connection, app: Application, request: &Request, encoded: &str) -> Result<()> {
-    let at = crate::journal::store::now(db)?;
-    drafts::leave(db, request)?;
-    let authority = authority::decision_authority(db, request)?;
-    let result = (app.execute)(db, app.root, request, &at)?;
-    let receipt = json!({"key":request.key,"actor":request.actor,"boundary":"authenticated_workspace","authority":authority,"recorded_at":at,"origin":"landing","result":result});
-    db.execute(
-        "INSERT INTO workspace_requests(key,request,receipt) VALUES(?1,?2,?3)",
-        params![request.key, encoded, receipt.to_string()],
-    )?;
+    let opening = commands::open(db, request, encoded)?;
+    let settled = (app.execute)(db, app.root, opening)?;
+    settled.record(db, "authenticated_workspace", Some("landing"))?;
     Ok(())
 }
 
@@ -174,7 +166,7 @@ pub(super) fn review_comment(
         *landing_review = Some(true);
     }
     let encoded = serde_json::to_string(&request)?;
-    let receipt = storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?;
+    let receipt = commands::replay(db, &request.key, &encoded)?;
     // Only a new request can write, always as the current main.
     match (original, receipt) {
         (None, None) => record(db, app, &request, &encoded),

@@ -1,4 +1,5 @@
 use super::{matches, vault};
+use ac_agents::file_lock::FileLock;
 use rustix::{
     event::{PollFd, PollFlags, poll},
     process::{Pid, Signal, kill_process},
@@ -131,8 +132,8 @@ fn set_cancelled_while_waiting_for_the_vault_lock_changes_nothing() {
         .chain(external.map(Cancel::External))
         .chain([Cancel::HangUp, Cancel::ThenRelease, Cancel::Nothing]);
     for cancel in cancels {
-        let lock = File::open(home.path().join(".config/agent-company/vault")).unwrap();
-        lock.lock().unwrap();
+        let keys = File::open(home.path().join(".config/agent-company/vault")).unwrap();
+        let lock = FileLock::wait(keys).unwrap();
         let mut terminal = Terminal::open();
         let original = terminal.modes();
         let mut child = terminal.set(home.path(), &["A", "B"]);

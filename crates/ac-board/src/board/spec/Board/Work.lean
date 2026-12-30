@@ -10,24 +10,6 @@ theorem membership_matches_finished (p : Phase) :
     p ∈ finishedPhases ↔ finished p = true := by
   cases p <;> decide
 
-inductive GoalOutcome where
-  | achieved | stopped | legacy
-  deriving Repr, DecidableEq, BEq
-
-def goalClosed (outcome : Option GoalOutcome) (work : List Phase) : Bool :=
-  outcome.isSome && workFinished work
-theorem a_goal_closes_exactly_when_an_outcome_is_recorded_and_all_work_is_finished
-    (outcome : Option GoalOutcome) (work : List Phase) :
-    goalClosed outcome work = true ↔
-      outcome.isSome = true ∧ ∀ phase ∈ work, finished phase = true := by
-  cases outcome <;> simp [goalClosed, workFinished]
-
-example : goalClosed (some .achieved) [.accepted, .cancelled] = true := by decide
-/-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
-below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
-def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
-theorem a_goal_opens_exactly_below_the_limit (openCount maxOpen : Nat) :
-    wipRoom openCount maxOpen = true ↔ openCount < maxOpen := by simp [wipRoom]
 
 /-- An automatic report keeps its judge. Until installation is recorded,
     its next check is about the queue. An open question takes precedence. -/

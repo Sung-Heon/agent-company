@@ -3,12 +3,11 @@ mod take;
 use super::{
     Result,
     authority::{self, authority_text, decision_authority},
-    conversation,
-    generated::{self, Facts},
-    messages::{append_comment, append_with_images, validate_consumer},
+    commands::{self, Opening, Settled},
+    conversation, generated,
+    messages::{append_comment, validate_consumer},
     session_list, threads,
     types::*,
-    wiki,
 };
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 pub(super) use notice::insert as insert_report_or_wait_notice;
@@ -16,62 +15,15 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
-    if request.key.len() > 96 {
-        return Err("Workspace request keys must be at most 96 bytes".into());
-    }
-    if !super::duty::generated::key_allowed(&request.actor, &request.key) {
-        return Err(
-            "Request keys beginning with duty- are reserved for each author's own occurrence posts"
-                .into(),
-        );
-    }
-    let target = authority::target_key(db, request)?;
-    let registered = |name: &str| authority::registered(db, name);
-    let session = generated::session_actor(&request.actor, registered(&request.actor));
-    let commander = request.actor == "commander";
-    let administrator = commander || request.actor == "administration";
-    authority::acting(request, &registered)?;
-    let assigned: Option<String> = if let Some(thread) = request.command.thread() {
-        db.query_row(
-            "SELECT session FROM workspace_threads WHERE id=?1",
-            [thread],
-            |row| row.get(0),
-        )?
-    } else {
-        None
-    };
-    let has = |capability| -> Result<bool> {
-        let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
-        Ok((commander || session) && found.is_some())
-    };
+pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result<Settled<'a>> {
+    let (request, at) = (opening.request, &opening.at.clone());
+    let mut asked = commands::ask(db, opening)?;
+    let assigned = asked.assigned.clone();
     let main_pickup = take::company_main_pickup(db, request, assigned.as_deref())?;
     let resume_pickup = take::resume_pickup(db, request, assigned.as_deref())?;
     let route_return = take::company_route_return(db, request, assigned.as_deref())?;
-    let mut facts = Facts {
-        authenticated: administrator || session,
-        commander,
-        administrator,
-        session,
-        participant: commander || session,
-        create: has(Capability::Create)?,
-        work: has(Capability::Work)?,
-        manage: has(Capability::Manage)? || route_return,
-        assess: has(Capability::Assess)?,
-        publish: has(Capability::Publish)?,
-        routed: resume_pickup
-            .unwrap_or(assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup),
-        ..Facts::default()
-    };
-    wiki::authority(db, request, &mut facts)?;
-    super::lifecycle::authority(db, request, &mut facts)?;
-    facts.lifecycle &= commander || session;
-    conversation::authority(db, request, &mut facts)?;
-    super::amendments::authority(db, request, &mut facts)?;
-    super::promises::authority(db, request, &mut facts)?;
-    if !generated::allowed(request.command.action(), &facts) {
-        return Err("The authenticated actor lacks authority, routing or current evidence for this operation".into());
-    }
+    asked.pickup(main_pickup, resume_pickup, route_return);
+    let admitted = asked.admit(db)?;
     let key = format!("ws-{}", request.key);
     let run = |suffix: &str, command: JournalCommand| -> Result<Value> {
         let request = JournalRequest {
@@ -83,10 +35,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             db, root, &request,
         )?)?)
     };
-    let dispatched = match &request.command {
-        Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
-            super::lifecycle::execute(db, root, request, at)
-        }
+    let above = || match &request.command {
         Command::Question { .. } => super::tailscale::ask(db, request, at),
         Command::Answer { question, .. } | Command::RecognizeAnswer { question, .. } => {
             let answered = conversation::execute(db, root, request, at)?;
@@ -96,30 +45,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Work {
             mission,
             requirements,
-            consumer,
-            repository,
             ..
-        } => {
-            conversation::require_destination(db, &request.actor, mission, Capability::Create)?;
-            super::repositories::require(db, repository)?;
-            validate_consumer(db, consumer)?;
-            if request.key.strip_prefix("next-").is_some_and(|digest| {
-                digest.len() == 48 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-            }) {
-                super::worker::next::open_once(db, mission, requirements)?;
-            }
+        } if commands::continues_goal(&request.key) => {
+            super::worker::next::open_once(db, mission, requirements)?;
             conversation::execute(db, root, request, at)
         }
-        Command::Interpret { mission, .. } => {
-            if mission.is_none() {
-                super::wip::require_room(db)?;
-            }
-            conversation::execute(db, root, request, at)
-        }
-        Command::Frame { .. }
-        | Command::WithdrawQuestion { .. }
-        | Command::Reconcile { .. }
-        | Command::ConcludeGoal { .. } => conversation::execute(db, root, request, at),
         Command::Revoke {
             grant,
             cancelled_peer: Some(name),
@@ -128,18 +58,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             super::worker::machines::retire::check_recall(db, root, name, grant)?;
             authority::execute(db, root, request, at)
         }
-        Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
-        Command::Propose { .. }
-        | Command::Review { .. }
-        | Command::Dispose { .. }
-        | Command::Publish { .. } => wiki::execute(db, request, at),
-        Command::Register {
-            session,
-            engine,
-            provider_session,
-            label,
-        } => authority::register(db, session, engine, provider_session, label, at),
-        Command::Wip { .. } => super::wip::execute(db, request, at),
         Command::Retro { .. } => super::retro::execute(db, request),
         Command::SeatLoop { .. } => super::worker::seat_settings::execute(db, request),
         Command::Open {
@@ -191,62 +109,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             threads::initial_route(db, &task, session.as_deref())?;
             Ok(result)
         }
-        Command::Discuss {
-            target,
-            follow_up: _,
-            body,
-            session,
-            images,
-            ..
-        } => {
-            threads::validate_target(db, target)?;
-            let thread = format!("{key}-thread");
-            db.execute("INSERT INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,?2,?3,1,1,?4)",params![thread,target.key(),serde_json::to_string(target)?,session])?;
-            threads::initial_route(db, &thread, session.as_deref())?;
-            append_with_images(
-                db,
-                request,
-                &thread,
-                body,
-                images.as_deref().unwrap_or(&[]),
-                at,
-            )?;
-            Ok(json!({"thread":thread}))
-        }
-        Command::Context {
-            thread,
-            revision,
-            target,
-            reason,
-        } => threads::context(db, request, thread, *revision, target, reason, at),
-        Command::Hold { .. } => threads::hold(db, request, at),
-        Command::PlaceGoal { .. } => super::repositories::placement::place(db, request),
-        Command::Repository {
-            slug,
-            remote,
-            reason,
-        } => super::repositories::register(db, request, slug, remote, reason, at),
-        Command::Observe { .. } => super::readings::observe(db, request, at),
-        Command::Retract { .. } => super::readings::retract(db, request, at),
-        Command::EndReporter { .. } => super::readings::end_reporter(db, request, at),
-        Command::Amend { .. } => super::amendments::execute(db, request, at),
-        Command::Comment { .. } => super::promises::comment(db, request, at),
-        Command::Promise { .. }
-        | Command::ResolvePromise { .. }
-        | Command::RebindPromise { .. }
-        | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),
-        Command::ResolveReply {
-            thread,
-            source,
-            digest,
-            reason,
-        } => super::owed::resolve(db, request, thread, source, digest, reason),
         Command::Acknowledge {
             thread,
             comment,
             digest,
         } => {
-            if !session {
+            let registered = authority::registered(db, &request.actor);
+            if !generated::session_actor(&request.actor, registered) {
                 return Err("Only registered participants record delivery acknowledgements".into());
             }
             let exists: bool = db.query_row(
@@ -408,7 +277,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             super::worker::machines::retire::check_return(db, root, session, thread)?;
             threads::return_to_main(db, request)
         }
-        Command::ReturnThread { .. } => threads::return_to_main(db, request),
         Command::Assign {
             thread,
             generation,
@@ -425,10 +293,18 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 [thread],
                 |row| row.get(0),
             )?;
-            if !generated::assign_wins(*generation, u64::try_from(current)?) {
+            let current = u64::try_from(current)?;
+            if !generated::assign_wins(*generation, current) {
                 return Err("Assignment generation changed; read it again".into());
             }
-            if let Some(task) = threads::subject_task(db, thread)? {
+            if let (Some(true), Some(report), None) = (seat_ready, resume_report, resume_trigger) {
+                if *generation != current {
+                    return Err("The recovery route changed; read it again".into());
+                }
+                let worker = session.as_deref().ok_or("A recovery needs a worker")?;
+                take::assign_recovery(db, thread, worker, *expected, report)?;
+                take::check_pickup(db, thread)?;
+            } else if let Some(task) = threads::subject_task(db, thread)? {
                 if !generated::seat_assign_allowed(
                     seat_ready.unwrap_or(false),
                     task.state.phase == journal::generated::Phase::Ready,
@@ -479,18 +355,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("A non-task conversation has no task basis".into());
             }
             threads::route(db, thread, session.as_deref())?;
-            if resume_report.is_some() {
+            if resume_trigger.is_some() {
                 threads::initial_route(db, thread, session.as_deref())?;
             }
-            Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
+            Ok(json!({"thread":thread,"session":session,"generation":current + 1}))
         }
+        _ => commands::needs_above(),
     };
-    super::promises::mark_overdue(db, at)?;
-    let skip = match &request.command {
-        Command::Promise { .. } => Some(request.key.as_str()),
-        Command::RebindPromise { promise, .. } => Some(promise.as_str()),
-        _ => None,
-    };
-    super::promise_outcomes::close_matching_outcomes(db, at, skip)?;
-    dispatched
+    admitted.run(db, root, above)
 }

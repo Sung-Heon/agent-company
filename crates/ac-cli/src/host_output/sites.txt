@@ -1,7 +1,7 @@
 ac-agents/agents/account/agy.rs	status:7c410a96	quota probe screen parsed to account and usage values; stderr is discarded
 ac-agents/agents/account/shell.rs	ask_path:6f1f9fe7	only the PATH between fixed marks is used to find a CLI; stderr is discarded
 ac-agents/runner.rs	bounded:ae533c65 bounded_diagnostic_for:dd3847b5 bounded_mode:fcdfb63a bounded_nested:ca7cfe80 key_output:f64d3f8e remember:692ce3ae	the runners; errors pass runner_output_tests, kept output goes through HostFailure, other stderr is discarded
-ac-sessions/conversations/launcher.rs	build:f560b94c run:1bbace9a	local launcher; tool version compared, build failures shown in the invoking terminal
+ac-sessions/conversations/launcher.rs	build:b61abede run:1bbace9a	local launcher; tool version compared, build failures shown in the invoking terminal
 ac-delivery/delivery/hook/capability.rs	probe_escape:ce95095c	stdout compared with a fixed token into a bool in a host file
 ac-docs/docs/comments/node.rs	web_results:f5606232	local docs check; errors print in the invoking terminal
 ac-docs/docs/checkout.rs	git_output:1ea2a631	local docs check; committed text is measured
@@ -34,5 +34,5 @@ workspace/perf.rs	timings:2b80ecc7	tree and parent ids compared; result is numbe
 workspace/reply_command.rs	ask:f5754d8a conflict:506e6c98	test-only module declared by command_test.rs
 workspace/rule_changes.rs	output:61bef075	local rule-evidence command; git paths and samples are parsed, errors print in its own terminal and the server never runs it
 workspace/settings.rs	tailscale_fact:c12a12db	tailscale JSON parsed; mismatch printed by the local check command
-workspace/upgrade.rs	run:3901df82 systemctl:aead589c	local upgrade CLI; unit names parsed
+workspace/upgrade.rs	run:1ae28a25 systemctl:aead589c	local upgrade CLI; unit names parsed
 workspace/watch.rs	finish:7ae0f645	declared publication: a watch check prints one summary line that is its published reading

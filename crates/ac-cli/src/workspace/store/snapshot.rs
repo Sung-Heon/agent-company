@@ -150,7 +150,7 @@ fn project(
         &mains,
     );
     retro::actions::annotate(tx, &journal, &mut goals, &mains)?;
-    let wip = wip::view(tx, &goals)?;
+    let wip = wip::view(tx, goals.iter().filter(|g| !g.closed).count() as u64)?;
     let landing = landing::board::standing(tx, &journal)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
@@ -298,7 +298,7 @@ fn project(
             tx,
             &journal,
             possible_answers.clone(),
-            session,
+            (viewer, session),
             &whole,
             &every,
             detail,
@@ -333,7 +333,7 @@ fn project(
     )?;
     let terminal = speech.map(terminal::read).transpose()?;
     let reader = viewer.filter(|_| rows);
-    let recent = super::recent::read(tx, reader, &visible, &goals, (all_asked, &mains))?;
+    let recent = super::recent::read(tx, reader, &visible, &goals, all_asked)?;
     if let Some(history) = history.as_mut() {
         history.terminal = terminal;
     }
@@ -355,7 +355,7 @@ fn project(
             tx,
             &journal,
             possible_answers,
-            session,
+            (viewer, session),
             &whole,
             &every,
             detail,

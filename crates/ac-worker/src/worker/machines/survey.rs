@@ -11,11 +11,157 @@ use crate::{
 };
 use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 pub(in crate::worker) const LOCAL: &str = "worker-local.json";
 
 pub(in crate::worker) const PEERS: &str = "worker-peers.json";
+
+pub(in crate::worker) const LOCAL_OVERLORD: &str = "worker-local-overlord.json";
+
+pub(in crate::worker) const PEER_OVERLORD: &str = "worker-peers-overlord.json";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ServerReading {
+    #[serde(default)]
+    pub installed: Option<String>,
+    #[serde(default)]
+    pub running: Option<String>,
+    pub checked_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct LocalServer {
+    host: String,
+    #[serde(flatten)]
+    reading: ServerReading,
+}
+
+#[derive(Clone, Debug)]
+pub struct TerminalReading {
+    pub host: String,
+    pub fresh: bool,
+    pub installed: Option<String>,
+    pub running: Option<String>,
+    pub checked_at: u64,
+}
+
+fn valid_identity(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn local_store() -> Option<PathBuf> {
+    if let Some(store) = env::var_os("AC_STORE").filter(|value| !value.is_empty()) {
+        return Some(PathBuf::from(store));
+    }
+    let home = env::var_os("HOME")?;
+    Some(Path::new(&home).join(".local/share/agent-company"))
+}
+
+pub fn binary_overlord_source() -> Option<&'static str> {
+    let value = env!("AC_OVERLORD_SOURCE_HASH");
+    (!value.is_empty()).then_some(value)
+}
+
+pub(in crate::worker) fn installed_source(root: &Path) -> Option<String> {
+    if matches!(root.join("runtime").try_exists(), Ok(false)) {
+        return binary_overlord_source().map(str::to_owned);
+    }
+    let text = fs::read_to_string(root.join("runtime/current/overlord-source")).ok()?;
+    let value = text.trim();
+    valid_identity(value).then(|| value.to_owned())
+}
+
+fn running_source(base: &str) -> Option<String> {
+    overlord::terminal_source(base).filter(|value| valid_identity(value))
+}
+
+pub(in crate::worker) fn status(root: &Path, base: Option<&str>) -> ServerReading {
+    ServerReading {
+        installed: installed_source(root),
+        running: base.and_then(running_source),
+        checked_at: now_ms(),
+    }
+}
+
+pub fn server_source(base: Option<&str>) -> ServerReading {
+    ServerReading {
+        installed: local_store().and_then(|store| installed_source(&store)),
+        running: base.and_then(running_source),
+        checked_at: now_ms(),
+    }
+}
+
+pub(in crate::worker) fn known_host(root: &Path) -> Option<String> {
+    load::<(Survey, Vec<String>)>(root, LOCAL)
+        .map(|(survey, _)| survey.host)
+        .or_else(|| load::<LocalServer>(root, LOCAL_OVERLORD).map(|entry| entry.host))
+}
+
+pub(in crate::worker) fn write_local_server(
+    root: &Path,
+    host: &str,
+    reading: &ServerReading,
+) -> Option<()> {
+    let record = LocalServer {
+        host: host.to_owned(),
+        reading: reading.clone(),
+    };
+    let mut tmp = tempfile::NamedTempFile::new_in(root).ok()?;
+    serde_json::to_writer(&mut tmp, &record).ok()?;
+    tmp.persist(root.join(LOCAL_OVERLORD)).ok()?;
+    Some(())
+}
+
+fn peer_readings(root: &Path) -> BTreeMap<String, ServerReading> {
+    let rows: BTreeMap<String, serde_json::Value> = load(root, PEER_OVERLORD).unwrap_or_default();
+    rows.into_iter()
+        .map(|(name, row)| (name, serde_json::from_value(row).unwrap_or_default()))
+        .collect()
+}
+
+pub fn peer_source(root: &Path, name: &str, input: &str) -> Result<ServerReading> {
+    let now = now_ms();
+    let sample = serde_json::from_str::<ServerReading>(input)
+        .ok()
+        .filter(|row| row.checked_at <= now || rules::reading_fresh(row.checked_at, now, None))
+        .map(|mut reading| {
+            reading.installed = reading.installed.filter(|value| valid_identity(value));
+            reading.running = reading.running.filter(|value| valid_identity(value));
+            reading
+        });
+    if name.is_empty()
+        || load::<(Survey, Vec<String>)>(root, LOCAL).is_some_and(|(here, peers)| {
+            here.host == name || !peers.iter().any(|peer| peer == name)
+        })
+    {
+        return Err("Peer absent from the controller roster".into());
+    }
+    let mut peers = peer_readings(root);
+    if let Some(known) = peers.get(name)
+        && let Some(reading) = &sample
+        && known.checked_at >= reading.checked_at
+        && (known.checked_at <= now || rules::reading_fresh(known.checked_at, now, None))
+    {
+        return Ok(known.clone());
+    }
+    let reading = sample.unwrap_or(ServerReading {
+        checked_at: now,
+        ..ServerReading::default()
+    });
+    peers.insert(name.to_owned(), reading.clone());
+    let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+    serde_json::to_writer(&mut tmp, &peers)?;
+    tmp.persist(root.join(PEER_OVERLORD))?;
+    Ok(reading)
+}
 
 /// Whether AGENT starts only on a configured route: OpenCode runs the installation's free-first
 /// pair, and a peer without one would run its built-in Go default.
@@ -224,6 +370,50 @@ pub(in crate::worker) fn readings(
         remote.insert(name, survey);
     }
     (local.map(|v| v.0), remote)
+}
+
+fn terminal(host: String, now: u64, reading: ServerReading) -> TerminalReading {
+    TerminalReading {
+        host,
+        fresh: rules::reading_fresh(reading.checked_at, now, None),
+        installed: reading.installed.filter(|value| valid_identity(value)),
+        running: reading.running.filter(|value| valid_identity(value)),
+        checked_at: reading.checked_at,
+    }
+}
+
+pub fn terminal_readings(root: &Path, now: u64) -> Vec<TerminalReading> {
+    let local = load::<LocalServer>(root, LOCAL_OVERLORD);
+    let mut peers = peer_readings(root);
+    let (host, mut names): (_, BTreeSet<String>) = match load::<(Survey, Vec<String>)>(root, LOCAL)
+    {
+        Some((survey, roster)) => (Some(survey.host), roster.into_iter().collect()),
+        None => {
+            let imported: BTreeMap<String, serde_json::Value> =
+                load(root, PEERS).unwrap_or_default();
+            (
+                local.as_ref().map(|entry| entry.host.clone()),
+                imported.into_keys().chain(peers.keys().cloned()).collect(),
+            )
+        }
+    };
+    let mut rows = Vec::new();
+    if let Some(host) = host {
+        names.remove(&host);
+        let mut reading = local
+            .filter(|entry| entry.host == host)
+            .map(|entry| entry.reading)
+            .unwrap_or_default();
+        if reading.installed != installed_source(root) {
+            reading.installed = None;
+        }
+        rows.push(terminal(host, now, reading));
+    }
+    for name in names.into_iter().filter(|name| !name.is_empty()) {
+        let reading = peers.remove(&name).unwrap_or_default();
+        rows.push(terminal(name, now, reading));
+    }
+    rows
 }
 
 pub fn credits(store: Option<&Path>, cli: &str) -> Option<credit::Reading> {

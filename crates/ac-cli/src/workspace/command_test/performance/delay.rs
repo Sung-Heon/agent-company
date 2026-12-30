@@ -1,8 +1,13 @@
-use super::{Duration, Path, fs, until};
-use rustix::fs::{CWD, Mode, OFlags, mkfifoat, open};
+use super::{Command, Duration, Path, fs, until};
+use rustix::fs::{Mode, OFlags, open};
 
 pub(super) fn prepare(marker: &Path) {
-    mkfifoat(CWD, marker, Mode::RUSR | Mode::WUSR).unwrap();
+    let status = Command::new("mkfifo")
+        .args(["-m", "600"])
+        .arg(marker)
+        .status()
+        .unwrap();
+    assert!(status.success(), "mkfifo failed for {marker:?} ({status})");
 }
 
 pub(super) fn snapshots(marker: &Path, child: &mut std::process::Child, delays: &[Duration]) {

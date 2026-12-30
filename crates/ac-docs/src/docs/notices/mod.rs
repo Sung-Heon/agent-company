@@ -48,9 +48,11 @@ pub fn run(args: &[String], usage: &str) -> Result<bool, String> {
     }
     let root = match dir {
         Some(path) => path,
-        None if Path::new("src/notices.json").is_file() => PathBuf::from("src"),
-        None if Path::new("web/src/notices.json").is_file() => PathBuf::from("web/src"),
-        None => return Err("cannot find src/notices.json; pass the web/src directory".into()),
+        None if Path::new("src/shared/notices.json").is_file() => PathBuf::from("src"),
+        None if Path::new("web/src/shared/notices.json").is_file() => PathBuf::from("web/src"),
+        None => {
+            return Err("cannot find src/shared/notices.json; pass the web/src directory".into());
+        }
     };
     let audit = audit_workspace(&root).map_err(|error| error.to_string())?;
     if list {

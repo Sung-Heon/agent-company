@@ -33,6 +33,8 @@ pub struct Pane {
 #[derive(Deserialize)]
 struct Sessions {
     sessions: Vec<Pane>,
+    #[serde(default)]
+    source: Value,
 }
 
 fn agent(seconds: u64) -> ureq::Agent {
@@ -57,6 +59,14 @@ fn read<T: serde::de::DeserializeOwned>(base: &str, path: &str) -> Result<T> {
 
 pub fn sessions(base: &str) -> Result<Vec<Pane>> {
     Ok(read::<Sessions>(base, "sessions?watcher=1")?.sessions)
+}
+
+pub fn terminal_source(base: &str) -> Option<String> {
+    read::<Sessions>(base, "sessions?watcher=1")
+        .ok()?
+        .source
+        .as_str()
+        .map(str::to_owned)
 }
 
 pub fn screen(base: &str, pane: &str) -> Result<String> {
@@ -111,8 +121,10 @@ pub fn host(base: &str) -> Result<String> {
 pub struct Roster {
     pub local: String,
     pub peers: BTreeMap<String, String>,
+    pub incomplete: bool,
 }
 
+#[rustfmt::skip]
 pub fn roster(base: &str) -> Result<Roster> {
     #[derive(Deserialize)]
     struct Listing {
@@ -130,26 +142,32 @@ pub fn roster(base: &str) -> Result<Roster> {
     if local.trim().is_empty() {
         return Err("overlord named no host".into());
     }
-    let mut peers = BTreeMap::new();
+    let (mut peers, mut incomplete) = (BTreeMap::new(), false);
     for Peer { name, url } in listing.peers {
-        if name == local || name.trim().is_empty() {
+        if name == local {
             continue;
         }
-        // Keep conflicts empty until the scan ends so a third entry cannot revive one.
+        if name.trim().is_empty() {
+            incomplete = true;
+            continue;
+        }
+        incomplete |= url.trim().is_empty();
         let route = peers.entry(name).or_insert_with(|| url.clone());
         if *route != url {
             route.clear();
+            incomplete = true;
         }
     }
     peers.retain(|_, url| !url.trim().is_empty());
-    Ok(Roster { local, peers })
+    Ok(Roster { local, peers, incomplete })
 }
 
-pub fn hosts(base: &str) -> Result<Vec<(String, String)>> {
-    let Roster { local, peers } = roster(base)?;
-    Ok(std::iter::once((local, base.to_owned()))
+#[rustfmt::skip]
+pub fn hosts(base: &str) -> Result<(Vec<(String, String)>, bool)> {
+    let Roster { local, peers, incomplete } = roster(base)?;
+    Ok((std::iter::once((local, base.to_owned()))
         .chain(peers)
-        .collect())
+        .collect(), incomplete))
 }
 
 /// An answer from overlord, or its refusal.
@@ -183,6 +201,10 @@ fn unheard(error: &(dyn std::error::Error + 'static)) -> bool {
     matches!(error.downcast_ref(), Some(ureq::Error::Io(io)) if io.kind() == std::io::ErrorKind::ConnectionRefused)
 }
 
+fn when_idle(pane: &str, session: &str, id: &str) -> Value {
+    json!({"pane":pane,"id":id,"expect_session_id":session,"expect_idle":true})
+}
+
 pub fn exit_key(
     base: &str,
     pane: &str,
@@ -190,13 +212,9 @@ pub fn exit_key(
     id: &str,
     key: &str,
 ) -> Result<Option<String>> {
-    Ok(post(
-        base,
-        "keys",
-        json!({"pane":pane,"key":key,"id":id,
-        "expect_session_id":session,"expect_idle":true}),
-    )?
-    .err())
+    let mut body = when_idle(pane, session, id);
+    body["key"] = json!(key);
+    Ok(post(base, "keys", body)?.err())
 }
 
 pub fn keys(
@@ -206,11 +224,12 @@ pub fn keys(
     id: &str,
     text: &str,
 ) -> Result<Option<String>> {
-    let mut body = json!({"pane":pane,"text":text,"submit":true,"id":id});
-    if let Some(session) = session {
-        body["expect_session_id"] = json!(session);
-        body["expect_idle"] = json!(true);
-    }
+    let mut body = match session {
+        Some(session) => when_idle(pane, session, id),
+        None => json!({"pane":pane,"id":id}),
+    };
+    body["text"] = json!(text);
+    body["submit"] = json!(true);
     Ok(post(base, "keys", body)?.err())
 }
 
@@ -223,8 +242,9 @@ pub(super) fn deliver(
     id: &str,
     text: &str,
 ) -> Result<Option<Refused>> {
-    let mut body = json!({"pane":pane.pane,"text":text,"submit":true,"id":id,
-        "expect_session_id":session,"expect_idle":true});
+    let mut body = when_idle(&pane.pane, session, id);
+    body["text"] = json!(text);
+    body["submit"] = json!(true);
     if pane.delivery.as_deref() == Some("prompt") {
         body["delivery"] = json!(true);
     }
@@ -261,10 +281,12 @@ pub fn switch_and_resume(
 ) -> Result<Option<String>> {
     let (provider, model) = request.model;
     let (restore_provider, restore_model) = request.restore;
-    let body = json!({"pane":pane,"text":request.text,"submit":true,"id":request.id,
-        "expect_session_id":request.session,"expect_idle":true,"delivery":true,
-        "model":{"providerID":provider,"id":model},
-        "restore_model":{"providerID":restore_provider,"id":restore_model}});
+    let mut body = when_idle(pane, request.session, request.id);
+    body["text"] = json!(request.text);
+    body["submit"] = json!(true);
+    body["delivery"] = json!(true);
+    body["model"] = json!({"providerID":provider,"id":model});
+    body["restore_model"] = json!({"providerID":restore_provider,"id":restore_model});
     Ok(post(base, "keys", body)?.err())
 }
 

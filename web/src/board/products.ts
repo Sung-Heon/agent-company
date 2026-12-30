@@ -1,4 +1,4 @@
-import { acceptedRanks, additionalWait, placeIn, settled, tallyOf, type Place } from '../board.generated.ts';
+import { acceptedRanks, additionalWait, placeIn, settled, tallyOf, type Place } from './board.generated.ts';
 import { actorName, productOfThread, workOf } from '../threads/threads.ts';
 import type { Goal, BoardState } from './board.ts';
 

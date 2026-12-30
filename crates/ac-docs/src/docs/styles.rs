@@ -14,7 +14,7 @@ pub(super) fn check() -> Result<bool, Box<dyn std::error::Error>> {
 }
 
 fn failures(styles: &[Style]) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let shared = "src/tokens.css";
+    let shared = "src/shared/tokens.css";
     let tokens: HashSet<_> = styles
         .iter()
         .filter(|s| s.0 == shared && s.3.starts_with("--"))
@@ -72,7 +72,8 @@ fn style_rows_match_the_shared_token_rules() {
     let row = |name: &str, value: Option<&str>, inline: bool| {
         serde_json::json!(["src/A.svelte", 1, name, name, value, inline])
     };
-    let token = |name: &str| serde_json::json!(["src/tokens.css", 1, name, name, "0", false]);
+    let token =
+        |name: &str| serde_json::json!(["src/shared/tokens.css", 1, name, name, "0", false]);
     let mut rows = vec![token("--bg"), token("--g1"), token("--width-rail")];
     let refused = [
         row("width", None, false),

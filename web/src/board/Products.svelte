@@ -4,7 +4,7 @@
   import { isSettled, type BoardState } from './board.ts';
   import { stamp, inside } from '../shared/basics.ts';
   import { goalOutcomeLabel } from '../journal/outcome.ts';
-  import { latestShown, moreShown, productDetail } from '../board.generated.ts';
+  import { latestShown, moreShown, productDetail } from './board.generated.ts';
   import { products, type Placed, type Product } from './products.ts';
   let { data, root, open, zoom, enter, repo = '' }: { repo?: string; data: BoardState; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void } = $props();
   const shown = $derived(products(data).filter(p => !repo || p.slug === repo));

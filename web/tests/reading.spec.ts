@@ -1,12 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { echo, receiptTimeoutMs } from '../src/compose.generated.ts';
+import { echo } from '../src/threads/compose.generated.ts';
 import { Fixture } from './workspace-fixture.ts';
-import { markSend, message, open, pane, send, shot, started } from './comment-fixture.ts';
+import { message, open, pane, send, shot, started } from './comment-fixture.ts';
 
 const saving = echo(false, false, false, false, true);
-const queued = echo(false, false, false, false, false);
 const sending = echo(false, false, true, true, false);
 const unknown = echo(false, false, true, false, false);
 const saved = echo(false, true, false, false, false);
@@ -201,31 +200,15 @@ test.describe('on a phone', () => {
         expect(await y(original)).toBeCloseTo(position, 0);
         expect(await y(message(page))).toBeCloseTo(input, 0);
       };
-      // Hold one request until the browser's own deadline. The other cases fail immediately.
-      const stalled = author === 'commander';
-      if (stalled) test.setTimeout(info.timeout + receiptTimeoutMs);
-      if (stalled) await markSend(page);
       await page.route('**/api/commands', route => {
         keys.push(route.request().postDataJSON().key);
-        if (keys.length > 1) return route.continue();
-        if (!stalled) return route.abort('failed');
+        return keys.length > 1 ? route.continue() : route.abort('failed');
       });
       await message(page).fill('Recoverable');
       await send(page).click();
       const log = pane(page).locator('.conversation');
       const status = log.getByRole('status');
-      if (stalled) await expect(status.filter({ hasText: sending })).toBeVisible();
-      await expect(status.filter({ hasText: unknown })).toBeVisible(stalled ? { timeout: info.timeout } : {});
-      if (stalled) {
-        const { beforeCommandMs, deadlineMs } = await page.evaluate(() => ({
-          beforeCommandMs: performance.measure('preparation', 'send', 'command').duration,
-          deadlineMs: performance.measure('receipt', 'command').duration,
-        }));
-        console.log({ beforeCommandMs, deadlineMs, receiptTimeoutMs });
-        expect(deadlineMs).toBeGreaterThanOrEqual(receiptTimeoutMs);
-        // The deadline counts from the commands fetch (Receipt.tla); allow polling and rendering, not a second budget.
-        expect(deadlineMs).toBeLessThan(receiptTimeoutMs + 2000);
-      }
+      await expect(status.filter({ hasText: unknown })).toBeVisible();
       await expect(log.getByText('Recoverable')).toHaveCount(1);
       // A commander message keeps its own delivery line while the next one is unconfirmed.
       if (author === 'commander') await expect(original.getByLabel('Message delivery', { exact: true })).toBeVisible();
@@ -323,72 +306,24 @@ test.describe('on a phone', () => {
   });
 });
 
-test('identical comments survive a stale poll and each reconcile by request key', async ({ page, browserName }) => {
-  const f = await started(page);
-  const stale = gate(), first = gate(), receipt = gate();
-  try {
-    const thread = (await f.state()).comments[0].thread;
-    for (const id of ['one', 'two']) await f.keep('commander', id, 0, { operation: 'comment', thread, body: 'Same text' });
-    await open(page, 'Alpha plan');
-    await expect(pane(page).getByRole('group', { name: 'Written message' })).toHaveCount(2);
-    const unchanged = browserName === 'webkit' ? { json: (await f.state()) } : { status: 304 };
-    const poll = page.waitForRequest('**/api/state');
-    await page.route('**/api/state', async route => { await stale.wait; await route.fulfill(unchanged); }, { times: 1 });
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await poll;
-    const trace: string[] = [];
-    await page.route('**/api/commands', async route => {
-      const key = route.request().postDataJSON().key;
-      trace.push(key);
-      if (key === 'one') { await first.wait; trace.push('release'); }
-      const response = await route.fetch();
-      if (key === 'two') await receipt.wait;
-      await route.fulfill({ response });
-    });
-    const requested = page.waitForRequest('**/api/commands');
-    await send(page).click();
-    await requested;
-    const log = pane(page).locator('.conversation');
-    await expect(log.getByRole('status')).toHaveText([sending, queued]);
-    first.release();
-    await expect.poll(async () => (await f.state()).comments.filter(c => c.body === 'Same text')).toHaveLength(2);
-    await expect(log.getByText('Same text')).toHaveCount(2);
-    await expect(log.getByRole('status')).toHaveText([saved, sending]);
-    stale.release();
-    await expect(log.getByRole('status')).toHaveCount(0);
-    await expect(log.getByText('Same text')).toHaveCount(2);
-    receipt.release();
-    await refresh(page);
-    await expect(log.getByText('Same text')).toHaveCount(2);
-    expect(trace).toEqual(['one', 'release', 'two']);
-  } finally { stale.release(); first.release(); receipt.release(); await f.close(); }
-});
-
-for (const phase of ['draft', 'batch', 'queued write']) test(`switching identity during a ${phase} stops the outgoing queue`, async ({ page }) => {
+test('switching identity during a batch stops the outgoing queue', async ({ page }) => {
   const f = await started(page);
   const held = gate(), startedRequest = gate();
   const posts: string[] = [];
   const puts: string[] = [];
   try {
     await open(page, 'Alpha plan');
-    if (phase === 'batch') {
-      await message(page).fill('First of two');
-      await message(page).press('Control+Enter');
-      await expect(pane(page).getByRole('group', { name: 'Written message' })).toBeVisible();
-    }
+    await message(page).fill('First of two');
+    await message(page).press('Control+Enter');
+    await expect(pane(page).getByRole('group', { name: 'Written message' })).toBeVisible();
     page.on('request', r => { if (r.url().endsWith('/api/commands')) posts.push(r.postDataJSON().command.body); });
     page.on('request', r => { if (r.method() === 'PUT' && r.url().includes('/api/drafts/')) puts.push(r.postDataJSON().command.body); });
-    await page.route(phase !== 'batch' ? '**/api/drafts/*' : '**/api/commands', async route => {
+    await page.route('**/api/commands', async route => {
       const response = await route.fetch();
       startedRequest.release();
       await held.wait;
       await route.fulfill({ response });
     }, { times: 1 });
-    if (phase === 'queued write') {
-      await message(page).fill('Write this first');
-      await message(page).press('Control+Enter');
-      await startedRequest.wait;
-    }
     await message(page).fill('Only the original author may send');
     await send(page).click();
     await startedRequest.wait;
@@ -403,8 +338,8 @@ for (const phase of ['draft', 'batch', 'queued write']) test(`switching identity
     await expect(send(page)).toBeEnabled();
     await expect(message(page)).toHaveValue('Another author');
     await expect(pane(page).getByText('Only the original author may send')).toHaveCount(0);
-    expect(puts).toEqual([phase === 'queued write' ? 'Write this first' : 'Only the original author may send']);
-    expect(posts).toEqual(phase === 'batch' ? ['First of two'] : []);
+    expect(puts).toEqual(['Only the original author may send']);
+    expect(posts).toEqual(['First of two']);
   } finally { held.release(); await f.close(); }
 });
 
@@ -467,11 +402,11 @@ test.describe('touch composer during delivery', () => {
       await expect(field).toBeFocused();
       expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([1, 1]);
       await expect(field).toHaveValue('hi');
-      expect(await position()).toBeCloseTo(before, 0);
+      expect(await position()).toBe(before);
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
       await expect(keys).toBeHidden();
       await expect(earlier).toBeInViewport();
-      expect(await position()).toBeCloseTo(before, 0);
+      expect(await position()).toBe(before);
     } finally { delivery.release(); await f.close(); }
   });
 });

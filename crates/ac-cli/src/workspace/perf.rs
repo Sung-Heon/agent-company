@@ -1,6 +1,7 @@
 //! Installed state-build samples with optional timings for the same Git tree.
 
 use super::{Result, landing::manual::Ci, store::Phase, types::Level};
+use ac_agents::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use std::{
@@ -154,7 +155,7 @@ pub(super) fn installed_rev(store: &Path) -> Option<String> {
     if rev.is_empty() { None } else { Some(rev) }
 }
 
-fn acquire_lock(lock: &Path) -> Result<fs::File> {
+fn acquire_lock(lock: &Path) -> Result<FileLock> {
     // The lock file is never unlinked: concurrent writers must lock the same inode.
     // An OS lock already releases when its owner exits; bounded retry handles contention.
     for attempt in 0..20 {
@@ -163,10 +164,9 @@ fn acquire_lock(lock: &Path) -> Result<fs::File> {
             .write(true)
             .truncate(false)
             .open(lock)?;
-        if file.try_lock().is_ok() {
-            return Ok(file);
+        if let Ok(lock) = FileLock::attempt(file) {
+            return Ok(lock);
         }
-        let _ = file;
         if attempt < 19 {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }

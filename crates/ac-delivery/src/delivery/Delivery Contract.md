@@ -2,7 +2,8 @@ Delivery sends a conversation's unread input once to the pane that runs the assi
 For an idle OpenCode session whose pane advertises `delivery: "prompt"`, Overlord posts the same text as an idempotent queued prompt to that session's private server without typing.
 A readable non-standalone process is `none`; failed or incomplete discovery is `unknown`.
 All other delivery uses guarded tmux typing.
-A missing pane (`unmatched`) is recorded as a receiver observation, and does not by itself report running work as stopped.
+A missing pane (`unmatched`) is recorded as a receiver observation, and does not by itself report running work as stopped. A session that has authored a comment or held a grant or commission seat, with no live commission holder, active grant (a work grant on an accepted or cancelled task is inactive), live connection or unfinished assigned task (non-task threads alone do not keep it open), records one `unmatched` observation carrying its sorted pending message IDs and digests as `missed` once a second independent host observation after Overlord's 800 ms scan cache confirms the same targets, ended state, and same complete roster without a matching pane or a pane that could be it with an approximate or missing session ID (`unanswered` stays unknown and keeps its host error), then leaves selection without probing or writing a hook marker until its missed messages change or active authority returns; pending rows and acknowledgements remain untouched so no reader is written on its behalf.
+The final check of the ended state and pending versions shares the write transaction with the observation.
 
 It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation.
 Acknowledgements identify the actual recipient, and reading an answer as a worker leaves the main route independent.
@@ -228,19 +229,21 @@ It names no delivery, so a message that holds the reminder and nothing else is r
 
 ## Terminal words
 
-What each main heard in its terminal while it held the role is copied, with the closing replies, into one conversation for each main as ordinary commander messages and answers.
+What each main heard in its terminal while it held the role is copied, with the closing replies, into its own conversation (`terminal-word-*`) as an ordinary commander message and answer.
+A reply to an utterance already stored before this change stays in that utterance's existing conversation (`terminal-thread-*`).
 A tenure is read until a day after it ended, because its last words can arrive after the role moved; words said before or after a tenure are not copied.
 Words that no reply follows are delivered to the next main; what follows is decided by when it was said, never by when it was copied.
 The server copies them on its own two-second pass, adding only what the conversation lacks; a screen read neither writes them nor waits for the log.
 A large log that grew is read whole again only when its new part holds a person's words or a finished answer, or is too long to look through; until then its state reads unverified.
-A reply answers the message whose turn it closed.
+A reply answers the message whose turn it closed; an earlier utterance in the same session that a later terminal reply follows is also cleared from unanswered delivery and Recent, without showing the later reply as its own answer.
 The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief and the home's open requests.
 Main promises against one by naming its comment from `ac workspace show`.
 An answer copied this way starts read, because the commander saw it in the terminal.
 
 A conversation without a task is finished when it has no owed reply, open question or open promise; terminal words count as owed until someone replies after them.
-Recent folds a finished conversation once its answers are read, and the whiteboard keeps it open.
-The current main's terminal conversation never folds: it stays one row, placed by its newest words, and earlier words open from it.
+Recent folds a finished conversation once its answers are read, and an answered terminal utterance folds the same way; an unanswered one stays open.
+A per-utterance terminal thread (`terminal-word-*`) is omitted from the `other` whiteboard (and from scoped `other` reads) unless selected, assigned to a goal, or holding an open question, raised frame, publication or attention mark.
+Older utterances stored together in `terminal-thread-*` remain readable without migration and stay grouped in Recent while that conversation has more than one message.
 Recent reads the newest 50 terminal words apart from the newest 50 written on the page.
 
 ### A connected terminal

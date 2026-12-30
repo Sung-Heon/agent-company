@@ -1,6 +1,6 @@
 <script lang="ts">
   import themeInit from '../../static/theme-init.js?url&no-inline';
-  import '../tokens.css';
+  import '../shared/tokens.css';
   import { onMount } from 'svelte';
   onMount(() => {
     const device = matchMedia('(prefers-color-scheme: light)');

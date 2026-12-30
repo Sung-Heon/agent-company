@@ -129,7 +129,7 @@ fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -
 
 #[path = "owed_messages.rs"]
 mod messages;
-use messages::MESSAGES;
+pub(super) use messages::MESSAGES;
 
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     owed(db, None, true, false)
@@ -284,7 +284,7 @@ pub(crate) fn answer(
     Ok(())
 }
 
-pub fn resolve(
+pub(crate) fn resolve(
     db: &Connection,
     request: &Request,
     thread: &str,

@@ -1,4 +1,5 @@
 use super::{Workspace, success};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
@@ -317,7 +318,7 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
         .write(true)
         .open(w.store.join("controller.lock"))
         .unwrap();
-    lock.try_lock().unwrap();
+    let lock = FileLock::attempt(lock).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "serve"])
         .arg(&w.store)
@@ -339,8 +340,7 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
         .output()
         .unwrap();
     assert!(!output.status.success());
-    // Another test can fork with a copy of the file descriptor before exec.
-    lock.unlock().unwrap();
+    drop(lock);
     success(apply(&w));
     w.start();
     assert!(

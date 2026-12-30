@@ -1,4 +1,5 @@
 use super::*;
+use ac_agents::file_lock::FileLock;
 use std::{fs, os::unix::fs::symlink};
 
 const XTASK: &str = concat!(
@@ -94,11 +95,7 @@ fn a_second_upgrade_waits_for_the_first_then_stages_without_replacing_worker_mod
     let mut install = fixture(w.directory.path());
     fs::create_dir_all(w.store.join("runtime")).unwrap();
     let running = fs::File::create(w.store.join("runtime/upgrade.lock")).unwrap();
-    rustix::fs::flock(
-        &running,
-        rustix::fs::FlockOperation::NonBlockingLockExclusive,
-    )
-    .unwrap();
+    let running = FileLock::attempt(running).unwrap();
     let pending = w.store.join("runtime/upgrade-pending");
     fs::write(&pending, "2026-12-21T02:38:00Z running-upgrade\n").unwrap();
     let refused = install.env("OUTCOME", "success").output().unwrap();

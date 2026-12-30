@@ -1,3 +1,4 @@
+use ac_agents::file_lock::FileLock;
 use generated::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -11,6 +12,7 @@ mod cache;
 pub mod generated;
 pub mod git;
 mod moved;
+mod preserve;
 mod settings;
 mod trust;
 
@@ -96,11 +98,9 @@ fn new_inventory() -> Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn lock(root: &Path) -> Result<fs::File> {
+fn lock(root: &Path) -> Result<FileLock> {
     fs::create_dir_all(root)?;
-    let file = fs::File::create(root.join("lock"))?;
-    file.lock()?;
-    Ok(file)
+    Ok(FileLock::wait(fs::File::create(root.join("lock"))?)?)
 }
 
 fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
@@ -145,11 +145,6 @@ fn tracked_worker_commit(repository: &Path, commit: &str) -> Result<bool> {
         &["ls-tree", "--full-tree", commit, "--", ".worker"],
     )?;
     Ok(!out.is_empty())
-}
-
-fn tree_has_tracked_worker(tree: &Path) -> Result<bool> {
-    let out = git(tree, &["ls-files", "--", ".worker"])?;
-    Ok(!String::from_utf8_lossy(&out).trim().is_empty())
 }
 
 fn prepare(
@@ -284,39 +279,60 @@ fn current(state: &mut State, (number, generation): (usize, u64)) -> Result<&mut
 }
 
 pub fn release(token: &str, discard: bool) -> Result<Value> {
+    finish(token, discard, None).map(|(receipt, _)| receipt)
+}
+
+pub fn release_preserving(token: &str, name: &str) -> Result<Option<String>> {
+    finish(token, false, Some(name)).map(|(_, saved)| saved)
+}
+
+fn finish(token: &str, discard: bool, save: Option<&str>) -> Result<(Value, Option<String>)> {
     let claim @ (number, _) = parse_token(token).ok_or("TOKEN is the token that claim returned")?;
     let root = root()?;
     locked(&root, |state| {
         let slot = current(state, claim)?;
         let directory = root.join(number.to_string());
         let tree = directory.join("tree");
+        let mut saved = None;
         if !discard {
-            let (changes, loose) = uncommitted(&tree)
-                .and_then(|changes| Ok((changes, unreferenced(&tree)?)))
-                .map_err(|error| {
-                    format!("{error}\nPass --discard to release the slot as it is.")
-                })?;
-            if !generated::releasable(!changes.is_empty(), loose, discard) {
-                let shown: Vec<_> = changes.lines().take(10).collect();
-                return Err(format!(
-                    "{} holds work that exists nowhere else{}{}\nCommit it to a branch, or pass --discard.",
-                    tree.display(),
-                    if loose { ": its commits are on no branch" } else { "" },
-                    if shown.is_empty() { String::new() } else { format!(":\n{}", shown.join("\n")) },
-                )
-                .into());
+            loop {
+                let (changes, loose) = uncommitted(&tree)
+                    .and_then(|changes| Ok((changes, unreferenced(&tree)?)))
+                    .map_err(|error| {
+                        format!("{error}\nPass --discard to release the slot as it is.")
+                    })?;
+                if generated::releasable(!changes.is_empty(), loose, discard) {
+                    break;
+                }
+                if let Some(name) = save
+                    && saved.is_none()
+                {
+                    saved = Some(preserve::preserve(&tree, name)?);
+                } else {
+                    let shown: Vec<_> = changes.lines().take(10).collect();
+                    return Err(format!(
+                        "{} holds work that exists nowhere else{}{}\nCommit it to a branch, or pass --discard.",
+                        tree.display(),
+                        if loose { ": its commits are on no branch" } else { "" },
+                        if shown.is_empty() { String::new() } else { format!(":\n{}", shown.join("\n")) },
+                    )
+                    .into());
+                }
             }
         }
         let _ = git(&tree, &["checkout", "--detach"]);
         empty(&directory.join("scratch"))?;
         let (megabytes, trimmed) = cache::trim(&directory, &tree)?;
         // Leave tracked or unreadable metadata alone. Preparation checks cleanup before reuse.
-        let tracked = tree.exists() && tree_has_tracked_worker(&tree).unwrap_or(true);
+        let tracked = tree.exists() && git::tree_has_tracked_worker(&tree).unwrap_or(true);
         if !tracked {
             let _ = fs::remove_dir_all(tree.join(".worker"));
         }
         slot.holder = None;
-        Ok(json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}))
+        Ok((
+            json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}),
+            saved,
+        ))
     })
 }
 

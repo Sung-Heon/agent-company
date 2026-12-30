@@ -1,5 +1,6 @@
-use super::{super::Workspace, EXPIRE, OWN, begun, pane, receiver, say, sql, until};
+use super::{super::Workspace, EXPIRE, OWN, begun, pane, receiver, say, sql, until, wait_receiver};
 use crate::hook_run::{check_warning, feed, hook, hook_for, hook_in, quiet, said, warned};
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::process::Command;
 
@@ -47,7 +48,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), named);
     let noted = |w: &Workspace, note: &str| {
         let off = format!("working · Mid-turn channel is off: {note}");
-        super::wait_receiver(w, "busy", Some(&off));
+        super::wait_receiver(w, "worker-a", "busy", Some(&off));
     };
     noted(&w, "this session's hook has not claimed yet");
     for name in ["PostToolBatch", "Stop"] {
@@ -142,6 +143,25 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
         rest.contains("message b2:") && rest.contains(pointed),
         "{rest}"
     );
+    assert_eq!(stand.posts(200).len(), 1);
+
+    say(&w, "worker-a", &thread, "authored");
+    let side_id = side.as_str().unwrap();
+    for task in [side_id, thread.as_str()] {
+        w.apply(
+            &format!("cancel-{task}"),
+            "commander",
+            json!({"operation":"cancel","task":task,"expected":w.basis_for(task),"reason":"Done"}),
+        );
+    }
+    let note = w.apply("continue-while-working","commander",json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"keep going","session":"worker-a"}));
+    let read = wait_receiver(&w, "worker-a", "busy", Some("working"));
+    assert!(marker.exists(), "LIVE hook marker missing, state={read}");
+    let pending = w.show()["delivery"]["pending"].to_string();
+    assert!(pending.contains(note["result"]["thread"].as_str().unwrap()));
+    sql(&w, EXPIRE);
+    assert!(handed(&w).contains("keep going"), "missing live input");
+    quiet(&w, "Stop", json!({}), "the live input is not repeated");
     assert_eq!(stand.posts(200).len(), 1);
 
     say(&w, "commander", &thread, "last");
@@ -260,7 +280,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     assert_eq!(spoken("Stop", json!({"stop_hook_active":true})), "");
     say(&w, "commander", &thread, "another");
     let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
-    file.lock().unwrap();
+    let file = FileLock::wait(file).unwrap();
     assert_eq!(said(pre()), "", "a concurrent reminder is in progress");
     drop(file);
     assert_eq!(serde_json::from_str::<Value>(&said(pre())).unwrap(), notice);

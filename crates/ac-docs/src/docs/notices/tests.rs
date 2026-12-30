@@ -104,12 +104,12 @@ fn notice_text_roles_and_unknown_ids_outside_notice_are_rejected() {
     );
     single(
         "<Notice id=\"unknown\">Nope</Notice>",
-        "is not in src/notices.json",
+        "is not in src/shared/notices.json",
     );
     single("<Notice>Nope</Notice>", "<Notice> needs a static id");
     single(
         "<span data-notice=\"missing\">Nope</span>",
-        "data-notice=\"missing\" is not in src/notices.json",
+        "data-notice=\"missing\" is not in src/shared/notices.json",
     );
     single(
         "<p>{`${problem}`}</p>",

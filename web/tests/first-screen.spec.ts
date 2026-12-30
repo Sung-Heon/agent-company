@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { expectState, Fixture, recordState, wake } from './workspace-fixture.ts';
+import { expectState, Fixture, recordState, wake, watchState } from './workspace-fixture.ts';
 
 const handset = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
@@ -180,9 +180,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     const ownReport = await report(own);
 
     // The phone's first read stays light: no full board request, yet each goal's pulse is there.
-    // Leave the previous full-board document and its polling before arming this measurement.
-    await page.goto('about:blank');
-    const views = recordState(page);
+    const views = await recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(rest).toBeVisible();
@@ -217,7 +215,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await expect(big.locator('[data-turn]')).toHaveCount(7);
       await expect(big.locator('[data-turn]').nth(3)).toContainText(/^ReadyObserve the journey.*\d+m$/);
       await expect(big).toContainText('1 cancelled');
-      expect(await big.locator('[data-count]').allInnerTexts()).toEqual(p.viewportSize()!.width < 900 ? ['0in progress', '4ready', '3waiting'] : ['0', '4', '3']);
+      expect(await big.locator('[data-count]:visible').allInnerTexts()).toEqual(p.viewportSize()!.width < 900 ? ['4ready', '3waiting'] : ['0', '4', '3']);
       for (const task of [own, ...late]) expect(await p.locator(`main [data-turn="${task}"]`).count()).toBeLessThanOrEqual(1);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', new RegExp(`/ac/mission(:|%3A)${large}$`));
       await big.getByRole('link', { name: 'First use works' }).click();
@@ -244,7 +242,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
         const desk = p.viewportSize()!.width > 900, reports = initial.slice(1);
         const expected = pending ? [...desk ? [affected, pickup] : [], ...reports.slice(1), ...late.slice(0, desk ? 3 : 2)] : [...reports, pickup, ...desk ? late : []];
         await expect.poll(() => card.locator('[data-turn]').evaluateAll(rows => rows.map(row => row.getAttribute('data-turn')))).toEqual(expected);
-        expect((await card.locator('[data-count]').allInnerTexts()).map(parseFloat)).toEqual(pending ? [0, 2, 0, 3, 2] : [0, 4, 3]);
+        expect((await card.locator('[data-count]').allTextContents()).map(parseFloat)).toEqual(pending ? [0, 2, 0, 3, 2] : [0, 4, 3]);
         await expect(card.getByText(/\d+ more on the goal board/)).toHaveText(expected.length < 7 ? [`${7 - expected.length} more on the goal board`] : []);
         await expect(p.locator('main').getByText('Which part should go first?')).toHaveCount(pending ? 1 : 0);
         await expect(p.locator('[data-decision]', { hasText: 'Which part should go first?' })).toHaveCount(pending ? 1 : 0);
@@ -403,15 +401,14 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     await f.apply('commander', { operation: 'revoke_commission', commission: (await f.state()).commissions[0].id, reason: 'Rotate main.' });
 
     // Phone, first read: no full board is asked for, and each goal's pulse is already there.
-    await page.goto('about:blank');
-    const views = recordState(page);
+    const views = await recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(goals.locator(`[data-goal="${goal}"] [data-turn]`)).toContainText(/^Waiting/);
-    await expect(goals.locator(`[data-goal="${goal}"]`)).toContainText('Nothing accepted yet');
+    await expect(goals.locator(`[data-goal="${goal}"]`)).not.toContainText('Nothing accepted yet');
     const counts = (mission: string) => goals.locator(`[data-goal="${mission}"] [data-count]:visible`);
-    await expect(counts(goal)).toHaveText(['0in progress', '0ready', '1waiting']);
-    await expect(counts(quiet)).toHaveText(['0in progress', '1ready', '0waiting']);
+    await expect(counts(goal)).toHaveText(['1waiting']);
+    await expect(counts(quiet)).toHaveText(['1ready']);
     await expect(goals.locator(`[data-goal="${goal}"] button.counts`)).toHaveAttribute('aria-expanded', 'false');
     await goals.locator(`[data-goal="${goal}"] button.counts`).click();
     const row = goals.locator(`[data-turn="${judged}"]`);
@@ -575,7 +572,6 @@ test('phone home shows decisions, promises, blocked work and goals by default an
   } finally { await context.close(); await f.close(); }
 });
 
-type ScopedRead = { view: string; scope: string; refresh: string; known: boolean; status: number };
 
 async function scopedGoal(f: Fixture, page: Page) {
   const thread = await f.say(page, 'Make first use work without my help.');
@@ -617,8 +613,7 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     expect(await stateBytes(page, f, { 'AC-View': 'board' })).toBeGreaterThan(whole * 1.5);
     expect(small * 3).toBeLessThan(whole);
 
-    const reads: ScopedRead[] = [];
-    page.on('request', request => { if (request.url().endsWith('/api/state')) { const h = request.headers(); reads.push({ view: h['ac-view'] ?? 'full', scope: h['ac-scope'] ?? '', refresh: h['ac-refresh'] ?? '', known: !!h['if-none-match'], status: 0 }); } });
+    const reads = await recordState(page);
     let building = 2, firstBuilding = 1;
     await page.route('**/api/state', async route => {
       const headers = route.request().headers();
@@ -668,7 +663,7 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('Old matter 7');
     await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Old matter 7', { timeout: 60000 });
     expect(reads.slice(before).filter(r => r.view === 'board' && !r.scope && !r.known).length, JSON.stringify(reads.slice(before))).toBe(1);
-    expect(reads.filter(r => r.view === 'board').every(r => (!r.scope || r.scope === key) && r.refresh === '1')).toBe(true);
+    expect(reads.filter(r => r.view === 'board').every(r => (!r.scope || r.scope === key) && !r.whole)).toBe(true);
   } finally { await phone.close(); await f.close(); }
 });
 
@@ -721,7 +716,7 @@ test('the last check keeps every hold accessible, marks what changed since, and 
       }
     };
     await look(async (page, card, phone) => {
-      const reads = recordState(page);
+      const reads = await recordState(page);
       await f.openAuthenticated(page);
       await expect(card(running).locator('[data-check] summary')).toHaveText(/^1 task had not moved for 3 hours, 1 of 1 without a comment · Last checked \d+m ago$/);
       await expect(card(running).locator('[data-check] summary')).toBeVisible();
@@ -943,8 +938,7 @@ test('a tap or Back that waits for a goal says so at once, then shows that goal 
     await expect(heading(page, 'Everything else')).toBeVisible();
     await expect(page.locator(`article[data-thread="${thread}"]`)).toHaveCount(0);
     await page.evaluate(thread => { history.pushState({}, '', `/agent-company/other/${thread}`); history.pushState({}, '', '/agent-company/other'); }, thread);
-    const scopes: string[] = [];
-    page.on('request', request => { if (request.url().endsWith('/api/state')) scopes.push(request.headers()['ac-scope'] ?? ''); });
+    const reads = watchState(page);
     const moved = await watch(page, '[data-notice="workspace-not-found"]');
     await page.goBack();
     await expect(pane(page)).toContainText('A matter that moved.');
@@ -952,7 +946,7 @@ test('a tap or Back that waits for a goal says so at once, then shows that goal 
     await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
     await expect(heading(page, 'Observe Gamma')).toBeVisible();
     await expect(page.locator(`article[data-thread="${thread}"]`)).toBeVisible();
-    expect(scopes.at(-1)).not.toBe('other');
+    expect(reads.at(-1)?.scope).not.toBe('other');
   } finally { await context.close(); await f.close(); }
 });
 
@@ -1055,8 +1049,7 @@ test('a phone reads grounds, reports, subjects and the outcome of a goal without
       return shown;
     };
     const phone = await context.newPage();
-    let whole = 0;
-    phone.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board' && !h['ac-scope']) whole++; });
+    const reads = await recordState(phone);
     await f.openAuthenticated(phone, `${goalPath(alpha.mission)}/${alpha.task}`);
     const card = pane(phone).locator(`[data-decision-target="${asked.key}"]`);
     await expect(card).toContainText('this question is closed');
@@ -1075,7 +1068,7 @@ test('a phone reads grounds, reports, subjects and the outcome of a goal without
     const goal = (await f.state()).goals.find(g => g.mission === alpha.mission)!;
     await f.apply('commander', { operation: 'conclude_goal', mission: alpha.mission, mission_revision: 1, work_key: goal.work_key!, outcome: 'achieved', reason: 'It works.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] });
     await expect(phone.locator('[data-goal-outcome]')).toHaveText('Achieved', { timeout: 15000 });
-    expect(whole).toBe(0);
+    expect(reads.filter(read => read.view === 'board' && !read.scope)).toEqual([]);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -1124,12 +1117,10 @@ test('a reader opened from one board reads the full board once and is filled in 
   try {
     const { alpha, beta } = await twoGoals(f, browser);
     const page = await context.newPage();
-    const scopes: (string | undefined)[] = [];
-    let whole = 0;
-    page.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board') { scopes.push(h['ac-scope']); if (!h['ac-refresh']) whole++; } });
+    const reads = await recordState(page), unscoped = () => reads.filter(read => read.view === 'board' && !read.scope).length, whole = () => reads.filter(read => read.whole).length;
     await f.openAuthenticated(page, `${goalPath(alpha.mission)}/${alpha.task}`);
     await expect(pane(page)).toContainText('Which day for Alpha?');
-    expect(scopes.every(Boolean)).toBe(true);
+    expect(unscoped()).toBe(0);
     const compare = (from: string, to: string) => f.apply('fixture-codex', { operation: 'comment', thread: from, body: `Compare ${f.origin}/agent-company/?read=thread&id=${to} first.` });
     await compare(alpha.task, beta.task);
     const link = pane(page).locator(`a[href*="${beta.task}"]`);
@@ -1137,15 +1128,15 @@ test('a reader opened from one board reads the full board once and is filled in 
     await link.tap();
     const reader = page.locator('main.reader-stage');
     await expect(reader).toContainText('Which day for Beta?');
-    expect(scopes).toContain(undefined);
-    const before = whole;
+    expect(unscoped()).toBeGreaterThan(0);
+    const before = whole();
     for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) for (const [thread, id] of [['Alpha', alpha.task], ['Beta', beta.task]]) await f.apply('fixture-codex', { operation: 'comment', thread: id, body: paragraphs(`${thread} ${name}`) });
     await compare(beta.task, alpha.task);
     for (const name of ['One', 'Three', 'Five']) await expect(reader).toContainText(`Beta ${name} ends.`);
     await reader.locator(`a[href*="${alpha.task}"]`).last().tap();
     for (const name of ['One', 'Three', 'Five']) await expect(reader).toContainText(`Alpha ${name} ends.`);
     await expect(reader).not.toContainText('not found');
-    expect(whole).toBe(before);
+    expect(whole()).toBe(before);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -1155,13 +1146,12 @@ test('search finds long messages and reports that arrive after it opened, and an
   try {
     const { alpha, beta } = await twoGoals(f, browser);
     const page = await context.newPage();
-    const reads: boolean[] = [];
-    page.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board') reads.push(!h['ac-refresh']); });
+    const all = await recordState(page), reads = () => all.filter(read => read.view === 'board').map(read => read.whole);
     await f.openAuthenticated(page);
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     const find = page.getByLabel('Find a conversation');
     await find.fill('needle ends');
-    await expect.poll(() => reads.at(-1)).toBe(false);
+    await expect.poll(() => reads().at(-1)).toBe(false);
     await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(0);
     await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: paragraphs('needle') });
     for (const n of [1, 2, 3]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Later ${n}` });
@@ -1172,14 +1162,14 @@ test('search finds long messages and reports that arrive after it opened, and an
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await page.getByRole('button', { name: 'History', exact: true }).tap();
     await expect(page.getByRole('region', { name: 'Decision history' })).toBeVisible();
-    await expect.poll(() => reads.at(-1)).toBe(false);
-    const from = reads.length;
+    await expect.poll(() => reads().at(-1)).toBe(false);
+    const from = reads().length;
     for (const n of [1, 2]) {
       await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: paragraphs(`Elsewhere ${n}`) });
-      const polled = reads.length;
-      await expect.poll(() => reads.length, { timeout: 20000 }).toBeGreaterThan(polled + 1);
+      const polled = reads().length;
+      await expect.poll(() => reads().length, { timeout: 20000 }).toBeGreaterThan(polled + 1);
     }
-    expect(reads.slice(from)).not.toContain(true);
+    expect(reads().slice(from)).not.toContain(true);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -1327,31 +1317,27 @@ test('an open goal on a phone downloads nothing for a repeated report and shows 
     await report('Broken');
     await f.receiverRecorded();
     const page = await context.newPage();
-    const reads: { scope: string; status: number; thread?: string }[] = [];
-    page.on('response', response => {
-      const headers = response.request().headers();
-      if (response.url().endsWith('/api/state') && headers['ac-view'] === 'board') reads.push({ scope: headers['ac-scope'] ?? '', status: response.status(), thread: headers['ac-thread'] });
-    });
+    const all = await recordState(page), reads = () => all.filter(read => read.view === 'board' && read.status);
     await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}`);
     await expect(heading(page, 'Alpha works')).toBeVisible();
-    await expect.poll(() => reads.slice(-2).map(read => read.status), { timeout: 30000 }).toEqual([304, 304]);
-    const settled = reads.length;
+    await expect.poll(() => reads().slice(-2).map(read => read.status), { timeout: 30000 }).toEqual([304, 304]);
+    const settled = reads().length;
     for (let round = 1; round <= 3; round++) {
       await report('Broken');
-      await expect.poll(() => reads.length, { timeout: 30000 }).toBeGreaterThanOrEqual(settled + 2 * round);
+      await expect.poll(() => reads().length, { timeout: 30000 }).toBeGreaterThanOrEqual(settled + 2 * round);
     }
-    const repeated = reads.slice(settled);
+    const repeated = reads().slice(settled);
     expect(repeated.map(read => read.status)).toEqual(repeated.map(() => 304));
     await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
     expect(new Set(repeated.map(read => read.scope))).toEqual(new Set([`mission:${alpha.mission}`]));
     await page.locator(`article[data-thread="${alpha.task}"] .note-content`).click();
-    await expect.poll(() => reads.slice(-2).map(read => [read.thread, read.status]), { timeout: 30000 }).toEqual([[alpha.task, 304], [alpha.task, 304]]);
+    await expect.poll(() => reads().slice(-2).map(read => [read.thread, read.status]), { timeout: 30000 }).toEqual([[alpha.task, 304], [alpha.task, 304]]);
     await expect(pane(page)).toContainText('Which day for Alpha?');
     await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
     await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: 'A new message in the open goal.' });
-    const said = reads.length;
+    const said = reads().length;
     await expect(pane(page)).toContainText('A new message in the open goal.', { timeout: 15000 });
-    expect(reads.slice(said).filter(read => read.status === 200).length).toBeLessThanOrEqual(2);
+    expect(reads().slice(said).filter(read => read.status === 200).length).toBeLessThanOrEqual(2);
   } finally { await context.close(); await f.close(); }
 });
 

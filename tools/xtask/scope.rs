@@ -316,7 +316,7 @@ pub(super) fn cases() -> Result {
     );
     for boundary in [
         "web/src/Composer.svelte",
-        "web/src/tokens.css",
+        "web/src/shared/tokens.css",
         "web/static/x.png",
         "web/tests/workspace-fixture.ts",
         "web/tests/comment-fixture.ts",

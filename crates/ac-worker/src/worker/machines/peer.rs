@@ -16,7 +16,7 @@ use std::{fs, path::Path};
 
 mod facts;
 mod key;
-mod transport;
+pub(in crate::worker) mod transport;
 pub use facts::served;
 use key::{keep, key_path};
 use transport::ask;
@@ -115,8 +115,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    let resume = seen
+        .get("resume")
+        .filter(|wait| wait["resume_report"].is_string());
     let pre_take = seen["sortie"]["id"].is_null()
-        && seen["phase"] == "ready"
+        && (seen["phase"] == "ready" || (seen["phase"] == "waiting" && resume.is_some()))
         && seen["routed"] == true
         && seen["taken"] == false
         && seen["reported"] == false
@@ -137,7 +140,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 .as_str()
                 .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
             last: serde_json::from_value(seen["idle"].clone())?,
-            sortie: (pre_take || !seen["sortie"]["id"].is_null()).then_some(&seen["sortie"]),
+            sortie: if pre_take {
+                Some(resume.unwrap_or(&seen["sortie"]))
+            } else {
+                (!seen["sortie"]["id"].is_null()).then_some(&seen["sortie"])
+            },
             comments: &seen["comments"],
             name,
             token: &token,
@@ -284,9 +291,9 @@ pub(in crate::worker) fn tick(
     let store = fs::canonicalize(store)?;
     // Overlapping ticks would both be handed the same replayed reservation; one runs at a time.
     let _tick = holdings::serialize_launches(&store)?;
-    overlord::sessions(&base)?;
+    let panes = overlord::sessions(&base)?;
     let mut workers = Vec::new();
-    for holdings::Hold { owner, .. } in holdings::held()? {
+    for holdings::Hold { owner, .. } in holdings::held(&panes)? {
         if held(&owner).is_ok_and(|(_, _, _, record)| record["peer"] == true) {
             workers.push(
                 follow(&store, endpoint, &base, command, &owner).unwrap_or_else(
@@ -295,7 +302,7 @@ pub(in crate::worker) fn tick(
             );
         }
     }
-    let reserve = start(&store, endpoint, target, &base, command)
+    let reserve = start(&store, endpoint, target, &base, command, &panes)
         .unwrap_or_else(|error| json!({"act":"look","says":format!("Look: {error}")}));
     let looking: Vec<&str> = workers
         .iter()
@@ -318,6 +325,7 @@ fn start(
     target: &str,
     base: &str,
     command: &[&str],
+    panes: &[overlord::Pane],
 ) -> Result<Value> {
     let free = seat::free_slots()?;
     if free == 0 {
@@ -331,7 +339,7 @@ fn start(
     let request = json!({"op":"discover","survey":&survey,"free_slots":free});
     let mut reply = ask(command, &request)?;
     if reply["act"] == "offers" {
-        let local = holdings::held()?;
+        let local = holdings::held(panes)?;
         let mapped = repositories::checkouts();
         let mut blocked = None;
         let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
@@ -339,9 +347,10 @@ fn start(
         let choice = offers.iter().find(|row| {
             let path = row["repository"].as_str().and_then(|slug| mapped.get(slug));
             let available = path.is_some_and(|path| path.is_dir());
+            let sortie = row["current_sortie"].as_str();
             let held = row["task"]
                 .as_str()
-                .is_none_or(|id| holdings::already_held(&local, id, true));
+                .is_none_or(|id| holdings::already_held(&local, id, sortie));
             reason = rules::peer_pick(available, held, blocked.is_some());
             if reason == rules::PeerPick::Held {
                 blocked.get_or_insert(&row["task"]);
@@ -373,10 +382,13 @@ fn start(
         reply = result;
     }
     if reply["act"] != "reserved" {
+        if reply["reason"] == "stale" && reply["says"].is_string() {
+            reply["act"] = json!("look");
+        }
         return Ok(reply);
     }
     let name = reply["name"].as_str().unwrap_or_default().to_owned();
-    let holding = holdings::held()?;
+    let holding = holdings::held(panes)?;
     if holding.iter().any(|hold| hold.owner == name) {
         if held(&name).is_ok() {
             return Ok(json!({"act":"following","name":name,"task":reply["task"]}));
@@ -386,7 +398,7 @@ fn start(
             "says":format!("Look: a slot is held for {name} without its start record")}));
     }
     let task = reply["task"].as_str().unwrap_or_default();
-    if holdings::already_held(&holding, task, true) {
+    if holdings::already_held(&holding, task, reply["current_sortie"].as_str()) {
         // The controller finished an earlier worker of TASK whose slot this peer still holds,
         // as after a lost finish reply: a second slot for one task waits for that one's release.
         return Ok(json!({"act":"look","name":name,"task":task,
@@ -401,7 +413,7 @@ fn start(
         Err(error) => {
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
-            if holdings::held()?.iter().all(|hold| hold.owner != name) {
+            if holdings::held(panes)?.iter().all(|hold| hold.owner != name) {
                 finish(store, command, &name, "")?;
             }
             Err(error)

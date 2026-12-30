@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, recordState } from './workspace-fixture.ts';
 import { kept, message, open, pane, shot, started } from './comment-fixture.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -335,11 +335,8 @@ test('phone home sends through a stale poll and replays only the request whose r
   const f = new Fixture();
   try {
     await f.start();
-    const views: string[] = [], posts: string[] = [];
-    page.on('request', request => {
-      if (request.url().endsWith('/api/state')) views.push(request.headers()['ac-view']!);
-      if (request.url().endsWith('/api/commands')) posts.push(request.postData()!);
-    });
+    const reads = await recordState(page), posts: string[] = [];
+    page.on('request', request => { if (request.url().endsWith('/api/commands')) posts.push(request.postData()!); });
     await page.goto(f.origin + '/agent-company/');
     await page.getByLabel('Access key', { exact: true }).fill(f.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).tap();
@@ -380,11 +377,11 @@ test('phone home sends through a stale poll and replays only the request whose r
     answer.resolve();
     await expect(page.getByText('Request received.', { exact: true })).toBeInViewport();
     await page.evaluate(() => window.dispatchEvent(new Event('release-poll')));
-    await expect.poll(() => views.length).toBeGreaterThanOrEqual(3);
+    await expect.poll(() => reads.length).toBeGreaterThanOrEqual(3);
     await expect(input).toHaveValue('Next request');
     await expect(page).toHaveURL(f.origin + '/agent-company/');
     await page.screenshot({ path: info.outputPath('receipt.png') });
-    expect(views.every(view => view === 'first')).toBe(true);
+    expect(reads.every(read => read.view === 'first')).toBe(true);
 
     // Lose the response after commit. Hold the detailed read so its reason is observable.
     const board = Promise.withResolvers<void>();
@@ -400,7 +397,7 @@ test('phone home sends through a stale poll and replays only the request whose r
     await expect(form.getByLabel('Remove attached image')).toBeVisible();
     await send.tap();
     await expect(page.getByText(/Loading the full board to recover/)).toBeVisible();
-    await expect.poll(() => views.at(-1)).toBe('board');
+    await expect.poll(() => reads.at(-1)?.view).toBe('board');
     board.resolve();
     await expect(page.getByRole('region', { name: 'Everything else whiteboard' })).toBeVisible();
     const retry = page.getByRole('button', { name: 'Retry saved submission' });
@@ -463,7 +460,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) test(`every pl
     await f.openAuthenticated(page);
     await expect(page.getByLabel('New request', { exact: true })).toBeVisible();
     const home = await row('New request');
-    expect(home).toEqual({ height: 60, below: 0, tops: 1, controls: width < 500 ? 5 : 4 });
+    expect(home).toEqual(width < 500 ? { height: 108, below: 0, tops: 2, controls: 5 } : { height: 60, below: 0, tops: 1, controls: 4 });
     const note = page.getByRole('textbox', { name: 'New post-it', exact: true }), goal = (name: string) => page.getByRole('heading', { level: 1, name: `${name} works`, exact: true });
     await page.route('**/api/drafts/**', async route => { await saved; await route.continue(); });
     await page.getByLabel('New request', { exact: true }).fill('Asked at home'); await page.getByRole('button', { name: 'Write', exact: true }).click();

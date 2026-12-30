@@ -15,8 +15,8 @@
   import Notice from '../shared/Notice.svelte';
   import Sidebar from '../page/Sidebar.svelte';
   import RailPanel from '../worker/RailPanel.svelte';
-  import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated.ts';
-  import QuestionCard from '../threads/QuestionCard.svelte'; import { chosen } from '../threads/answer-target.svelte.ts'; import { composing, forgetHeld, spend } from '../threads/drafts.svelte.ts';
+  import { again, firstRead, recover, takes } from '../threads/compose.generated.ts';
+  import QuestionCard from '../threads/QuestionCard.svelte'; import { chosen } from '../threads/answer-target.svelte.ts'; import { composing } from '../threads/drafts.svelte.ts';
   import Composer from '../threads/Composer.svelte';
   import Decisions from '../board/Decisions.svelte'; import DecisionPush from '../page/DecisionPush.svelte';
   import Goals from '../board/Goals.svelte';
@@ -28,7 +28,7 @@
   import { asksOf, boardKeyOf, heldBy, nextThread, lacking, type Held, scopeOfPath, threadOfPath, type Intent } from '../threads/boardScope.ts'; import { wantedThreads } from '../threads/wants.svelte.ts';
   import { actorName, addressOf, keyOfTarget, placeOf, repositoryAddress, repositoryOf, segmentOf, targetKey, type Question, type Target, type Draft } from '../threads/threads.ts';
   import { isScreen, mergeScreen, screenHeaders } from '../threads/screenMerge.ts';
-  import { outgoingComments, pressed, type Departing, type Outbox, type Submission, type SavedSubmission, type Sent, draftStore } from '../threads/outbox.ts';
+  import { pressed } from '../threads/outbox.ts'; import { isSetting, Sender, type Outcome } from '../threads/sender.svelte.ts';
   import { cachedRead, inside, narrow } from '../shared/basics.ts'; import { bySilence } from '../page/silence.ts'; import { updateFavicon } from '../page/favicon.ts';
   import { pushTargetMatches, pushTargetMessage } from '../page/pushTargets.ts';
   import { loadOverlordFonts } from '../page/fonts.ts';
@@ -43,11 +43,10 @@
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   let unsure = $state(0); const shown = $derived<First | Workspace | null>(data ?? first);
   let receipt = $state<{ said: string; thread: string } | null>(null), restoring = $state(false);
-  const isSetting = (command?: Record<string, unknown>) => ['wip', 'seat_loop'].includes(String(command?.operation));
-  const needsRecovery = (seen: First) => recover(!!loadPending(seen.actor) && pending?.input.command.operation !== 'answer' && !isSetting(pending?.input.command), composing(seen.actor), first?.actor === seen.actor);
+  const needsRecovery = (seen: First) => recover(!!outbox.load(seen.actor) && pending?.input.command.operation !== 'answer' && !isSetting(pending?.input.command), composing(seen.actor), first?.actor === seen.actor);
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view !== 'links', !!seen?.written, !!seen && needsRecovery(seen), asked);
   let token = $state(''), accessKey = $state('');
-  const quietLimit = 9; let connected = $state(true), quiet = 0, clockNow = $state(Date.now()), busy = $state(false), activeSubmission = $state('');
+  const quietLimit = 9; let connected = $state(true), quiet = 0, clockNow = $state(Date.now());
   const heard = () => { quiet = 0; connected = true; connectionError = ''; };
   let loaded = $state(false), error = $state(''), connectionError = $state(''), tag = '';
   let reading = $state<{ thread: string; id: string }>(), selected = $state(''); let zoomed = $state(''), repo = $state('');
@@ -58,98 +57,61 @@
   const waiting = $derived((shown?.decisions ?? []).length); $effect(() => { updateFavicon(waiting > 0); });
   let wide = $state(true); $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
-  let unanswered = $state(0), entering = $state(false), pending = $state<SavedSubmission | null>(null), written = $state<Draft[]>([]), draftEpoch = 0, reason = '', proven = $state(true); const holds = new Set<() => Promise<boolean>>(), settling = new Set<Promise<boolean>>();
-  function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
-  let sending = $state(false); const root = resolve('/');
-  const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => !!terminals.current, () => view, () => shown?.actor);
+  let unanswered = $state(0), entering = $state(false), from: string | undefined, openFrom: string | undefined;
+  const root = resolve('/');
+  const release = new PageRelease(root, () => outbox.writing, () => !!terminals.current, () => view, () => shown?.actor);
   onMount(() => release.watch());
-  let connection = 0, departing = $state<Departing[]>([]), saved = $state<Submission[]>([]), failures = $state<Record<string, string>>({}), refused = false;
-  const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, activeSubmission) : []);
-  const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
+  let connection = 0;
   const readerNav = readerRoute(), readingPage = $derived(readerNav.active);
   let visited = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type !== 'navigate'; let landing = $state<string[] | null>(null), lost = $state(false), showCompany = $state(false), filesRepo = $state('');
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
-  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, filling = '', held: Held = {}, base: { tag: string; answer?: unknown } = { tag: 'none' };
+  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, staleReads = 0, filling = '', held: Held = {}, base: { tag: string; answer?: unknown } = { tag: 'none' };
   const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
+  const outbox = new Sender({ endpoint, written: notSent, get token() { return token; }, get epoch() { return connection; }, get up() { return connected; },
+    get shown() { return shown; }, get board() { return data; }, get first() { return !!first; }, get thread() { return selected; } }, act, () => refresh('confirm'));
+  const pending = $derived(outbox.pending), blocked = $derived(outbox.blocked);
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   const conversationAvailable = $derived(!!selectedThread && !readingPage && !filesRepo && !showCompany && !terminals.current && !(menu && !wide) && !targetLoading && !needsLogin);
   const attentionCount = $derived(waiting + (shown?.threads.filter(t => t.status.also_needs_me).length ?? 0));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   let typed = 0; const boardPage = () => selected ? undefined : `${typed}:${view}:${address}:${location.href}`;
-  const showNotice = $derived(error || (!connected && connectionError) || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
+  const showNotice = $derived(error || (!connected && connectionError) || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== outbox.active));
   const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu)); let drawn = $state(release.resuming ? scopeOfPath(here()) : ''); $effect(() => { if (!covered && zoomed) drawn = zoomed; });
   $effect(() => { if (dock.current && (needsLogin || (covered && !dock.pane))) { const { flush } = dock.current; flush(); dock.release(flush); } });
   $effect(() => dock.measureBoard());
   const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed)), repository = $derived(data?.repositories.find(r => r.slug === repo));
-  const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
-  const outbox: Outbox = { written: notSent,
-    get actor() { return shown!.actor; }, get connection() { return connection; },
-    writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
-    get outgoing() { return outgoing; }, get failures() { return failures; },
-    get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, held: key => unconfirmed()?.draft?.key === key, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
-    write: (command, id = crypto.randomUUID(), posting) => settle(async () => { carried = [];
-      if (posting) departing = [{ key: id, command, saving: true }];
-      const kept = await draft(id, 0, command);
-      if (kept) { written = [...written.filter(w => w.id !== id), kept]; forgetHeld(id); }
-      return !!kept;
-    }),
-    revise: (id, body) => settle(async () => {
-      const item = written.find(w => w.id === id);
-      if (!item || outbox.locked === id) return false;
-      const kept = item.command.body === body ? item : await draft(id, item.revision, { ...$state.snapshot(item.command), body });
-      if (kept) delete failures[id];
-      if (kept) written = written.map(w => w.id === id ? kept : w);
-      return !!kept;
-    }),
-    remove: id => settle(async () => {
-      const item = written.find(w => w.id === id);
-      if (!item || outbox.locked === id || !await draft(id, item.revision)) return false;
-      delete failures[id];
-      written = written.filter(w => w.id !== id); return true;
-    }),
-    hold(save) { holds.add(save); return () => { holds.delete(save); }; },
-    sendAll,
-  };
   const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
-  const { loadPending, forget, draft } = draftStore(endpoint, () => token, () => connection, () => ++draftEpoch,
-    message => error = message, (message, reread) => { reason = message; if (reread) void refresh('confirm'); });
-  async function sendAll(prepare?: () => Promise<boolean>) {
-    if (sending || blocked) return; carried = [];
-    const epoch = connection, from = boardPage(); sending = true;
-    // The draft exists briefly between PUT and POST. A poll spanning that interval cannot tell it from an older draft.
-    if (first) { receipt = null; observation?.abort(); }
-    try {
-      if (prepare && !await prepare()) return;
-      for (const save of holds) if (epoch !== connection || !await save()) return;
-      await Promise.all(settling);
-      if (epoch !== connection) return;
-      const openFrom = written.length === 1 && from === boardPage() ? from : undefined;
-      departing = $state.snapshot(written).map(({ id, command }) => ({ key: id, command }));
-      for (const { key, command } of departing) {
-        if (epoch !== connection) break;
-        refused = false;
-        delete failures[key];
-        if (!await send(command, key, undefined, openFrom) && !refused) break;
-        departing = departing.filter(item => item.key !== key);
-      }
-    } finally { departing = []; sending = false; if (first) void refresh('confirm'); release.settled(!written.length && (!pending || !!pending.committed)); }
+  async function act(outcome: Outcome) {
+    if (outcome.kind === 'writing') carried = [];
+    else if (outcome.kind === 'gathering') { carried = []; from = boardPage(); if (first) { receipt = null; observation?.abort(); } }
+    else if (outcome.kind === 'leaving') { error = ''; openFrom = outcome.alone && from === boardPage() ? from : undefined; }
+    else if (outcome.kind === 'problem') { if (outcome.unconfirmed && first) restoring = needsRecovery(first); error = outcome.detail; }
+    else if (outcome.kind === 'settled') release.settled(outcome.saved);
+    else {
+      const { command: { operation, body, question }, thread, current, observed } = outcome, setting = isSetting(outcome.command), chosen = operation === 'answer' && !selected;
+      if (operation === 'answer') { asks.settled(String(question)); if (first) takeFirst(asks.drawn(first, false)); }
+      if (data && current && thread && operation === 'discuss' && openFrom && openFrom === boardPage()) selected = thread;
+      if (!observed) { if (current) refreshAfterCommit = true; return; }
+      receipt = setting || !thread ? null : { said: chosen ? `Answer recorded: “${body}”` : 'Request received.', thread };
+      if (chosen) { carried = carried.filter(c => c.id !== question); scrollToStart(); }
+      if (setting) void refresh('confirm');
+    }
   }
-  const wrote = () => { ++commitEpoch; proven = false; };
   async function refresh(kind: RefreshKind = 'normal') {
-    if (!token || (first && sending)) return;
+    if (!token || (first && outbox.sending)) return;
     if (refreshing) { if (kind === 'confirm') { queuedConfirm = true; refreshAfterCommit = true; } return; }
     if (queuedConfirm && kind !== 'click') { kind = 'confirm'; queuedConfirm = false; }
     const speculative = kind === 'speculative';
     const epoch = ++refreshEpoch;
-    const gone = elsewhere(); if (first && !data && (gone || needsRecovery(first))) restoring = true;
+    const gone = outbox.elsewhere(); if (first && !data && (gone || needsRecovery(first))) restoring = true;
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring || gone ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = !!gone || wanted?.kind === 'whole';
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : !!data && scope === scoping && !gone && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; const later = (wait: number) => { quiet = 0; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); };
+    const mark = outbox.mark(), controller = new AbortController(), silence = bySilence(); observation = controller; const later = (wait: number) => { quiet = 0; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); };
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); let active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : { 'AC-Base': base.tag, ...screenHeaders(scope === scoping ? data : null, active) }), ...(scoping ? { 'AC-Scope': scoping } : {}) };
@@ -167,27 +129,22 @@
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
-        if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = null; pending = null; written = []; failures = {}; }
-        const drawn = asks.drawn(answer, response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; proven ||= !staleReads && observationEpoch === commitEpoch; restoring = false; needsLogin = entering = false; heard(); return;
+        if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = null; outbox.clear(); }
+        const drawn = asks.drawn(answer, outbox.latest(mark, response.headers.get('AC-Stale') === '1')); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; outbox.proven ||= outbox.latest(mark, !!staleReads); restoring = false; needsLogin = entering = false; heard(); return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       if (wanted?.kind === 'scope' && intent !== wanted) return;
       const screen = isScreen(answer), scoped = !!scoping && (!!unchanged || answer.scope === scoping);
       const fresh = !data || answer.actor !== data.actor || (scoped && scope !== scoping);
-      const read = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : { ...answer }, current = drafted === draftEpoch, latest = response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch, snapshot = scoped && latest ? read : asks.drawn(read, latest);
-      const changedActor = snapshot.actor !== shown?.actor, draftsCurrent = current && response.headers.get('AC-Stale') !== '1';
-      if (changedActor) { written = []; takeFirst(null); carried = []; queued = undefined; receipt = null; reason = ''; }
-      if (needsLogin || changedActor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
-      else if (first && !pending) pending = loadPending(snapshot.actor);
-      saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
-      if (readsAgain(current)) refreshAfterCommit = true; if (takesDrafts(draftsCurrent, !!unchanged)) written = snapshot.drafts ?? [];
-      if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
-          (pending.input.command.operation !== 'comment' || snapshot.comments.some(c => c.id === pending!.input.key))) {
-        forget(pending); pending = null;
-      }
+      const read = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : { ...answer }, stale = response.headers.get('AC-Stale') === '1', latest = outbox.latest(mark, stale), snapshot = scoped && latest ? read : asks.drawn(read, latest);
+      const changedActor = snapshot.actor !== shown?.actor;
+      if (changedActor) { takeFirst(null); carried = []; queued = undefined; receipt = null; }
+      if (needsLogin || changedActor) { ++connection; outbox.become(snapshot.actor, changedActor); }
+      else if (first) outbox.recall(snapshot.actor);
+      const taken = outbox.take(snapshot, mark, { stale, unchanged: !!unchanged }); if (taken.again) refreshAfterCommit = true;
       if (!data) placed = false;
-      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; proven ||= latest; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; needsLogin = entering = false; heard(); if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
-      if (gone && pending === gone && response.headers.get('AC-Stale') !== '1' && !snapshot.screen_pending && (snapshot.own_messages || !snapshot.lacking?.has(settling))) { pending = outbox.posted(gone.input.key) ? { ...gone, committed: true } : null; if (pending && gone.draft) spend(gone.draft, gone.actor); } if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (!scoped && next(snapshot) !== active))) refreshAfterCommit = true;
+      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; tag = taken.tagged ? response.headers.get('ETag') ?? '' : ''; needsLogin = entering = false; heard(); if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
+      if (gone && outbox.pending === gone && !stale && !snapshot.screen_pending && (snapshot.own_messages || !snapshot.lacking?.has(settling))) outbox.settleElsewhere(gone); if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (!scoped && next(snapshot) !== active))) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
     } catch (cause) {
@@ -220,66 +177,13 @@
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; takeFirst(null); queued = undefined; asked = false;
     clearAccess();
   }
-  function sendFailure(key: string, detail: string) { if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail; }
-  function unconfirmed() { const other = !pending || pending.committed ? loadPending(shown!.actor) : null; if (other && !other.committed) pending = other; return pending && !pending.committed ? pending : null; }
-  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), draft?: Sent, openFrom?: string) {
-    if (blocked || !shown || unconfirmed()) return false;
-    const submission = { input: { key, command }, draft, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
-    try { localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission)); }
-    catch { sendFailure(key, 'Not sent. This browser could not save the request for retry.'); return false; }
-    pending = submission;
-    return await retry(command.operation === 'discuss' ? openFrom : undefined);
-  }
-  const elsewhere = () => pending && !pending.committed && !busy && !outbox.posted(pending.input.key) && loadPending(pending.actor)?.input.key !== pending.input.key ? pending : null;
-  async function retry(openFrom?: string) {
-    if (elsewhere()) { void refresh('confirm'); return false; }
-    if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
-    busy = true; error = '';
-    const epoch = connection, submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
-    const current = () => epoch === connection && shown?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
-    try {
-      const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(receiptTimeoutMs) });
-      if (response.status >= 500 || response.status === 401) throw new Error(`Workspace unavailable (${response.status}).`);
-      const result = await response.json().catch(cause => { if (response.ok) throw cause; return {}; });
-      if (!response.ok) {
-        const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.', key = submission.input.key;
-        forget(submission);
-        if (current()) {
-          refused = true;
-          pending = null; wrote();
-          departing = departing.filter(item => item.key !== key);
-          sendFailure(key, detail);
-          await refresh('confirm');
-        }
-        return false;
-      }
-      if (first && (result.key !== submission.input.key || result.actor !== submission.actor || !(result.result?.thread || isSetting(submission.input.command)))) throw new Error('Could not confirm the request receipt.');
-      if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
-      if (data && current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
-      submission.committed = true; wrote(); forgetHeld(submission.input.key); if (submission.draft) spend(submission.draft, submission.actor); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) takeFirst(asks.drawn(first, false)); }
-      const { operation, body, question } = submission.input.command, chosen = operation === 'answer' && !selected;
-      if (received(!!first, current(), operation === 'discuss' || chosen || isSetting(submission.input.command))) {
-        forget(submission); pending = null; receipt = isSetting(submission.input.command) ? null : { said: chosen ? `Answer recorded: “${body}”` : 'Request received.', thread: result.result.thread }; if (chosen) { carried = carried.filter(c => c.id !== question); scrollToStart(); } if (isSetting(submission.input.command)) void refresh('confirm'); return true; }
-      if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
-      if (current()) {
-        if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
-        pending = { ...submission }; refreshAfterCommit = true;
-        await refresh('confirm');
-      }
-      return true;
-    } catch (cause) {
-      wrote(); if (current()) { if (first) restoring = needsRecovery(first); error = cause instanceof Error ? cause.message : String(cause); }
-      return false;
-    }
-    finally { busy = false; activeSubmission = ''; if (!sending) release.settled(submission.committed); }
-  }
   async function saveSetting(command: Record<string, unknown>) {
-    if (sending || blocked) return 'The board is not connected or is still sending.';
-    if (unconfirmed()) return EARLIER;
+    if (outbox.sending || blocked) return 'The board is not connected or is still sending.';
+    if (outbox.unconfirmed()) return EARLIER;
     if (await answerHere(command)) return '';
     const text = error; error = ''; return text || 'The board gave no reason.';
   }
-  const unsettled = $derived(!!pending && !pending.committed && !busy), editsBy = new Map<string, SettingEdits>(), editsOf = (actor: string) => editsBy.get(actor) ?? editsBy.set(actor, new SettingEdits(() => proven, () => unsettled, saveSetting, text => { if (!showCompany) error = text; })).get(actor)!;
+  const unsettled = $derived(!!outbox.unsettled && !outbox.busy), editsBy = new Map<string, SettingEdits>(), editsOf = (actor: string) => editsBy.get(actor) ?? editsBy.set(actor, new SettingEdits(() => outbox.proven, () => unsettled, saveSetting, text => { if (!showCompany) error = text; })).get(actor)!;
   const edits = $derived(shown && editsOf(shown.actor)); $effect(() => edits?.landed()); let appSettings = $state<AppSettings>(loadLocalSettings()); const openSettings = () => { drop(); dismissPanel(); showCompany = true; };
   async function download(id: string, title: string) {
     try { await downloadWiki(endpoint, token, id, title); }
@@ -325,7 +229,7 @@
   function leaveScope() { const waited = intent?.kind === 'scope'; drop(); if (!scope) { if (waited) supersede(); return; } if (first) { unsure = Date.now(); staleReads = 0; } data = null; scope = ''; tag = ''; intent = null; rooted = true; if (location.pathname !== root || location.search) history.pushState({ ...history.state, terminal: undefined, terminalList: undefined }, '', root); supersede(); }
   const loadedBoard = $derived(!!data), spans = $derived(view === 'links'); function wholeNow() { if ((!data || scope) && (data ? intent?.kind !== 'whole' : !asked || !refreshing || !!intent)) need(); } $effect(() => { if ((readingPage ? token : spans) && loadedBoard) untrack(wholeNow); }); $effect(() => { if (readingPage && readerNav.at) untrack(() => void refresh()); });
   let recentFailed = $state(false); $effect(() => { if (view === 'recent' && data && !data.recent) untrack(() => void fetch(`${endpoint}/state`, { headers: { 'AC-View': 'first', Authorization: `Bearer ${token}` } }).then(response => response.json()).then((answer: First) => { recentFailed = !answer.recent; if (data && !data.recent && answer.recent && answer.actor === data.actor) data = { ...data, recent: answer.recent }; }).catch(() => { recentFailed = true; })); });
-  const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args)); async function answerHere(command: Record<string, unknown>) { if (sending || blocked) return false; sending = true; receipt = null; observation?.abort(); try { return await send(command); } finally { sending = false; void refresh('confirm'); } }
+  const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args)); async function answerHere(command: Record<string, unknown>) { if (outbox.sending || blocked) return false; receipt = null; observation?.abort(); return outbox.sendOne(command); }
   $effect(() => { if ((wide || spans) && first && !data) untrack(() => view === 'boards' ? need(undefined, true) : wholeNow()); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state(false); $effect(() => { if (!shown?.overlord && shown?.actor !== 'commander' && !shown?.seat?.machines) inlinePanel = false; });
@@ -410,7 +314,7 @@
   {#if pending}
     <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : ['comment', 'discuss'].includes(String(pending.input.command.operation)) ? 'A message has no confirmed receipt. Your original input is saved.' : 'This change is not confirmed saved. Your input is kept; retry to make sure it went in.'}</p>
-      {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
+      {#if !pending.committed}<button type="button" disabled={outbox.busy || !connected} onclick={() => void outbox.retry()}>Retry saved submission</button>{/if}
       {#if !connected && (token || !needsLogin) && (shown || (token && !keying))}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}{@render keyOffer()}
     </Notice>
   {:else if !connected && (shown || (token && !needsLogin))}
@@ -443,7 +347,7 @@
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
   if (e.key === 'Escape' && terminals.current) { terminals.close(); return; }
   if (e.key === 'Escape') { close(); menu = false; }
-  if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
+  if (pressed(e) === 'send') { e.preventDefault(); void outbox.sendAll(); }
 }} />
 <div class="shell" class:withPanel={inlinePanel}>
   <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !keying && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !keying}<RailPanel data={shown} full={data?.scope ? undefined : data ?? undefined} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
@@ -479,7 +383,7 @@
           <Records {data} {root} {open} />
           <Plots {data} {root} {open} zoom={zoomTo} {repo} />
         {:else if !covered || drawn === zoomed}
-          <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo && !scope) enter(repo); else company(); }} {selected} {open} {outbox} {connected} {pending} {busy} />
+          <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo && !scope) enter(repo); else company(); }} {selected} {open} {outbox} {connected} {pending} busy={outbox.busy} />
         {/if}
       {/if}
       {#if shown.actor === 'commander'}<ResponsePerformance {endpoint} {token} />{/if}</main>
@@ -487,9 +391,9 @@
         {#key board ? targetKey(board.target) : 'main'}<Composer context={board ? `board.${targetKey(board.target)}` : 'board.main'} thread={null} target={board?.target ?? { kind: 'main' }} {outbox} {upload} {loadImage} label={board ? 'New post-it' : 'New request'} placeholder={board ? 'New post-it…' : 'Request…'} />{/key}
       {/if}</div>
     {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles read={readerNav.open} {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
-    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane delivered={message => messageDelivery(data!, selectedThread!, message)} recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={(speculative) => { refreshAfterCommit = true; return refresh(speculative ? 'speculative' : 'confirm'); }} {data} available={conversationAvailable} observedSpeculatively={observedSpeculatively} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit}>
-      {#snippet delivery()}<Delivery data={data!} thread={selectedThread!} />{/snippet}{#snippet status()}<InputStatus data={data!} thread={selectedThread!} {connected} {pending} {busy} />{/snippet}</ThreadPane></div>{/key}{/if}
-    {#if showCompany}<CompanySettings bind:settings={appSettings} edits={editsOf(shown.actor)} data={shown} {root} {endpoint} {token} {wide} online={connected && !unsettled} version={release.version} whole={wholeNow} {disconnect} onclose={() => showCompany = false}>{#snippet notice()}{#if showNotice}{@render statusNotice()}{/if}{/snippet}</CompanySettings>{/if}
+    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane delivered={message => messageDelivery(data!, selectedThread!, message)} recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={(speculative) => { refreshAfterCommit = true; return refresh(speculative ? 'speculative' : 'confirm'); }} {data} available={conversationAvailable} observedSpeculatively={observedSpeculatively} {root} {token} {connected} {pending} busy={outbox.busy} here={location.origin + address} thread={selectedThread} send={outbox.send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit}>
+      {#snippet delivery()}<Delivery data={data!} thread={selectedThread!} />{/snippet}{#snippet status()}<InputStatus data={data!} thread={selectedThread!} {connected} {pending} busy={outbox.busy} />{/snippet}</ThreadPane></div>{/key}{/if}
+    {#if showCompany}<CompanySettings bind:settings={appSettings} edits={editsOf(shown.actor)} data={shown} {root} {endpoint} {token} {wide} online={connected && !unsettled} version={release.version} now={clockNow} whole={wholeNow} {disconnect} onclose={() => showCompany = false}>{#snippet notice()}{#if showNotice}{@render statusNotice()}{/if}{/snippet}</CompanySettings>{/if}
     </div>
     {/key}
   {/if}
