@@ -297,6 +297,8 @@ async fn authenticate(
     let origin_ok = same_origin(&app.origin, request.headers());
     let root = app.root.clone();
     let checked = tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        app::test_hooks::observe(&root, "authenticate");
         let actor = match super::credentials::authenticate(&root, &token) {
             Ok(Some(actor)) => actor,
             Ok(None) => {
