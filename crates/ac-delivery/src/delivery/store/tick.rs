@@ -10,7 +10,7 @@ use crate::{
         types::{Channel, Checks, Message},
     },
     storage,
-    threads::session_list,
+    threads::{connection, session_list},
 };
 use ac_agents::Result;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -29,6 +29,7 @@ const MAX_DELIVERIES: usize = 8;
 struct Claimed {
     id: String,
     text: String,
+    _typing: connection::Typing,
 }
 
 struct Prepared<'a> {
@@ -221,7 +222,7 @@ fn prepare<'a>(
             Channel::Pane(&mut detail),
             checks,
         )?
-        .map(|(id, text, _typing)| Claimed { id, text })
+        .map(|(id, text, _typing)| Claimed { id, text, _typing })
     } else {
         None
     };
@@ -322,7 +323,7 @@ fn finish(
     };
     let (mut refused, mut refusal) = (vec![], None);
     if let (Some((host, _)), Some(claimed), Some(outcome)) =
-        (item.target, item.claimed.as_ref(), outcome)
+        (item.target, item.claimed.take(), outcome)
     {
         match outcome {
             Ok(None) => {}
@@ -351,7 +352,7 @@ fn finish(
                 }
             },
             Err(error) => {
-                failed(db, &claimed.id, error.to_string())?;
+                failed(db, &claimed.id, error)?;
             }
         }
     }
