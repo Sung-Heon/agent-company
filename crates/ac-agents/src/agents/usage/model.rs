@@ -5,6 +5,35 @@ use std::{collections::BTreeMap, path::PathBuf};
 /// Unix-millisecond spans `[start, end)` in which a session held a role; `None` is still open.
 pub type Spans = Vec<(u64, Option<u64>)>;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnownFile {
+    pub path: PathBuf,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub identity: Option<(u64, u64)>,
+}
+
+pub fn file_mtime_ns(meta: &std::fs::Metadata) -> Option<i64> {
+    let modified = meta.modified().ok()?;
+    match modified.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_nanos()).ok(),
+        Err(e) => i64::try_from(e.duration().as_nanos()).ok().map(|n| -n),
+    }
+}
+
+pub fn file_identity(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
+}
+
 /// Direct authority stays separate from the root of the provider's spawn chain.
 #[derive(Default)]
 pub struct Session {
@@ -13,6 +42,7 @@ pub struct Session {
     pub child: bool,
     pub starter: Option<String>,
     pub path: Option<PathBuf>,
+    pub known: Option<KnownFile>,
 }
 pub type Sessions = BTreeMap<(String, String), Session>;
 

@@ -2,12 +2,14 @@
 //! installation of that report, but does not date it or classify a user benefit.
 use super::{Connection, Path, Result, Value, json, rules, storage};
 use crate::{journal::oid, task_time::timestamp};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub type Installed = HashMap<(String, String), (String, bool)>;
 pub type Installs = fn(&Connection) -> Result<Installed>;
 
 pub(super) fn read(root: &Path, installs: Installs, since: u64, now: u64) -> Result<Vec<Value>> {
+    #[cfg(test)]
+    super::test_hooks::observe(root, "outcomes::read");
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let mains = crate::lifecycle::Mains::read(&db)?;
     outcomes(&db, &mains, &installs(&db)?, since, now)
@@ -33,6 +35,19 @@ fn consumer_evidence(assessment: &Value) -> (bool, Option<String>) {
     (confirmed, named)
 }
 
+fn load_passing_gates(db: &Connection) -> Result<HashSet<String>> {
+    let mut stmt =
+        db.prepare("SELECT DISTINCT report FROM workspace_report_gates WHERE status='pass'")?;
+    let mut rows = stmt.query([])?;
+    let mut gates = HashSet::new();
+    while let Some(row) = rows.next()? {
+        if let Some(report) = row.get::<_, Option<String>>(0)? {
+            gates.insert(report);
+        }
+    }
+    Ok(gates)
+}
+
 fn outcomes(
     db: &Connection,
     mains: &crate::lifecycle::Mains,
@@ -41,33 +56,37 @@ fn outcomes(
     now: u64,
 ) -> Result<Vec<Value>> {
     let mut stmt = db.prepare(
-        "SELECT id,document->>'$.assessments[#-1].recorded_at' FROM tasks WHERE document->>'$.state.phase'='accepted'",
+        "SELECT id,document->>'$.assessments[#-1].recorded_at',document FROM tasks WHERE document->>'$.state.phase'='accepted'",
     )?;
     let mut rows = stmt.query([])?;
     let mut order = Vec::new();
     while let Some(row) = rows.next()? {
-        if let Some(at) = row
+        if let Some(instant) = row
             .get::<_, Option<String>>(1)?
             .as_deref()
             .and_then(timestamp)
+            && let Ok(at) = u64::try_from(instant.unix_timestamp_nanos() / 1_000_000)
+            && at <= now
         {
-            order.push((at, row.get::<_, String>(0)?));
+            order.push((
+                instant,
+                at,
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(2)?,
+            ));
         }
     }
-    order.sort_unstable();
-    let mut read = db.prepare("SELECT document FROM tasks WHERE id=?")?;
+    if !order.iter().any(|(_, at, _, _)| *at >= since) {
+        return Ok(Vec::new());
+    }
+    order.sort_unstable_by(|a, b| (&a.0, &a.2).cmp(&(&b.0, &b.2)));
+    let passing_gates = load_passing_gates(db)?;
+    let mut task_repos = crate::repositories::TaskRepositories::new();
     let mut deliveries: HashMap<(String, String), String> = HashMap::new();
     let mut names: HashMap<(String, String), String> = HashMap::new();
     let mut results = Vec::new();
-    for (instant, task_id) in order {
-        let Ok(at) = u64::try_from(instant.unix_timestamp_nanos() / 1_000_000) else {
-            continue;
-        };
-        if at > now {
-            break;
-        }
-        let task: Value =
-            serde_json::from_str(&read.query_row([task_id], |r| r.get::<_, String>(0))?)?;
+    for (_, at, _, raw) in order {
+        let task: Value = serde_json::from_str(&raw)?;
         let assessments = task["assessments"]
             .as_array()
             .map_or(&[][..], Vec::as_slice);
@@ -96,11 +115,8 @@ fn outcomes(
         let installed = landing.is_some() && linked;
         let reviewed = landing.is_some_and(|(head, receipt)| *receipt && oid(head));
         let head = landing.map_or("", |(h, _)| h);
-        let passed = crate::journal::store::gate_passed(db, report)?;
-        let product = match task["repository"].as_str() {
-            Some(slug) => slug.to_owned(),
-            None => crate::repositories::task_repository(db, &task)?,
-        };
+        let passed = passing_gates.contains(report);
+        let product = task_repos.resolve(db, &task)?;
         let (consumer_confirmed, named) = consumer_evidence(a);
         let commit_key = (product.clone(), commit.to_owned());
         let head_key = (product.clone(), head.to_owned());
@@ -311,5 +327,104 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
         outcomes(&db, &mains, &installs, 12_000, 13_000)?[0]["counted"],
         true
     );
+    Ok(())
+}
+
+#[test]
+fn outcomes_query_count_is_bounded_independent_of_total_accepted_tasks() -> Result<()> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let measure = |total: usize, cancelled: usize, since: u64| -> Result<(Vec<Value>, usize)> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE tasks(id TEXT PRIMARY KEY, document TEXT);
+             CREATE TABLE workspace_report_gates(report TEXT, status TEXT);
+             CREATE TABLE missions(id TEXT PRIMARY KEY, document TEXT);
+             INSERT INTO missions VALUES('m1', '{\"id\":\"m1\",\"repository\":\"app\"}');
+             INSERT INTO missions VALUES('m2', '{\"id\":\"m2\"}');",
+        )?;
+        let mut installs = Installed::new();
+        for i in 0..total {
+            let id = format!("t-{i:04}");
+            let report = format!("r-{i:04}");
+            let tail = total - i;
+            let sec = if tail > 3 { i + 1 } else { 10_000 + (3 - tail) };
+            let dt = time::OffsetDateTime::from_unix_timestamp(sec as i64)
+                .unwrap()
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap();
+            let mut doc = json!({
+                "id": id,
+                "mission": if tail == 1 { "m2" } else { "m1" },
+                "state": {"phase": "accepted"},
+                "latest_report": report,
+                "revisions": [{"consumer": "buyer"}],
+                "reports": [{"id": report, "commit": format!("{:040x}", i + 1)}],
+                "assessments": [{
+                    "consumer": "buyer",
+                    "report": report,
+                    "verdict": "accept",
+                    "recorded_at": dt,
+                    "evidence": [{"reference": "review", "observation": "ok"}]
+                }]
+            });
+            if tail == 3 {
+                doc["repository"] = json!("direct");
+            }
+            db.execute("INSERT INTO tasks VALUES(?, ?)", [&id, &doc.to_string()])?;
+            db.execute(
+                "INSERT INTO workspace_report_gates VALUES(?, 'pass')",
+                [&report],
+            )?;
+            installs.insert((id, report), (format!("{:040x}", i + 100_000), true));
+        }
+        for i in 0..cancelled {
+            let id = format!("c-{i:04}");
+            let doc = json!({"id": id, "mission": "m1", "state": {"phase": "cancelled"}});
+            db.execute("INSERT INTO tasks VALUES(?, ?)", [&id, &doc.to_string()])?;
+        }
+
+        let count = Arc::new(AtomicUsize::new(0));
+        let counter = count.clone();
+        db.create_scalar_function(
+            "count_query",
+            0,
+            rusqlite::functions::FunctionFlags::empty(),
+            move |_| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                Ok(1i64)
+            },
+        )?;
+        db.execute_batch(
+            "CREATE TEMP VIEW tasks AS WITH tick AS MATERIALIZED (SELECT count_query()) SELECT t.id, t.document FROM main.tasks t JOIN tick;
+             CREATE TEMP VIEW workspace_report_gates AS WITH tick AS MATERIALIZED (SELECT count_query()) SELECT g.report, g.status FROM main.workspace_report_gates g JOIN tick;
+             CREATE TEMP VIEW missions AS WITH tick AS MATERIALIZED (SELECT count_query()) SELECT m.id, m.document FROM main.missions m JOIN tick;",
+        )?;
+
+        let mains = crate::lifecycle::Mains::default();
+        let rows = outcomes(&db, &mains, &installs, since, 20_000_000)?;
+        Ok((rows, count.load(Ordering::Relaxed)))
+    };
+
+    let (small_rows, small_queries) = measure(10, 0, 9_000_000)?;
+    let (large_rows, large_queries) = measure(200, 200, 9_000_000)?;
+    let (empty_rows, empty_queries) = measure(200, 200, 15_000_000)?;
+
+    let expected = |base: usize| {
+        vec![
+            json!({"task":format!("t-{:04}", base + 2),"product":"ac","at":10_002_000,"counted":true,"installed":true,"reviewed":true,"passed":true,"evidence":true,"named":false,"reason":null,"duplicate_of":null,"rejections":0}),
+            json!({"task":format!("t-{:04}", base + 1),"product":"app","at":10_001_000,"counted":true,"installed":true,"reviewed":true,"passed":true,"evidence":true,"named":false,"reason":null,"duplicate_of":null,"rejections":0}),
+            json!({"task":format!("t-{:04}", base),"product":"direct","at":10_000_000,"counted":true,"installed":true,"reviewed":true,"passed":true,"evidence":true,"named":false,"reason":null,"duplicate_of":null,"rejections":0}),
+        ]
+    };
+    assert_eq!(small_rows, expected(7));
+    assert_eq!(large_rows, expected(197));
+    assert!(empty_rows.is_empty());
+    assert_eq!(small_queries, 3);
+    assert_eq!(large_queries, 3);
+    assert_eq!(empty_queries, 1);
     Ok(())
 }
