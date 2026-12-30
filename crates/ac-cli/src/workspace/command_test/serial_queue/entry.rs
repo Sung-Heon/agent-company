@@ -176,6 +176,7 @@ fn an_external_verdict_lands_or_repairs_a_routine_report_for_a_silent_main() {
         let (q, first) = external_verdict("Verdict: changes", verdict_first);
         q.repaired(&first, "External review concluded Verdict: changes");
         q.untouched();
+        assert_eq!(q.lines("cancelled"), [first.run.to_string()]);
         let (mut q, first) = external_verdict("Verdict: merge", verdict_first);
         q.untouched();
         q.verify(&first);
