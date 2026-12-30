@@ -9,7 +9,7 @@ use crate::{
 use rusqlite::Connection;
 use std::{
     collections::BTreeMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -52,10 +52,13 @@ struct Absence {
     roster: Vec<(String, String)>,
 }
 
+type Cached = (Vec<String>, Instant, Selected, Option<i64>);
+
 pub struct Backlog {
     pub(super) checks: Checks,
     full_check: Duration,
-    last: Mutex<Option<(Vec<String>, Instant, Selected)>>,
+    last: Mutex<Option<Cached>>,
+    monitor: Mutex<Option<(PathBuf, Connection)>>,
     provisional: Mutex<BTreeMap<String, Absence>>,
 }
 
@@ -65,7 +68,26 @@ impl Backlog {
             checks,
             full_check,
             last: Mutex::default(),
+            monitor: Mutex::default(),
             provisional: Mutex::default(),
+        }
+    }
+
+    fn data_version(&self, root: &Path) -> Option<i64> {
+        let path = root.join("journal.sqlite3");
+        let mut guard = self.monitor.lock().ok()?;
+        if guard.as_ref().is_none_or(|(saved, _)| *saved != path) {
+            let db = crate::storage::read_database(&path).ok()?;
+            db.execute_batch("PRAGMA query_only=ON").ok()?;
+            *guard = Some((path, db));
+        }
+        let (_, db) = guard.as_ref()?;
+        match db.query_row("PRAGMA data_version", [], |r| r.get(0)) {
+            Ok(version) => Some(version),
+            Err(_) => {
+                *guard = None;
+                None
+            }
         }
     }
 
@@ -122,11 +144,24 @@ impl Backlog {
             .last
             .lock()
             .map_err(|_| "Delivery selection lock failed")?;
+        let version = self.data_version(root);
+        if let Some((_, at, selected, saved_version)) = &*last
+            && version.is_some()
+            && *saved_version == version
+            && at.elapsed() < self.full_check
+        {
+            let recheck = self.full_check.saturating_sub(at.elapsed());
+            return Ok(Selected {
+                recheck,
+                ..selected.clone()
+            });
+        }
         let now = stamp(db, &self.checks.notices)?;
-        if let Some((seen, at, selected)) = &*last
+        if let Some((seen, at, selected, saved_version)) = &mut *last
             && *seen == now
             && at.elapsed() < self.full_check
         {
+            *saved_version = version;
             let recheck = self.full_check.saturating_sub(at.elapsed());
             return Ok(Selected {
                 recheck,
@@ -150,7 +185,7 @@ impl Backlog {
             recheck: self.full_check,
             targets,
         };
-        *last = (!unwritten).then(|| (now, Instant::now(), selected.clone()));
+        *last = (!unwritten).then(|| (now, Instant::now(), selected.clone(), version));
         Ok(selected)
     }
 }

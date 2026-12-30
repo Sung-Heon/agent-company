@@ -283,3 +283,27 @@ fn a_change_in_any_notice_source_moves_what_delivery_compares() {
         seen = now;
     }
 }
+
+#[test]
+fn notice_sources_moves_on_delete_and_active_snapshot_edit() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE landing_progress(task,report,status);
+         CREATE TABLE landing_checks(report,snapshot);
+         INSERT INTO landing_progress VALUES('t1','r1','active'),('t2','r2','done');
+         INSERT INTO landing_checks VALUES('r1','{\"ready\":false,\"head\":\"aaaa\"}'),('r2','{\"ready\":true}');",
+    )
+    .unwrap();
+    let sources = || (notice::notices::<()>().sources)(&db).unwrap();
+    let mut seen = sources();
+    for change in [
+        "UPDATE landing_checks SET snapshot='{\"ready\":false,\"head\":\"bbbb\"}' WHERE report='r1'",
+        "DELETE FROM landing_checks WHERE report='r2'",
+        "DELETE FROM landing_progress WHERE task='t2'",
+    ] {
+        db.execute_batch(change).unwrap();
+        let now = sources();
+        assert_ne!(now, seen, "{change}");
+        seen = now;
+    }
+}

@@ -71,3 +71,58 @@ fn a_reused_selection_rests_only_for_the_time_left_before_the_full_check() {
     age(60);
     assert_eq!(read(), FULL_CHECK);
 }
+
+#[test]
+fn backlog_skips_stamp_when_data_version_is_unchanged_and_invalidates_on_commit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static SOURCES_CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn count_sources(_: &Connection) -> Result<Vec<String>> {
+        SOURCES_CALLS.fetch_add(1, Ordering::SeqCst);
+        Ok(vec![])
+    }
+
+    SOURCES_CALLS.store(0, Ordering::SeqCst);
+    let (root, writer) = store();
+    let reader = crate::storage::read_database(&root.path().join("journal.sqlite3")).unwrap();
+    let checks = Checks {
+        notices: Notices {
+            sources: count_sources,
+            ..Notices::NONE
+        },
+        ..Checks::NONE
+    };
+    let backlog = Backlog::new(checks, FULL_CHECK);
+
+    let _ = backlog
+        .read(&reader, root.path(), "http://fixture")
+        .unwrap();
+    assert_eq!(SOURCES_CALLS.load(Ordering::SeqCst), 1);
+
+    let _ = backlog
+        .read(&reader, root.path(), "http://fixture")
+        .unwrap();
+    assert_eq!(SOURCES_CALLS.load(Ordering::SeqCst), 1);
+
+    request(&writer, "comment-1", "comment");
+    let _ = backlog
+        .read(&reader, root.path(), "http://fixture")
+        .unwrap();
+    assert_eq!(SOURCES_CALLS.load(Ordering::SeqCst), 2);
+
+    let _ = backlog
+        .read(&reader, root.path(), "http://fixture")
+        .unwrap();
+    assert_eq!(SOURCES_CALLS.load(Ordering::SeqCst), 2);
+
+    request(&writer, "observe-1", "observe");
+    let _ = backlog
+        .read(&reader, root.path(), "http://fixture")
+        .unwrap();
+    assert_eq!(SOURCES_CALLS.load(Ordering::SeqCst), 3);
+
+    let _ = backlog
+        .read(&reader, root.path(), "http://fixture")
+        .unwrap();
+    assert_eq!(SOURCES_CALLS.load(Ordering::SeqCst), 3);
+}
