@@ -64,20 +64,30 @@ fn verdict_line(body: &str) -> Option<&str> {
     matches!(value, "merge" | "changes").then_some(value)
 }
 
-fn review_text<'a>(early: Option<&str>, mut lines: impl Iterator<Item = &'a str>) -> bool {
+fn review_text<'a>(early: Option<&str>, lines: impl Iterator<Item = &'a str>) -> bool {
     let mut found = false;
-    if let Some(verdict) = early {
-        if verdict_line(verdict).is_none() {
-            return false;
-        }
-        for line in lines.map(str::trim) {
-            if verdict_key(line) {
+    if early.is_some_and(|verdict| verdict_line(verdict).is_none()) {
+        return false;
+    }
+    let mut headers = true;
+    for line in lines.map(str::trim) {
+        if headers {
+            let identity = line.split_once(':').is_some_and(|(key, _)| {
+                ["base", "head", "reviewed head"]
+                    .iter()
+                    .any(|name| key.trim_end().eq_ignore_ascii_case(name))
+            });
+            if identity {
                 return false;
             }
-            found |= !line.is_empty();
+            if !verdict_key(line) {
+                headers = false;
+            }
         }
-    } else {
-        found = lines.any(|s| !s.trim().is_empty());
+        if early.is_some() && verdict_key(line) {
+            return false;
+        }
+        found |= !line.is_empty();
     }
     found
 }

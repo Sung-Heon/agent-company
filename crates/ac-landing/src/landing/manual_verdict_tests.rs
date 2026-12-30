@@ -70,6 +70,28 @@ fn a_posted_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
         format!("Reviewed head: {HEAD}\nVerdict: merge\nBase: {BASE}\n\nVerdict : changes");
     let invalid = run(conflict, "questions", json!([])).unwrap_err();
     assert!(review_pending(invalid.as_ref()));
+    for early in ["", "Verdict: merge\n"] {
+        for duplicate in [
+            format!("Base: {BASE}"),
+            format!("Base: {TRIAL}"),
+            format!("Head: {HEAD}"),
+        ] {
+            let tail = if early.is_empty() {
+                "\nVerdict: merge"
+            } else {
+                ""
+            };
+            let body = format!(
+                "Reviewed head: {HEAD}\n{early}Base: {BASE}\n{duplicate}\n\nIndependent findings.{tail}"
+            );
+            let result = run(body, "questions", json!([]));
+            assert!(result.is_err(), "ambiguous header was accepted");
+        }
+    }
+    let separated = format!(
+        "Reviewed head: {HEAD}\nBase: {BASE}\nVerdict: merge\nBase: {TRIAL}\n\nIndependent findings."
+    );
+    assert!(run(separated, "questions", json!([])).is_err());
     for verdict in [
         "",
         "Verdict: merge\nVerdict: changes",
