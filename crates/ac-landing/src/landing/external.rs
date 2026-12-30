@@ -48,10 +48,20 @@ fn revision(value: &str) -> &str {
         .unwrap_or(value)
 }
 
+fn verdict_key(line: &str) -> bool {
+    line.trim()
+        .split_once(':')
+        .is_some_and(|(key, _)| key.trim_end().eq_ignore_ascii_case("Verdict"))
+}
+
 fn verdict_line(body: &str) -> Option<&str> {
-    let mut v = body.lines().filter(|l| l.trim().starts_with("Verdict:"));
-    let value = v.next()?.trim().strip_prefix("Verdict:")?.trim();
-    (v.next().is_none() && matches!(value, "merge" | "changes")).then_some(value)
+    let mut v = body.lines().filter(|line| verdict_key(line));
+    let line = v.next()?;
+    if v.next().is_some() {
+        return None;
+    }
+    let value = line.trim().strip_prefix("Verdict:")?.trim();
+    matches!(value, "merge" | "changes").then_some(value)
 }
 
 fn review_text<'a>(early: Option<&str>, mut lines: impl Iterator<Item = &'a str>) -> bool {
@@ -61,9 +71,7 @@ fn review_text<'a>(early: Option<&str>, mut lines: impl Iterator<Item = &'a str>
             return false;
         }
         for line in lines.map(str::trim) {
-            if let Some((key, _)) = line.split_once(':')
-                && key.trim_end().eq_ignore_ascii_case("Verdict")
-            {
+            if verdict_key(line) {
                 return false;
             }
             found |= !line.is_empty();

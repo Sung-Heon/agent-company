@@ -70,7 +70,13 @@ fn a_posted_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
         format!("Reviewed head: {HEAD}\nVerdict: merge\nBase: {BASE}\n\nVerdict : changes");
     let invalid = run(conflict, "questions", json!([])).unwrap_err();
     assert!(review_pending(invalid.as_ref()));
-    for verdict in ["", "Verdict: merge\nVerdict: changes", "Verdict: block"] {
+    for verdict in [
+        "",
+        "Verdict: merge\nVerdict: changes",
+        "Verdict: merge\nVerdict : changes",
+        "Verdict: changes\nverdict: merge",
+        "Verdict: block",
+    ] {
         let waits = run(standard(verdict), "questions", json!([])).unwrap();
         assert_eq!(waits["review_wait"], true, "{verdict}: {waits}");
     }
