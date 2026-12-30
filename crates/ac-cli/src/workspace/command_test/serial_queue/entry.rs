@@ -116,7 +116,7 @@ fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
     w.stop();
 }
 
-fn external_verdict(verdict: &str) -> (Queue, Lane) {
+fn external_verdict(verdict: &str, verdict_first: bool) -> (Queue, Lane) {
     let (mut q, commits) = Queue::single(&["manual", "first"], "none");
     let db = rusqlite::Connection::open(q.w.store.join("journal.sqlite3")).unwrap();
     q.w.stop();
@@ -129,7 +129,7 @@ fn external_verdict(verdict: &str) -> (Queue, Lane) {
     let first = q.integration("first", &commits[0], 7);
     let at = "2026-01-01T00:00:00Z";
     let mut review = first.ready();
-    review["body"] = if verdict == "Verdict: changes" {
+    review["body"] = if verdict_first {
         json!(format!(
             "Reviewed head: {}\n{verdict}\nBase: {}\n\nMissing lock.",
             first.head, first.base
@@ -172,13 +172,16 @@ fn external_verdict(verdict: &str) -> (Queue, Lane) {
 
 #[test]
 fn an_external_verdict_lands_or_repairs_a_routine_report_for_a_silent_main() {
-    let (q, first) = external_verdict("Verdict: changes");
-    q.repaired(&first, "External review concluded Verdict: changes");
-    q.untouched();
-    let (mut q, first) = external_verdict("Verdict: merge");
-    q.verify(&first);
-    q.wait("stand-in merge requested", || q.sent().is_some());
-    helpers::main_posts(&q.w, "main-after-merge");
-    q.merged(&first);
-    q.installed();
+    for verdict_first in [false, true] {
+        let (q, first) = external_verdict("Verdict: changes", verdict_first);
+        q.repaired(&first, "External review concluded Verdict: changes");
+        q.untouched();
+        let (mut q, first) = external_verdict("Verdict: merge", verdict_first);
+        q.untouched();
+        q.verify(&first);
+        q.wait("stand-in merge requested", || q.sent().is_some());
+        helpers::main_posts(&q.w, "main-after-merge");
+        q.merged(&first);
+        q.installed();
+    }
 }

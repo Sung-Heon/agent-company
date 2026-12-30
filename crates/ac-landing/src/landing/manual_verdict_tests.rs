@@ -37,18 +37,37 @@ fn a_posted_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
         })
     };
     let standard = |verdict: &str| ready_review(&format!("No blockers.\n{verdict}"));
-    let comparison = ready_review("Base: tests pass.\nHead: the lock fails.\nVerdict: changes");
-    let sample =
-        ready_review("Reproduce with this sample:\n```text\nBase: `abc`\n```\nVerdict: changes");
+    let findings = [
+        "Base: tests pass.\nHead: the lock fails.\nVerdict: changes",
+        "Reproduce with this sample:\n```text\nBase: `abc`\n```\nVerdict: changes",
+    ];
+    for finding in findings {
+        let prose = finding.strip_suffix("\nVerdict: changes").unwrap();
+        let reordered = format!("Reviewed head: {HEAD}\nVerdict: changes\nBase: {BASE}\n\n{prose}");
+        for body in [ready_review(finding), reordered] {
+            assert!(
+                run(body, "questions", json!([]))
+                    .unwrap_err()
+                    .is::<Blocker>()
+            );
+        }
+    }
+    let comparison = |verdict: &str| {
+        format!(
+            "Reviewed head: {HEAD}\n{verdict}\nBase: {BASE}\n\nBase: tests pass.\nHead: the lock fails."
+        )
+    };
+    assert_eq!(
+        run(comparison("Verdict: merge"), "questions", json!([])).unwrap()["ready"],
+        true
+    );
+    assert!(
+        run(comparison("Verdict: changes"), "questions", json!([]))
+            .unwrap_err()
+            .is::<Blocker>()
+    );
     let conflict =
         format!("Reviewed head: {HEAD}\nVerdict: merge\nBase: {BASE}\n\nVerdict : changes");
-    for body in [comparison, sample] {
-        assert!(
-            run(body, "questions", json!([]))
-                .unwrap_err()
-                .is::<Blocker>()
-        );
-    }
     let invalid = run(conflict, "questions", json!([])).unwrap_err();
     assert!(review_pending(invalid.as_ref()));
     for verdict in ["", "Verdict: merge\nVerdict: changes", "Verdict: block"] {

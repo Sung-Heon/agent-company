@@ -38,11 +38,22 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
             &reordered.replace("changes", "changes\nVerdict: merge"),
         ),
         comment("spilist", &format!("{reordered}\nVerdict: changes")),
-        comment("spilist", &format!("{reordered}\nBase: {TRIAL}")),
-        comment("spilist", &format!("{reordered}\nHead: {HEAD}")),
         comment("spilist", reordered.split_once("\n\n").unwrap().0),
     ] {
         assert!(matches!(snapshot(&[old.clone(), invalid]), Err(e) if review_pending(e.as_ref())));
+    }
+    for text in [
+        format!("{reordered}\nBase: {TRIAL}"),
+        format!("{reordered}\nHead: {HEAD}"),
+        format!("{reordered}\nReviewed head: {TRIAL}"),
+    ] {
+        let read = snapshot(&[comment("spilist", &text)]).unwrap().evidence;
+        assert!(
+            read["observation"]
+                .as_str()
+                .unwrap()
+                .contains(&crate::storage::digest(text.as_bytes()))
+        );
     }
     for text in [body.replace(HEAD, &HEAD[..8]), format!("Mention\n{body}")] {
         assert!(

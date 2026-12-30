@@ -55,22 +55,21 @@ fn verdict_line(body: &str) -> Option<&str> {
 }
 
 fn review_text<'a>(early: Option<&str>, mut lines: impl Iterator<Item = &'a str>) -> bool {
-    let Some(verdict) = early else {
-        return lines.any(|s| !s.trim().is_empty());
-    };
-    if verdict_line(verdict).is_none() {
-        return false;
-    }
     let mut found = false;
-    for line in lines.map(str::trim) {
-        if let Some((key, _)) = line.split_once(':')
-            && ["Base", "Head", "Reviewed head", "Verdict"]
-                .iter()
-                .any(|name| key.trim_end().eq_ignore_ascii_case(name))
-        {
+    if let Some(verdict) = early {
+        if verdict_line(verdict).is_none() {
             return false;
         }
-        found |= !line.is_empty();
+        for line in lines.map(str::trim) {
+            if let Some((key, _)) = line.split_once(':')
+                && key.trim_end().eq_ignore_ascii_case("Verdict")
+            {
+                return false;
+            }
+            found |= !line.is_empty();
+        }
+    } else {
+        found = lines.any(|s| !s.trim().is_empty());
     }
     found
 }
@@ -122,6 +121,7 @@ pub(super) fn snapshot(
             .is_some_and(|h| revision(h).eq_ignore_ascii_case(head))
         {
             let early = lines.next_if(|line| line.starts_with("Verdict:"));
+            let declared = early.and_then(verdict_line);
             selected = (author == "spilist"
                 && lines
                     .next()
@@ -133,17 +133,22 @@ pub(super) fn snapshot(
                 let posted = item["performed_via_github_app"]["id"] == 1_144_995
                     && item["created_at"].is_string()
                     && item["created_at"] == item["updated_at"];
-                (id, digest(body.as_bytes()), posted.then_some(body))
+                (
+                    id,
+                    digest(body.as_bytes()),
+                    posted.then_some(body),
+                    declared,
+                )
             });
             records.clear();
         }
         // Include edits and every subsequent comment, without interpreting reply text.
         records.push(json!([id, author, item["updated_at"], body]));
     }
-    let (id, review, chosen) = selected.ok_or(ReviewPending)?;
+    let (id, review, chosen, declared) = selected.ok_or(ReviewPending)?;
     let discussion = digest(&serde_json::to_vec(&records)?);
     let mut tail = (records.len() == 1)
-        .then(|| chosen.and_then(verdict_line))
+        .then(|| chosen.and_then(|body| declared.or_else(|| verdict_line(body))))
         .flatten()
         .map(|v| format!(", Verdict: {v}"));
     if let (Some(_), Some(gh)) = (&tail, gate)
