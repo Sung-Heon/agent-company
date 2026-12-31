@@ -199,3 +199,76 @@ fn report_releases_mutex_before_outcomes_read() -> Result<()> {
     assert_eq!(first["refreshBlocked"], json!(false));
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn report_marks_chmod_000_pi_log_incomplete_and_recovers_after_restore() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if rustix::process::geteuid().as_raw() == 0 {
+        return Ok(());
+    }
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("root");
+    let home = dir.path().join("home");
+    let pi_dir = home.join(".pi/agent/sessions/proj");
+    std::fs::create_dir_all(&root)?;
+    std::fs::create_dir_all(&pi_dir)?;
+    init_journal(&root)?;
+
+    let journal = Connection::open(root.join("journal.sqlite3"))?;
+    journal.execute(
+        "INSERT INTO workspace_sessions VALUES('ws-pi', '{\"engine\":\"pi\",\"provider_session\":\"pi-report\"}')",
+        [],
+    )?;
+    drop(journal);
+
+    let now_rfc3339 =
+        time::OffsetDateTime::from_unix_timestamp((this_machine::now_ms() / 1000) as i64)
+            .unwrap()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
+    let log_path = pi_dir.join("pi-report.jsonl");
+    let header = json!({"type":"session","id":"pi-report"}).to_string();
+    let msg = json!({
+        "id": "m1",
+        "type": "message",
+        "timestamp": now_rfc3339,
+        "message": {
+            "role": "assistant",
+            "provider": "opengateway",
+            "model": "m1",
+            "responseId": "r1",
+            "usage": {"input": 10, "cacheRead": 0, "cacheWrite": 0, "output": 5}
+        }
+    })
+    .to_string();
+    std::fs::write(&log_path, format!("{header}\n{msg}\n"))?;
+
+    struct Restore(std::path::PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o644));
+        }
+    }
+    let _guard = Restore(log_path.clone());
+
+    let installs = |_db: &Connection| Ok(outcomes::Installed::new());
+    let first = report(&root, &home, 1, None, installs)?;
+    assert_eq!(first["coverage"]["pi"], json!([1, 0, 0]));
+    assert_eq!(first["tokens"]["complete"], json!(true));
+    assert_eq!(first["tokens"]["value"], json!(15));
+
+    std::fs::set_permissions(&log_path, std::fs::Permissions::from_mode(0o000))?;
+    let locked = report(&root, &home, 1, None, installs)?;
+    assert_eq!(locked["coverage"]["pi"], json!([1, 1, 0]));
+    assert_eq!(locked["tokens"]["complete"], json!(false));
+
+    std::fs::set_permissions(&log_path, std::fs::Permissions::from_mode(0o644))?;
+    let restored = report(&root, &home, 1, None, installs)?;
+    assert_eq!(restored["coverage"]["pi"], json!([1, 0, 0]));
+    assert_eq!(restored["tokens"]["complete"], json!(true));
+    assert_eq!(restored["tokens"]["value"], json!(15));
+    Ok(())
+}

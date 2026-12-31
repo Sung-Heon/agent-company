@@ -11,8 +11,8 @@ use discover::{codex_paths, pi};
 mod model;
 use model::label;
 pub use model::{
-    Counts, KnownFile, Record, Session, Sessions, Spans, SubagentExpected, SubagentResult,
-    file_identity, file_mtime_ns,
+    Counts, FileFingerprint, KnownFile, Record, Session, Sessions, Spans, SubagentExpected,
+    SubagentResult, file_identity, file_mtime_ns, open_regular_fingerprint, open_unchanged_regular,
 };
 
 mod pi_parse;

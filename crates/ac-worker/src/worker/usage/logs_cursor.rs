@@ -1,4 +1,6 @@
-use ac_agents::usage::{KnownFile, SubagentExpected, file_identity, file_mtime_ns};
+use ac_agents::usage::{
+    FileFingerprint, KnownFile, SubagentExpected, file_identity, file_mtime_ns,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -38,12 +40,18 @@ impl Cursor {
         self.missing = [true; 4];
     }
 
-    pub(super) fn known_file(&self) -> Option<KnownFile> {
-        Some(KnownFile {
-            path: PathBuf::from(self.file_path.as_ref()?),
+    pub(super) fn fingerprint(&self) -> Option<FileFingerprint> {
+        Some(FileFingerprint {
             size: self.file_size?,
             mtime_ns: self.file_mtime_ns?,
             identity: self.file_dev.zip(self.file_ino),
+        })
+    }
+
+    pub(super) fn known_file(&self) -> Option<KnownFile> {
+        Some(KnownFile {
+            path: PathBuf::from(self.file_path.as_ref()?),
+            fingerprint: self.fingerprint()?,
         })
     }
 
@@ -63,23 +71,13 @@ impl Cursor {
         )
     }
 
-    pub(super) fn unchanged(&self, path: &Path) -> bool {
-        let Ok(meta) = fs::symlink_metadata(path) else {
+    pub(super) fn unchanged(&self, path: &Path, current: Option<&FileFingerprint>) -> bool {
+        let (Some(saved), Some(current)) = (self.fingerprint(), current) else {
             return false;
         };
-        if !meta.is_file() {
-            return false;
-        }
-        let size = meta.len();
-        let Some(mtime_ns) = file_mtime_ns(&meta) else {
-            return false;
-        };
-        let identity = file_identity(&meta);
         !self.pending
-            && self.offset == size
-            && self.file_size == Some(size)
-            && self.file_mtime_ns == Some(mtime_ns)
-            && (identity.is_none() || self.file_dev.zip(self.file_ino) == identity)
+            && self.offset == current.size
+            && saved.matches(current)
             && self.file_path.as_deref() == Some(path.to_string_lossy().as_ref())
     }
 }

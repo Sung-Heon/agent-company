@@ -178,9 +178,12 @@ pub(super) fn collect(
             .map(serde_json::from_str)
             .transpose()?
             .unwrap_or_default();
-        if let Some(p) = &path
+        let opened = path
+            .as_deref()
+            .map(|p| (p, usage::open_regular_fingerprint(p)));
+        if let Some((p, Ok((_, _, ref fingerprint)))) = opened
             && existing.is_some_and(|(saved_cli, saved)| saved_cli == &cli && saved.is_some())
-            && cursor.unchanged(p)
+            && cursor.unchanged(p, fingerprint.as_ref())
         {
             if cursor.gaps || !cursor.open_calls.is_empty() || !discovery.complete(&cli) {
                 count[2] += 1;
@@ -200,16 +203,16 @@ pub(super) fn collect(
             cursor: &mut cursor,
         };
         db.execute_batch("SAVEPOINT observe")?;
-        let ok = if let Some(p) = path {
-            reader.file(&p, &cli, &id).is_ok()
-        } else if let Some(messages) = discovery.database(&cli) {
-            usage::messages(messages, &id, reader.cursor.offset, |at, event| {
-                reader.observe(at, event)
-            })
-            .map(|offset| reader.cursor.offset = offset)
-            .is_ok()
-        } else {
-            false
+        let ok = match opened {
+            Some((p, Ok((file, meta, _)))) => reader.file_opened(p, file, meta, &cli, &id).is_ok(),
+            Some((_, Err(_))) => false,
+            None => discovery.database(&cli).is_some_and(|messages| {
+                usage::messages(messages, &id, reader.cursor.offset, |at, event| {
+                    reader.observe(at, event)
+                })
+                .map(|offset| reader.cursor.offset = offset)
+                .is_ok()
+            }),
         };
         if !ok {
             db.execute_batch("ROLLBACK TO observe; RELEASE observe")?;
@@ -298,9 +301,20 @@ impl Reader<'_> {
         Ok(())
     }
 
+    #[cfg(test)]
     fn file(&mut self, path: &Path, cli: &str, id: &str) -> Result<()> {
-        let mut file = storage::open_regular(path, false)?;
-        let meta = file.metadata()?;
+        let (file, meta, _) = usage::open_regular_fingerprint(path)?;
+        self.file_opened(path, file, meta, cli, id)
+    }
+
+    fn file_opened(
+        &mut self,
+        path: &Path,
+        mut file: std::fs::File,
+        meta: std::fs::Metadata,
+        cli: &str,
+        id: &str,
+    ) -> Result<()> {
         let len = meta.len();
         self.cursor.pending = false;
         if len < self.cursor.offset || self.cursor.replaced(&meta) {

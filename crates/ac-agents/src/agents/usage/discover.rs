@@ -1,4 +1,4 @@
-use super::model::{Session, Sessions, file_identity, file_mtime_ns};
+use super::model::{Session, Sessions, open_unchanged_regular};
 use crate::Result;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -164,13 +164,8 @@ pub(super) fn pi(sessions: &mut Sessions, home: &Path) -> Result<()> {
         }
         let unchanged = session.known.as_ref().is_some_and(|known| {
             known.path.starts_with(&root)
-                && fs::symlink_metadata(&known.path).ok().is_some_and(|meta| {
-                    let identity = file_identity(&meta);
-                    meta.is_file()
-                        && meta.len() == known.size
-                        && file_mtime_ns(&meta) == Some(known.mtime_ns)
-                        && (identity.is_none() || known.identity == identity)
-                })
+                && open_unchanged_regular(&known.path, &known.fingerprint)
+                    .is_ok_and(|(_, _, matched)| matched)
         });
         if unchanged {
             if let Some(known) = &session.known {

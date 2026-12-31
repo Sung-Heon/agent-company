@@ -345,3 +345,122 @@ fn unchanged_jsonl_files_skip_source_writes_while_appends_and_pending_tails_re_r
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn chmod_000_marks_known_sessions_missing_and_restoring_permissions_recovers_without_rewrites()
+-> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if rustix::process::geteuid().as_raw() == 0 {
+        return Ok(());
+    }
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("root");
+    let home = dir.path().join("home");
+    let pi_dir = home.join(".pi/agent/sessions/proj");
+    let claude_dir = home.join(".claude/projects/proj");
+    std::fs::create_dir_all(&root)?;
+    std::fs::create_dir_all(&pi_dir)?;
+    std::fs::create_dir_all(&claude_dir)?;
+
+    let journal = Connection::open(root.join("journal.sqlite3"))?;
+    journal.execute_batch(
+        "CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY, document TEXT);
+         CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT, request TEXT, receipt TEXT);
+         CREATE TABLE workspace_grants(id TEXT PRIMARY KEY, session TEXT, document TEXT, revoked_at TEXT);
+         CREATE TABLE workspace_comments(id TEXT PRIMARY KEY, thread TEXT, actor TEXT, digest TEXT, body TEXT, source TEXT);
+         CREATE TABLE workspace_threads(id TEXT PRIMARY KEY, session TEXT, route_role TEXT, generation INTEGER);
+         CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT, digest TEXT, body TEXT, recorded_at TEXT);
+         INSERT INTO workspace_sessions VALUES('ws-pi', '{\"engine\":\"pi\",\"provider_session\":\"pi-perm\"}');
+         INSERT INTO workspace_sessions VALUES('ws-claude', '{\"engine\":\"claude\",\"provider_session\":\"claude-perm\"}');",
+    )?;
+    drop(journal);
+
+    let pi_path = pi_dir.join("pi-perm.jsonl");
+    let pi_header = json!({"type":"session","id":"pi-perm"}).to_string();
+    let pi_msg = json!({
+        "id": "m1",
+        "type": "message",
+        "timestamp": "2026-12-28T00:00:01Z",
+        "message": {
+            "role": "assistant",
+            "provider": "opengateway",
+            "model": "m1",
+            "responseId": "r1",
+            "usage": {"input": 10, "cacheRead": 0, "cacheWrite": 0, "output": 5}
+        }
+    })
+    .to_string();
+    std::fs::write(&pi_path, format!("{pi_header}\n{pi_msg}\n"))?;
+
+    let claude_path = claude_dir.join("claude-perm.jsonl");
+    let claude_msg = json!({
+        "type": "assistant",
+        "sessionId": "claude-perm",
+        "requestId": "req-1",
+        "timestamp": "2026-12-28T00:00:01Z",
+        "message": {
+            "id": "msg-1",
+            "model": "claude-sonnet",
+            "usage": {"input_tokens": 12, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 4}
+        }
+    })
+    .to_string();
+    std::fs::write(&claude_path, format!("{claude_msg}\n"))?;
+
+    struct Restore(Vec<std::path::PathBuf>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            for p in &self.0 {
+                let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o644));
+            }
+        }
+    }
+    let _guard = Restore(vec![pi_path.clone(), claude_path.clone()]);
+
+    let db = database(&root)?;
+    let (cov1, _) = collect(&db, &root, &home, 0, true)?;
+    assert_eq!(cov1["pi"], json!([1, 0, 0]));
+    assert_eq!(cov1["claude"], json!([1, 0, 0]));
+    let (tokens1, _) = crate::worker::usage::totals::summarize(&[], &cov1, false);
+    assert_eq!(tokens1["complete"], json!(true));
+    let changes_after_ingest = db.total_changes();
+
+    let pi_before = usage::FileFingerprint::from_metadata(&std::fs::symlink_metadata(&pi_path)?);
+    let claude_before =
+        usage::FileFingerprint::from_metadata(&std::fs::symlink_metadata(&claude_path)?);
+    std::fs::set_permissions(&pi_path, std::fs::Permissions::from_mode(0o000))?;
+    std::fs::set_permissions(&claude_path, std::fs::Permissions::from_mode(0o000))?;
+    assert_eq!(
+        usage::FileFingerprint::from_metadata(&std::fs::symlink_metadata(&pi_path)?),
+        pi_before
+    );
+    assert_eq!(
+        usage::FileFingerprint::from_metadata(&std::fs::symlink_metadata(&claude_path)?),
+        claude_before
+    );
+
+    let (cov_locked, _) = collect(&db, &root, &home, 0, true)?;
+    assert_eq!(cov_locked["pi"], json!([1, 1, 0]));
+    assert_eq!(cov_locked["claude"], json!([1, 1, 0]));
+    let (tokens_locked, _) = crate::worker::usage::totals::summarize(&[], &cov_locked, false);
+    assert_eq!(tokens_locked["complete"], json!(false));
+
+    std::fs::set_permissions(&pi_path, std::fs::Permissions::from_mode(0o644))?;
+    std::fs::set_permissions(&claude_path, std::fs::Permissions::from_mode(0o644))?;
+
+    let (cov_restored, _) = collect(&db, &root, &home, 0, true)?;
+    assert_eq!(cov_restored["pi"], json!([1, 0, 0]));
+    assert_eq!(cov_restored["claude"], json!([1, 0, 0]));
+    let (tokens_restored, _) = crate::worker::usage::totals::summarize(&[], &cov_restored, false);
+    assert_eq!(tokens_restored["complete"], json!(true));
+    assert_eq!(db.total_changes(), changes_after_ingest);
+
+    let (cov_again, _) = collect(&db, &root, &home, 0, true)?;
+    assert_eq!(cov_again["pi"], json!([1, 0, 0]));
+    assert_eq!(cov_again["claude"], json!([1, 0, 0]));
+    assert_eq!(db.total_changes(), changes_after_ingest);
+    Ok(())
+}
